@@ -1252,6 +1252,16 @@ namespace elektron::drums
 				edits.push_back(std::move(m));
 			else if(m.address == "/lockstep/track" && a.size() == 1 && inRange(a[0], Tracks))
 				setShownTrack(a[0]);
+			// A pattern asked for (ticket 25), as the editor asks: Pattern set as an edit, from the end of the one
+			// playing
+			else if(m.address == "/lockstep/pattern" && a.size() == 1 && inRange(a[0], SeqPatterns))
+			{
+				m_pattern->beginChangeGesture();
+				*m_pattern = a[0] + 1;
+				m_pattern->endChangeGesture();
+			}
+			else if(m.address == "/lockstep/live" && a.size() == 1 && inRange(a[0], 2))
+				setLive(a[0] != 0);
 			// A step held or let go (ticket 24): while one is held, the relays turned lock it
 			else if(m.address == "/lockstep/hold" && a.size() == 4 && inRange(a[0], SeqPatterns)
 				&& inRange(a[1], Tracks) && inRange(a[2], SeqSteps) && inRange(a[3], 2))
@@ -1304,6 +1314,22 @@ namespace elektron::drums
 		{
 			m_pushLink->send({"/lockstep/tracks", tracks});
 			m_pushTracks = std::move(tracks);
+		}
+		// The pattern playing, the one asked for (-1 none), LIVE on or not, then each pattern: 1 with a trig, else 0
+		std::vector<int> patterns{pattern, askedPattern(), live() ? 1 : 0};
+		for(int i = 0; i < SeqPatterns; ++i)
+		{
+			const auto& q = m_edited->pattern(i);
+			bool trigs = false;
+			for(int t = 0; t < Tracks && !trigs; ++t)
+				for(int s = 0; s < q.trackLength[static_cast<size_t>(t)] && !trigs; ++s)
+					trigs = q.step(t, s).trig;
+			patterns.push_back(trigs ? 1 : 0);
+		}
+		if(resend || patterns != m_pushPatterns)
+		{
+			m_pushLink->send({"/lockstep/patterns", patterns});
+			m_pushPatterns = std::move(patterns);
 		}
 		std::vector<int> view{pattern, track, p.trackLength[static_cast<size_t>(track)]};
 		for(int s = 0; s < PadSteps; ++s)
@@ -2518,6 +2544,7 @@ namespace elektron::drums
 		for(int t = 0; t < Tracks; ++t)
 			m_playingStep[static_cast<size_t>(t)].store(sequencer.stepAt(t, m_blockQuarters), std::memory_order_relaxed);
 		m_currentPattern.store(sequencer.currentPattern(), std::memory_order_relaxed);
+		m_askedPattern.store(sequencer.requestedPattern(), std::memory_order_relaxed);
 		for(int t = 0; t < Tracks; ++t)
 			m_playingRowStep[static_cast<size_t>(t)].store(sequencer.stepSinceStart(t, m_blockQuarters),
 				std::memory_order_relaxed);

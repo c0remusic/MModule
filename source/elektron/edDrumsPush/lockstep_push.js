@@ -6,8 +6,11 @@
 // steps on its top two rows; a pad on an empty step sets a trig at the pad's velocity, a short press on a trig removes
 // it. Its third and fourth rows are the 16 Tracks (ticket 23): a pad shows its Track; with Push's Mute key held, or
 // latched by a short press, it mutes or unmutes it instead. The encoders stay Live's, on Lockstep's relays; while a
-// step pad is held, Lockstep makes a relay turned a Lock of the steps held (ticket 24). It plays
-// no note: Lockstep's sequencer does. One companion arms Push at a time, the last one armed.
+// step pad is held, Lockstep makes a relay turned a Lock of the steps held (ticket 24). Its fifth row is the 8 banks
+// A-H, its sixth and seventh the 16 patterns of the bank shown, a pad asking for its pattern as the editor does; the
+// last pad of the eighth row turns Lockstep's LIVE on and off (ticket 25). In LIVE a Track's pad plays its Track by its
+// note (36-51), which Lockstep records; otherwise it plays no note: Lockstep's sequencer does. One companion arms Push
+// at a time, the last one armed.
 //
 // Inlets: "start" (live.thisdevice), "arm 0|1" (the Push key), OSC from udpreceive, "otherarmed id" (the global send).
 // Outlets: 0 udpsend, 1 udpreceive, 2 MIDI bytes, 3 the global send, 4 the Push key, 5 the status line.
@@ -19,7 +22,8 @@ var HelloMark = 76, FirstHelloNote = 124;
 var ShortPress = 400;			// ms: a trig pressed and released sooner is removed
 var PadSteps = 16;
 // Push's default palette (Push 2's MIDI interface document): its fixed greys and colours
-var Black = 0, White = 122, DarkGrey = 124, Blue = 125, Green = 126;
+var Black = 0, White = 122, DarkGrey = 124, Blue = 125, Green = 126, Red = 127;
+var FirstNote = 36, Banks = 8, BankPatterns = 16;
 
 var me = Math.floor(Math.random() * 1000000000);
 var started = false;
@@ -29,6 +33,9 @@ var view = null;				// [pattern, track, length, v1..v16]
 var playStep = -1;
 var armed = false;
 var tracks = null;			// each Track: 2 muted, 1 with trigs, 0 none (/lockstep/tracks)
+var patterns = null;		// [playing, asked or -1, live 0|1, each pattern: 1 with trigs] (/lockstep/patterns)
+var bank = -1;				// the bank shown, -1 until Lockstep tells the pattern playing
+var sounding = {};			// a Track's note played in LIVE, until its pad comes up
 var surface = null, matrix = null, matrixId = 0, matrixObserver = null, layoutObserver = null;
 var mute = null, muteId = 0, muteObserver = null;
 var muteHeld = false, muteUsed = false, muteLatched = false;
@@ -108,6 +115,13 @@ function anything()
 	else if(messagename === "/lockstep/tracks" && a.length === 16)
 	{
 		tracks = a;
+		repaint(false);
+	}
+	else if(messagename === "/lockstep/patterns" && a.length === 3 + Banks * BankPatterns)
+	{
+		patterns = a;
+		if(bank < 0)
+			bank = Math.floor(a[0] / BankPatterns);
 		repaint(false);
 	}
 	else if(messagename === "/lockstep/play" && a.length === 1)
@@ -238,6 +252,9 @@ function release()
 		if(lockstepPort)
 			outlet(0, "/lockstep/hold", presses[s].pattern, presses[s].track, Number(s), 0);
 	presses = {};
+	for(var t in sounding)
+		outlet(2, [0x80, FirstNote + Number(t), 0]);
+	sounding = {};
 	if(started)
 		status(lockstepPort ? "Lockstep on port " + lockstepPort : "waiting for Lockstep");
 }
@@ -287,6 +304,50 @@ function trackColour(t)
 	return tracks[t] === 2 ? DarkGrey : tracks[t] === 1 ? Green : Blue;
 }
 
+// A bank's pad: the bank shown white, the pattern playing's blue, else dark
+function bankColour(b)
+{
+	if(!patterns)
+		return Black;
+	if(b === bank)
+		return White;
+	return Math.floor(patterns[0] / BankPatterns) === b ? Blue : DarkGrey;
+}
+
+// A pattern's pad in the bank shown: playing white, asked for green, with trigs blue, else dark
+function patternColour(i)
+{
+	if(!patterns)
+		return Black;
+	var p = bank * BankPatterns + i;
+	if(p === patterns[0])
+		return White;
+	if(p === patterns[1])
+		return Green;
+	return patterns[3 + p] ? Blue : DarkGrey;
+}
+
+// The eighth row: LIVE on its last pad, red while on
+function controlColour(col)
+{
+	if(col !== 7 || !patterns)
+		return Black;
+	return patterns[2] ? Red : DarkGrey;
+}
+
+function colourOf(row, col)
+{
+	if(row < 2)
+		return stepColour(row * 8 + col);
+	if(row < 4)
+		return trackColour((row - 2) * 8 + col);
+	if(row === 4)
+		return bankColour(col);
+	if(row < 7)
+		return patternColour((row - 5) * 8 + col);
+	return controlColour(col);
+}
+
 function repaint(force)
 {
 	if(!matrix)
@@ -294,7 +355,7 @@ function repaint(force)
 	for(var row = 0; row < 8; ++row)
 		for(var col = 0; col < 8; ++col)
 		{
-			var c = row < 2 ? stepColour(row * 8 + col) : row < 4 ? trackColour((row - 2) * 8 + col) : Black;
+			var c = colourOf(row, col);
 			var k = row * 8 + col;
 			if(!force && shown[k] === c)
 				continue;
@@ -327,9 +388,17 @@ function muteKey(args)
 	repaint(false);
 }
 
-// A Track's pad pressed: muted or unmuted in the Mute mode, else shown
-function trackPad(t)
+// A Track's pad pressed: muted or unmuted in the Mute mode, played in LIVE (ticket 25), else shown
+function trackPad(t, velocity)
 {
+	// Let go: the note it played, if any, ends
+	if(!velocity)
+	{
+		if(sounding[t])
+			outlet(2, [0x80, FirstNote + t, 0]);
+		delete sounding[t];
+		return;
+	}
 	if(muteHeld || muteLatched)
 	{
 		muteUsed = true;
@@ -341,7 +410,29 @@ function trackPad(t)
 		repaint(false);
 		return;
 	}
+	if(patterns && patterns[2])
+	{
+		sounding[t] = true;
+		outlet(2, [0x90, FirstNote + t, velocity]);
+		return;
+	}
 	outlet(0, "/lockstep/track", t);
+}
+
+// The bank, pattern and control rows: a bank shown, a pattern asked for, LIVE turned on or off
+function lowerPad(row, col)
+{
+	if(!patterns)
+		return;
+	if(row === 4)
+	{
+		bank = col;
+		repaint(false);
+	}
+	else if(row < 7)
+		outlet(0, "/lockstep/pattern", bank * BankPatterns + (row - 5) * 8 + col);
+	else if(col === 7)
+		outlet(0, "/lockstep/live", patterns[2] ? 0 : 1);
 }
 
 // The matrix's value: velocity, column, row (row 0 at the top); velocity 0 when the pad comes up
@@ -352,12 +443,15 @@ function pad(args)
 	var velocity = Number(args[1]), col = Number(args[2]), row = Number(args[3]);
 	if(row === 2 || row === 3)
 	{
-		if(velocity > 0)
-			trackPad((row - 2) * 8 + col);
+		trackPad((row - 2) * 8 + col, velocity);
 		return;
 	}
-	if(row > 1)
+	if(row > 3)
+	{
+		if(velocity > 0)
+			lowerPad(row, col);
 		return;
+	}
 	var s = row * 8 + col;
 	if(s >= view[2])
 		return;

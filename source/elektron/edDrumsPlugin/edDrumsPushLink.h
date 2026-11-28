@@ -19,6 +19,9 @@
 //   /lockstep/mute track 0|1                      the Track muted or not, kept in the state (ticket 23)
 //   /lockstep/hold pattern track step 0|1         a step held or let go: while one is held, a relay the host turns
 //                                                 locks the steps held of its Track, the Kit untouched (ticket 24)
+//   /lockstep/pattern pattern                     the pattern asked for, as the editor asks: from the end of the one
+//                                                 playing (ticket 25)
+//   /lockstep/live 0|1                            LIVE off or on (ticket 25)
 // Lockstep to companion:
 //   /lockstep/hello port                          Lockstep's port, at each hello
 //   /lockstep/view pattern track length v1..v16   the pattern playing, the Track shown, its length and its first 16
@@ -26,6 +29,9 @@
 //   /lockstep/play step                           the step playing among the 16, -1 stopped or past them
 //   /lockstep/tracks s1..s16                      each Track: 2 muted, 1 with trigs in the pattern playing, else 0
 //   /lockstep/locked pattern track step           a step held given a Lock
+//   /lockstep/patterns playing asked live f1..f128  the pattern playing, the one asked for (-1 none), LIVE 0|1, then
+//                                                 each pattern: 1 with a trig, else 0 (ticket 25)
+// In LIVE the companion plays a Track by its note (36-51) on its MIDI, which Lockstep records as a host's note.
 namespace elektron::drums
 {
 	namespace osc

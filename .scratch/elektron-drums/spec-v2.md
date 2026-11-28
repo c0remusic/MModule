@@ -174,7 +174,10 @@ Ticket « Compagnon Push ».
   transport, automation, clips et arrangement.
 - Amendé le 2026-11-28 (tickets 22 et 23 de `../elektron-drums-v2/`) : armé, le compagnon prend `Button_Matrix` et
   la touche Mute ; les encodeurs restent à Live sur les relais, que l'écran de Push nomme ; un pas tenu fait d'un
-  relais tourné un lock de ce pas, sans prise (ticket 24) ; `Track_Select_Buttons` ne sont pas pris. Texte d'origine :
+  relais tourné un lock de ce pas, sans prise (ticket 24) ; `Track_Select_Buttons` ne sont pas pris. Ticket 25 :
+  banques et patterns sur les rangées 5-7, LIVE sur un pad de la rangée 8 ; en LIVE, les pads de pistes jouent leur
+  piste par sa note sur le MIDI du compagnon, que Lockstep enregistre (« le compagnon ne joue pas les notes » vaut pour
+  la lecture du séquenceur). Texte d'origine :
 - Armé, le compagnon prend `Button_Matrix`, `Track_Controls` et `Track_Select_Buttons`, et les lâche désarmé ; il suit
   `pad_layout` et repeint. Un seul compagnon arme Push à la fois.
 

@@ -2707,6 +2707,112 @@ namespace
 			"the editor's Lock\n");
 	}
 
+	// Defined with LIVE's test further down
+	Take playWithNotes(Processor& _processor, int _samples, int _block,
+		const std::multimap<int, juce::MidiMessage>& _midi);
+
+	// The companion's patterns and LIVE (ticket 25): B02 asked for plays from the end of A01; LIVE turned on records
+	// a Track's note, as the companion plays one on its MIDI; a step held takes a relay's turn, not the step playing
+	void companionLive()
+	{
+		constexpr int B02 = 17;
+		Processor a;
+		allOutputs(a);
+		a.prepareToPlay(SampleRate, Block);
+		a.editSequencer([](Sequencer& _s) { _s.pattern(B02).setTrig(0, 0, true); });
+		Companion c;
+		c.hello(a);
+		const int port = a.companionLinkPort();
+		const auto turn = [&](std::initializer_list<osc::Message> _messages)
+		{
+			for(const auto& m : _messages)
+				c.send(port, m);
+			std::vector<osc::Message> got;
+			const auto by = juce::Time::getMillisecondCounter() + 300;
+			while(juce::Time::getMillisecondCounter() < by)
+			{
+				a.serviceCompanion();
+				for(auto& m : c.receive(10))
+					got.push_back(m);
+			}
+			a.syncRelays(false);
+			return got;
+		};
+		const auto patternsOf = [](const std::vector<osc::Message>& _got, const std::string& _when)
+		{
+			const auto* m = lastOf(_got, "/lockstep/patterns");
+			require(m && m->args.size() == 3 + SeqPatterns, "the patterns told " + _when);
+			return m->args;
+		};
+		auto told = patternsOf(c.receive(300), "after a hello");
+		require(told[0] == 0 && told[1] == -1 && told[2] == 0 && told[3 + B02] == 1
+			&& std::count(told.begin() + 3, told.end(), 1) == 1, "the patterns after a hello");
+
+		// LIVE on; a pattern past the last asks nothing
+		told = patternsOf(turn({{"/lockstep/pattern", {SeqPatterns}}, {"/lockstep/live", {1}}}), "after LIVE");
+		require(juce::roundToInt(plain(find(a, "pattern"))) == 1 && a.live() && told[2] == 1,
+			"LIVE asked by the companion");
+
+		// B02 asked for while A01 plays (a pattern asked for while the transport stands still starts with it), from
+		// A01's end (16 steps, 4 quarters), its trig of step 0 heard there first
+		int asked = -2, playing = -2;
+		const auto take = playSequenced(a, 800 * Block, [&](const int _at)
+		{
+			if(_at == 10 * Block)
+			{
+				c.send(port, {"/lockstep/pattern", {B02}});
+				const auto until = juce::Time::getMillisecondCounter() + 1000;
+				while(juce::roundToInt(plain(find(a, "pattern"))) != B02 + 1
+					&& juce::Time::getMillisecondCounter() < until)
+					a.serviceCompanion();
+			}
+			if(_at == 20 * Block)
+			{
+				asked = a.askedPattern();
+				playing = a.currentPattern();
+			}
+		});
+		const int end = stepSample(4.0);
+		float before = 0, after = 0;
+		for(int i = 0; i < 800 * Block; ++i)
+			(i < end ? before : after) = std::max(i < end ? before : after, std::abs(take[0][static_cast<size_t>(i)]));
+		require(asked == B02 && playing == 0, "B02 asked while A01 plays: asked " + std::to_string(asked));
+		require(a.currentPattern() == B02 && a.askedPattern() == -1, "B02 playing after A01's end");
+		require(before == 0 && after > 0.05f, "B02's trig heard from A01's end");
+		told = patternsOf(turn({}), "once B02 plays");
+		require(told[0] == B02 && told[1] == -1, "the companion told B02 plays");
+
+		// LIVE: the companion's note for Track 3 at 1.02 quarters, step 4 of the pattern playing
+		std::multimap<int, juce::MidiMessage> notes;
+		notes.emplace(stepSample(1.02), juce::MidiMessage::noteOn(1, 36 + 2, static_cast<juce::uint8>(77)));
+		playWithNotes(a, 200 * Block, Block, notes);
+		a.takeLive();
+		const int live = a.currentPattern();
+		require(a.sequencer().pattern(live).step(2, 4).trig && a.sequencer().pattern(live).step(2, 4).velocity == 77,
+			"LIVE: the companion's note recorded in pattern " + std::to_string(live));
+
+		// LIVE and step 9 held: the relay turned while the transport plays locks step 9 alone
+		turn({{"/lockstep/hold", {live, 0, 9, 1}}});
+		auto& relay = find(a, "push_flt_freq");
+		const double kitValue = plain(find(a, "t01_flt_freq"));
+		playSequenced(a, 200 * Block, [&](const int _at)
+		{
+			if(_at == 100 * Block)
+				set(relay, 33);
+		});
+		a.takeLive();
+		const auto& p = a.sequencer().pattern(live);
+		int others = 0;
+		for(int s = 0; s < SeqSteps; ++s)
+			others += s == 9 ? 0 : p.step(0, s).lockCount;
+		require(p.step(0, 9).lockCount == 1 && others == 0, "LIVE and a step held: the Lock of the step held alone");
+		require(std::abs(plain(find(a, "t01_flt_freq")) - kitValue) < 1e-3, "LIVE and a step held: the Kit turned");
+		told = patternsOf(turn({{"/lockstep/hold", {live, 0, 9, 0}}, {"/lockstep/live", {0}}}), "LIVE off");
+		require(!a.live() && told[2] == 0, "LIVE turned off by the companion");
+		std::printf("  Push companion's patterns and LIVE: B02 asked plays from sample %d, a note recorded, a held "
+			"step locked in LIVE\n", end);
+	}
+
 	void sequencer(const Library& _library)
 	{
 		constexpr int Length = 846 * Block;	// a pattern of 16 steps, 88200 samples, and its start again
@@ -4276,6 +4382,7 @@ int main(const int _argc, char** _argv)
 		sequencer(library);
 		companion(library);
 		companionLocks();
+		companionLive();
 		analogState();
 		sequencerFunctions(library);
 		familyChange();

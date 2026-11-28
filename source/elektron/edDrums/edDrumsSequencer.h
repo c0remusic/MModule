@@ -214,6 +214,12 @@ namespace elektron::drums
 		// Takes effect at the end of the pattern playing. Safe against process()
 		void requestPattern(int _index);
 		int currentPattern() const { return m_current; }
+		// The pattern asked for that has not started yet, -1 for none (or for the chain asked)
+		int requestedPattern() const
+		{
+			const int r = m_requested.load();
+			return r >= 0 ? r : -1;
+		}
 
 		void process(const Transport& _transport, Events& _out);
 

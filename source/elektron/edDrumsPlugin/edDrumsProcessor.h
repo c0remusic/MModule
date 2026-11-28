@@ -277,8 +277,9 @@ namespace elektron::drums
 		void takeLive();
 		// The Push companion (ticket 22 of the v2 map, edDrumsPushLink.h), which the timer serves and a test calls: a
 		// hello the audio thread heard opens the link if none is open, and answers; the companion's writes go into the
-		// patterns; the view it shows (the pattern playing, the Track shown) and the step playing go to it as they
-		// change. companionLinkPort() is Lockstep's port, 0 before a hello
+		// patterns, its pattern asked for into Pattern as an edit, its LIVE into setLive (ticket 25); the view it shows
+		// (the pattern playing, the Track shown), the step playing, the patterns and LIVE go to it as they change.
+		// companionLinkPort() is Lockstep's port, 0 before a hello
 		void serviceCompanion();
 		int companionLinkPort() const { return m_pushLink ? m_pushLink->port() : 0; }
 		// The chain asked for (Sequencer::requestChain), from the next block
@@ -350,6 +351,8 @@ namespace elektron::drums
 		// 0-127; the Tracks whose voice sounds, a bit each; an output bus's peak, both channels, falling 20 dB/s
 		int playingStep(const int _track) const { return m_playingStep[static_cast<size_t>(_track)].load(std::memory_order_relaxed); }
 		int currentPattern() const { return m_currentPattern.load(std::memory_order_relaxed); }
+		// The pattern asked for that has not started yet, -1 for none
+		int askedPattern() const { return m_askedPattern.load(std::memory_order_relaxed); }
 		uint32_t liveTracks() const { return m_liveTracks.load(std::memory_order_relaxed); }
 		// The share of the audio callback's time that processBlock takes, 1 a whole block, smoothed over about 0.3 s
 		float cpuLoad() const { return m_cpu.load(std::memory_order_relaxed); }
@@ -733,13 +736,13 @@ namespace elektron::drums
 		double m_blockQuarters = 0;
 
 		std::array<std::atomic<int>, Tracks> m_playingStep{};
-		std::atomic<int> m_currentPattern{0};
+		std::atomic<int> m_currentPattern{0}, m_askedPattern{-1};
 
 		// The Push companion: the hello the audio thread reads and the port it last gave; the link, what was last sent
 		PushHello m_pushHello;
 		std::atomic<int> m_pushHelloPort{0};
 		std::unique_ptr<PushLink> m_pushLink;
-		std::vector<int> m_pushView, m_pushTracks;
+		std::vector<int> m_pushView, m_pushTracks, m_pushPatterns;
 		// The steps the companion holds (ticket 24: pattern, Track, step), whose Locks the relays turn while any is
 		// held, which the audio thread reads; the steps given a Lock since the companion was last told; the hold the
 		// relays last showed, -1 for none
