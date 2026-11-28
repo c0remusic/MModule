@@ -2874,6 +2874,32 @@ namespace
 			require(before != take.channel(0), "the drive carried to the DT2 grain changes nothing");
 		}
 
+		// The VINTAGE grain plays the Track's NOTE from C4 (ticket 39 of elektron-drums-v2: PITCH), PTCH at its centre:
+		// an octave up doubles the pitch, and the sum stops at PTCH's own 24 semitones (at C6 and past it)
+		{
+			const auto vintageAt = [&](const int _note)
+			{
+				auto e = engineWith(_library, Sampler);
+				e->setChain(0, Bare);
+				e->setParameter(0, vintage::GrainSlot, vintage::GrainValues[1]);
+				e->setSample(0, &a);
+				e->setNote(0, _note);
+				const int samples = Note + Engine::HitDelay + Length + 4000;
+				Take take(samples);
+				take.render(*e, 0, Note);
+				e->noteOn(0, 127);
+				take.render(*e, Note, samples - Note);
+				return measure(take.channel(0)).hz;
+			};
+			const double c4 = vintageAt(60), c5 = vintageAt(72), c6 = vintageAt(84), c7 = vintageAt(96);
+			std::printf("  Sampler, VINTAGE grain: %.1f Hz at C4, %.1f at C5, %.1f at C6, %.1f at C7\n", c4, c5, c6,
+				c7);
+			require(std::abs(c4 / 1000 - 1) < 0.01, "the VINTAGE grain plays another pitch at C4");
+			require(std::abs(c5 / c4 - 2) < 0.02, "the VINTAGE grain's NOTE an octave up does not double its pitch");
+			require(std::abs(c6 / c4 - 4) < 0.04 && std::abs(c7 / c6 - 1) < 0.01,
+				"the VINTAGE grain's NOTE does not stop at 24 semitones");
+		}
+
 		// REPEAT GAP follows the host's tempo, as RTIM does on the Machinedrum (mdVoice's retriggerTime): a short burst
 		// repeated, the repeats' starts measured at 120 and 60 BPM for a few gaps
 		{

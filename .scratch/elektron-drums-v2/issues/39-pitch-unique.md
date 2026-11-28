@@ -1,7 +1,7 @@
 # Un seul contrôle de hauteur : PITCH
 
 Type: HITL
-Status: done (VINTAGE et essai dans Live à venir)
+Status: done (essai dans Live à venir)
 Blocked by: aucun
 
 ## Quoi
@@ -61,5 +61,6 @@ Machinedrum non ; le suivi de clavier du filtre et SAMPLE LAYER la lisent aussi.
   (mesuré : 2,000 et 2,032).
 - [x] `edDrumsEditorTest` : BD MODERN, TUNE 76, NOTE C4 : TUNE caché, PITCH C3 ; un clic sur PITCH met TUNE à 88 et NOTE à
   C3 ; ROUND KICK : TUNE affiché, PITCH est NOTE.
-- [ ] VINTAGE : NOTE lue dans le moteur, pas testée (il faut un sample).
+- [x] `edDrumsEngineTest` : VINTAGE, sinus de 1000 Hz, PTCH au centre : 1000,3 Hz à C4, 2000,7 à C5, 4000,0 à C6 et à
+  C7 (arrêt à 24 demi-tons). Testé le 2026-11-28 avec un sample synthétique.
 - [ ] Essai dans Live.
