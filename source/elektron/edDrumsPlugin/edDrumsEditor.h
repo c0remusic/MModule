@@ -122,6 +122,14 @@ namespace elektron::drums
 		void tick();
 		// The areas the last tick repainted, the whole window counting one
 		int repainted() const { return m_repainted; }
+		// Whether the last tick repainted a watched area holding the point _mm, in mm (a test's)
+		bool repaintedAt(const juce::Point<float> _mm) const
+		{
+			for(const auto& r : m_repaintedAreas)
+				if(r.contains(_mm))
+					return true;
+			return false;
+		}
 
 		void paint(juce::Graphics& _g) override;
 		void resized() override;
@@ -192,6 +200,7 @@ namespace elektron::drums
 		juce::String layoutKey() const;
 		void layout();
 		int addCell(ui::Cell _cell);
+		ui::Hit cellHit(int _index);	// a cell's drag, double-click and cursor
 		void addHit(ui::Hit _hit) { m_hits.push_back(std::move(_hit)); }
 		void watch(juce::Rectangle<float> _r, std::function<uint64_t()> _state);
 		void buildHardware();
@@ -230,7 +239,12 @@ namespace elektron::drums
 		// The header's CPU, its last 44 mm: the processor's load in whole percent of the block's time, 0-100
 		static constexpr float CpuWidth = 44;
 		int cpuPercent() const;
+		// The redesign's top bar: the page's title, then the pattern, the host's state and the CPU at the right
+		void drawTop(ui::Painter& _p, const juce::String& _title);
+		bool redesigned() const;
+		float meterPeak(int _strip) const;	// Master's strip _strip: a Track's, a return's or Main's peak
 		int m_repainted = 0;
+		std::vector<juce::Rectangle<float>> m_repaintedAreas;	// the watched areas the last tick repainted, in mm
 		void drawCell(ui::Painter& _p, const ui::Cell& _cell);
 		void drawBlockTitle(ui::Painter& _p, const Block& _block);
 		void drawSoundPictures(ui::Painter& _p);
@@ -439,8 +453,11 @@ namespace elektron::drums
 		std::vector<ui::Hit> m_hits;
 		std::vector<ui::Region> m_regions;
 		std::array<float, 16> m_activity{};		// a Track's voice sounding, falling after
-		std::array<float, 240> m_grTrace{};		// Master's gain reduction, a frame each, m_grAt the next to write
-		size_t m_grAt = 0;
+		// Master's meters, the 16 Tracks, the 4 returns and Main: each its peak caught, as a height, since when,
+		// and the
+		// line shown, which falls 20 dB a second from the peak once a second has passed
+		struct Hold { float level = 0; uint32_t at = 0; float shown = 0; };
+		std::array<Hold, 21> m_meterHold{};
 		std::array<std::array<juce::Image, 2>, 4> m_plates;	// b0, b1, b2, sa at 1x and 2x
 		std::unique_ptr<juce::FileChooser> m_chooser;
 	};

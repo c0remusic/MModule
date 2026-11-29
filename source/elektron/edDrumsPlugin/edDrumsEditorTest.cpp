@@ -898,15 +898,16 @@ namespace
 			_editor.showPage(Editor::Page::Master);
 			_editor.tick();
 			const auto& seq = _processor.sequencer();
-			const float xc = 22 + 2 * 13.5f;	// Track 3's strip
-			click(_editor, px(xc, 218.8f));
+			// Track 3's strip in the redesign's mix: 21 strips of the left pane's 279 mm, M and S under its value
+			const float stripW = (279 - 15 - 1.2f * 21) / 21, xc = 17 + 2 * (stripW + 1.2f) + stripW / 2, ms = 228;
+			click(_editor, px(xc - 2.8f, ms));
 			_editor.tick();
 			check(seq.mute(2) && _editor.repainted() > 0, "Master: a click on Track 3's M mutes it, drawn");
-			click(_editor, px(xc, 218.8f));
+			click(_editor, px(xc - 2.8f, ms));
 			check(!seq.mute(2), "Master: a second click unmutes it");
-			click(_editor, px(xc, 228.2f));
+			click(_editor, px(xc + 2.8f, ms));
 			check(seq.solo(2), "Master: a click on Track 3's S solos it");
-			click(_editor, px(xc, 228.2f));
+			click(_editor, px(xc + 2.8f, ms));
 			check(!seq.solo(2), "Master: a second click takes the solo off");
 			_editor.tick();
 
@@ -919,13 +920,25 @@ namespace
 			const float was = thr->getValue();
 			thr->setValueNotifyingHost(0.5f);
 			const float before = thr->getValue();
-			const float a = ui::cx(15) - 2 + 8;
-			drag(_editor, px(a + 48, 186), px(20, 0));
+			// The curve: the right pane's first 125 x 76 mm under its title
+			drag(_editor, px(302 + 60, 39 + 38), px(25, 0));
 			// Ticket 29: Master off, the drag turns it on, a gesture of its own
 			check(thr->getValue() - before > 0.15f && on->getValue() > 0.5f && gestures.begun == 2 && gestures.ended == 2,
-				"Master: THR dragged 20 mm right on the curve raises the threshold from " + juce::String(before, 3) + " to "
+				"Master: THR dragged 25 mm right on the curve raises the threshold from "
+					+ juce::String(before, 3) + " to "
 				+ juce::String(thr->getValue(), 3) + " in one gesture, and turns Master on in another");
 			_processor.removeListener(&gestures);
+			// The redesign's words: Off then On beside the compressor's title, a click on a word chooses it
+			{
+				on->setValueNotifyingHost(0);
+				const auto area = _editor.cellArea("master_on").toFloat() / 3.0f;	// px to mm
+				const float onX = area.getX() + ui::Painter::textWidth("Off", ui::Px{16}, 600) + ui::WordGap + 1;
+				click(_editor, px(onX, area.getCentreY()));
+				const bool chosen = on->getValue() > 0.5f;
+				click(_editor, px(area.getX() + 1, area.getCentreY()));
+				check(chosen && on->getValue() < 0.5f,
+					"Master: a click on the word On turns the compressor on, on Off off");
+			}
 			// A compressor's cell dragged turns it on too; Main's volume does not
 			on->setValueNotifyingHost(0);
 			drag(_editor, _editor.cellArea("master_ratio").getCentre(), {30, 0});
@@ -1111,7 +1124,7 @@ namespace
 	}
 
 	// Ticket 24: Master's GR, on an editor of its own: loud Hits through the master on, its reduction below 0 dB and
-	// its bar and trace repainted
+	// its bar repainted while it reduces (the redesign has no trace: the ticks come 5 blocks after the last Hit)
 	void masterReduction()
 	{
 		Processor processor;
@@ -1130,7 +1143,7 @@ namespace
 		processor.prepareToPlay(44100, 256);
 		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
 		float least = 0;
-		for(int i = 0; i < 200; ++i)
+		for(int i = 0; i < 186; ++i)
 		{
 			juce::MidiBuffer midi;
 			if(i % 20 == 0)
@@ -1139,10 +1152,12 @@ namespace
 			processor.processBlock(buffer, midi);
 			least = std::min(least, processor.masterReduction());
 		}
+		// The GR bar's own area, the right pane's last 38 mm beside the curve
+		const float now = processor.masterReduction();
 		editor.tick();
-		editor.tick();
-		check(least < -0.5f && editor.repainted() > 0, "Master: GR reads " + juce::String(least, 1)
-			+ " dB at its deepest, the bar and trace repainted");
+		check(least < -0.5f && now < -0.5f && editor.repaintedAt({302 + 171 - 20, 39 + 10}), "Master: GR reads "
+			+ juce::String(least, 1) + " dB at its deepest, "
+				+ juce::String(now, 1) + " at the tick, the bar repainted");
 	}
 
 	void run(const juce::File& _folder)

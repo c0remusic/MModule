@@ -43,6 +43,30 @@ namespace elektron::drums::ui
 		extern const Hue g, k, a, b, s, p, y, m, v, w, t;
 	}
 
+	// The redesign of 2026-11-29 (.scratch/lockstep-redesign, its mockups v5 to v10): a black screen, thin white lines,
+	// colours for sections, effects and libraries, none for a Track. Pages move to it one ticket at a time
+	namespace look
+	{
+		const juce::Colour black{0xff000000}, ink{0xffF2F2EE}, mid{0xff8C8C88}, low{0xff4A4A48}, hair{0xff262625};
+		const juce::Colour blue{0xff2F7BFF}, green{0xff19D46E}, orange{0xffFF6A1A}, red{0xffFF3B47}, yellow{0xffFFD21F};
+		const juce::Colour magenta{0xffE040FB}, cyan{0xff19C8E0}, violet{0xff9B7BFF}, sky{0xff3D8BFF};
+		const juce::Colour meterGreen{0xff19D46E}, meterYellow{0xffFFD21F}, meterRed{0xffFF3B47}, meterBack{0xff161615};
+		// An encoder's colour by its column of four: blue, green, white, orange
+		juce::Colour column(int _index);
+		// The two panes side by side on the golden ratio: 279 and 171 mm of the screen's 456 inside its margins
+		constexpr float Left = ScreenX + 5, Top = ScreenY + 16,
+			Right = ScreenX + ScreenW - 5, Bottom = ScreenY + ScreenH - 5;
+		constexpr float Major = 279, Minor = 171, Gap = 6;
+		// An encoder's diameter; a Track's numbered box
+		constexpr float Encoder = 26, BoxW = 22.0f / 3, BoxH = 6;
+	}
+
+	// A text size in pixels of the 1600 x 1000 window, as the mockups give it: 12 to 30, even
+	struct Px
+	{
+		int px;
+	};
+
 	// A Track's colour (Processor::trackColour), the mockup's ten: its name, and the hue whose first shade it is
 	const juce::StringArray& trackColourNames();
 	const Hue& trackHue(int _colour);
@@ -58,6 +82,12 @@ namespace elektron::drums::ui
 		void text(float _x, float _baseline, const juce::String& _text, float _cap, juce::Colour _colour,
 			int _weight = 500, Align _align = Align::Left) const;
 		static float textWidth(const juce::String& _text, float _cap, int _weight = 500);
+		// The redesign's sizes, unsnapped: a size in px is a cap height of px / 3 x 0.7 mm (Barlow's capitals, 0.7 em)
+		void text(float _x, float _baseline, const juce::String& _text, Px _size, juce::Colour _colour,
+			int _weight = 500, Align _align = Align::Left) const;
+		static float textWidth(const juce::String& _text, Px _size, int _weight = 500);
+		static float capOf(Px _size) { return static_cast<float>(_size.px) / 3 * 0.7f; }
+		static juce::Font fontPx(Px _size, int _weight);
 		void rect(float _x, float _y, float _w, float _h, juce::Colour _colour, float _radius = 0) const;
 		void frame(float _x, float _y, float _w, float _h, juce::Colour _colour, float _radius, float _line) const;
 		void line(float _x0, float _y0, float _x1, float _y1, juce::Colour _colour, float _width) const;
@@ -74,6 +104,26 @@ namespace elektron::drums::ui
 		static juce::Font font(float _cap, int _weight);
 		// For a test: where set, every text drawn is added to it (the sweep of names shown, ticket 27)
 		static inline juce::StringArray* drawnTexts = nullptr;
+
+		// The redesign's pieces. A Track's box: its number (or a name) in black, centred in _fill, its left edge at _x
+		// and its middle at _y; returns its width
+		float box(float _x, float _y, const juce::String& _text, juce::Colour _fill) const;
+		// A title: a square of its colour standing on the baseline like a capital, then the words; returns the width
+		float title(float _x, float _baseline, const juce::String& _text, Px _size, juce::Colour _colour) const;
+		// An encoder centred at _x, _y: its ring from -135 to 135 degrees, the arc in _colour from the start (from the
+		// middle when _bipolar) to _value, a dot there, the value inside and its unit under it
+		void encoder(float _x, float _y, float _value, bool _bipolar,
+			const juce::String& _text, const juce::String& _unit,
+			juce::Colour _colour) const;
+		// Words in a row at a baseline, the one at _on in ink, semibold and underlined in _accent;
+		// returns each word's box
+		std::vector<juce::Rectangle<float>> words(float _x, float _baseline, const juce::StringArray& _words, int _on,
+			Px _size, juce::Colour _accent, float _gap) const;
+		static std::vector<juce::Rectangle<float>> wordBoxes(float _x, float _baseline, const juce::StringArray& _words,
+			Px _size, float _gap);
+	private:
+		void draw(juce::GlyphArrangement& _ga, float _x, const juce::String& _text,
+			juce::Colour _colour, Align _align) const;
 	};
 
 	// A value cell bound to a host parameter: its name, its value, and for a continuous one a thin cursor. Dragged
@@ -82,8 +132,10 @@ namespace elektron::drums::ui
 	{
 		// Cell: name, value, cursor. Plain: the same without a cursor. Field: name and value on a title line. Title:
 		// the value alone, right-aligned on a block's title line. Button: a toggle drawn as a button. Segments: a
-		// toggle drawn as two joined segments. Fader: a Master strip's vertical fader. Small: a strip's pan or output
-		enum class Look { Cell, Plain, Field, Title, Button, Segments, Fader, Small };
+		// toggle drawn as two joined segments. Fader: a Master strip's level tick. Small: a strip's output
+		// Encoder and Words, the redesign's: an encoder in its column's colour over its name, dragged up and down; a
+		// list as words in a row, a word clicked chosen
+		enum class Look { Cell, Plain, Field, Title, Button, Segments, Fader, Small, Encoder, Words };
 		// Pitch: a note name, the value plus shift (ticket 39: PITCH shows NOTE plus TUNE's distance from its reference)
 		enum class Format { Plain, Pan, Pattern, Chokes, Bpm, Pitch };
 		int shift = 0;
@@ -92,6 +144,7 @@ namespace elektron::drums::ui
 		juce::String name;
 		float x = 0, y = 0, w = 0, h = 18;					// mm: the name's top left, the width with its gutter
 		const Hue* hue = &hue::t;
+		juce::Colour accent = look::ink;	// Encoder and Words: the arc's or the underline's colour
 		juce::StringArray labels;	// what a list shows for each value from its range's start, else the parameter's
 		Look look = Look::Cell;
 		Format format = Format::Plain;
@@ -123,6 +176,10 @@ namespace elektron::drums::ui
 			}
 		}
 	};
+
+	// A Words cell's words: its labels, else its parameter's own text for each value; the space between two
+	constexpr float WordGap = 3;
+	juce::StringArray wordsOf(const Cell& _cell);
 
 	// Where the mouse acts, in mm. The last one added is on top. A click is a press and release without a drag
 	struct Hit

@@ -287,21 +287,17 @@ namespace elektron::drums
 		m_key = layoutKey();
 	}
 
-	int Editor::addCell(Cell _cell)
+	Hit Editor::cellHit(const int _index)
 	{
-		const int index = static_cast<int>(m_cells.size());
-		m_cells.push_back(std::move(_cell));
-		const auto& c = m_cells.back();
-		if(!c.visible)
-			return index;
+		const auto& c = m_cells[static_cast<size_t>(_index)];
 		Hit hit;
 		hit.r = c.area();
-		hit.cell = index;
+		hit.cell = _index;
 		hit.keepsLocks = true;
 		// A double-click takes off the Lock of the steps edited, else gives the default back
-		hit.doubleClick = [this, index]
+		hit.doubleClick = [this, _index]
 		{
-			const auto& cell = m_cells[static_cast<size_t>(index)];
+			const auto& cell = m_cells[static_cast<size_t>(_index)];
 			if(!cell.parameter || cell.off)
 				return;
 			if(lockEdit() && lockable(cell))
@@ -310,9 +306,40 @@ namespace elektron::drums
 				setNormalised(*cell.parameter, cell.parameter->getDefaultValue());
 			repaint(toPx(cell.area().expanded(0.5f)));
 		};
-		hit.cursor = c.look == Cell::Look::Fader ? juce::MouseCursor::UpDownResizeCursor
+		hit.cursor = c.look == Cell::Look::Fader || c.look == Cell::Look::Encoder
+			? juce::MouseCursor::UpDownResizeCursor
 			: c.isList() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::LeftRightResizeCursor;
-		addHit(std::move(hit));
+		return hit;
+	}
+
+	int Editor::addCell(Cell _cell)
+	{
+		const int index = static_cast<int>(m_cells.size());
+		m_cells.push_back(std::move(_cell));
+		const auto& c = m_cells.back();
+		if(!c.visible)
+			return index;
+		// Words: a word clicked is chosen, a gesture of its own (or the Lock of the steps edited)
+		if(c.look == Cell::Look::Words)
+		{
+			const auto boxes = ui::Painter::wordBoxes(c.x, c.y + ui::Painter::capOf(ui::Px{16}), ui::wordsOf(c),
+				ui::Px{16}, ui::WordGap);
+			for(size_t i = 0; i < boxes.size(); ++i)
+			{
+				Hit word;
+				word.r = boxes[i];
+				word.keepsLocks = true;
+				word.click = [this, index, i]
+				{
+					const auto& cell = m_cells[static_cast<size_t>(index)];
+					if(cell.parameter && !cell.off && !sectionOff(cell.section))
+						cellSet(cell, cell.normalisedOf(static_cast<int>(i)));
+				};
+				addHit(std::move(word));
+			}
+		}
+		else
+			addHit(cellHit(index));
 		watch(c.area(), [this, index]
 		{
 			const auto& cell = m_cells[static_cast<size_t>(index)];
@@ -354,6 +381,7 @@ namespace elektron::drums
 		if(m_page == Page::Sound)
 			m_processor.previewTrack(m_track);
 		m_repainted = 0;
+		m_repaintedAreas.clear();
 		if(m_press.hit < 0 && layoutKey() != m_key)
 		{
 			layout();
@@ -368,6 +396,7 @@ namespace elektron::drums
 			{
 				r.last = s;
 				repaint(toPx(r.r.expanded(0.5f)));
+				m_repaintedAreas.push_back(r.r);
 				++m_repainted;
 			}
 		}
@@ -889,7 +918,7 @@ namespace elektron::drums
 			return;
 		if(_cell.look == Cell::Look::Fader)
 		{
-			m_press.value = juce::jlimit(0.0f, 1.0f, m_press.value - _delta.y / (_cell.h * 0.95f));
+			m_press.value = juce::jlimit(0.0f, 1.0f, m_press.value - _delta.y / _cell.h);
 			cellSet(_cell, m_press.value);
 			return;
 		}
@@ -910,8 +939,9 @@ namespace elektron::drums
 			cellSet(_cell, m_press.value);
 			return;
 		}
-		// The cell's width for the whole range (40 mm for a small one), ten times that with Shift
-		const float width = _cell.look == Cell::Look::Small ? 40 : std::max(_cell.w - 4, 20.0f);
+		// The cell's width for the whole range (40 mm for a small one, 60 for an encoder), ten times that with Shift
+		const float width = _cell.look == Cell::Look::Small ? 40 : _cell.look == Cell::Look::Encoder ? 60
+			: std::max(_cell.w - 4, 20.0f);
 		m_press.value = juce::jlimit(0.0f, 1.0f, m_press.value + move / width * (_fine ? 0.1f : 1.0f));
 		cellSet(_cell, m_press.value);
 	}

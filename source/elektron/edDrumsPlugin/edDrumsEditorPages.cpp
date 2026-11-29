@@ -112,6 +112,20 @@ namespace elektron::drums::ui
 		const Hue t = makeHue(0xffE9DCC2, 0xff3f3b33, 0xff38352e, 0xff59544a, 0xffF3EADA);
 	}
 
+	juce::StringArray wordsOf(const Cell& _cell)
+	{
+		juce::StringArray w;
+		for(int i = 0; i < _cell.count(); ++i)
+			w.add(i < _cell.labels.size() ? _cell.labels[i] : _cell.valueText(_cell.normalisedOf(i)));
+		return w;
+	}
+
+	juce::Colour look::column(const int _index)
+	{
+		static const juce::Colour c[]{blue, green, ink, orange};
+		return c[((_index % 4) + 4) % 4];
+	}
+
 	const juce::StringArray& trackColourNames()
 	{
 		static const juce::StringArray names{"IVORY", "CORAL", "ORANGE", "YELLOW", "GREEN", "CYAN", "BLUE", "VIOLET",
@@ -144,6 +158,15 @@ namespace elektron::drums::ui
 		return font;
 	}
 
+	juce::Font Painter::fontPx(const Px _size, const int _weight)
+	{
+		const auto& f = face();
+		const float cap = capOf(_size);
+		juce::Font font(_weight >= 600 ? f.bold : f.regular);
+		font.setHeight(cap / f.capRatio);
+		return font;
+	}
+
 	float Painter::textWidth(const juce::String& _text, const float _cap, const int _weight)
 	{
 		auto ga = arrange(font(_cap, _weight), _text, 0, 0);
@@ -155,16 +178,115 @@ namespace elektron::drums::ui
 	{
 		if(_text.isEmpty())
 			return;
+		auto ga = arrange(font(_cap, _weight), _text, _x, _baseline);
+		draw(ga, _x, _text, _colour, _align);
+	}
+
+	void Painter::text(const float _x, const float _baseline, const juce::String& _text, const Px _size,
+		const juce::Colour _colour, const int _weight, const Align _align) const
+	{
+		if(_text.isEmpty())
+			return;
+		auto ga = arrange(fontPx(_size, _weight), _text, _x, _baseline);
+		draw(ga, _x, _text, _colour, _align);
+	}
+
+	float Painter::textWidth(const juce::String& _text, const Px _size, const int _weight)
+	{
+		auto ga = arrange(fontPx(_size, _weight), _text, 0, 0);
+		return widthOf(ga, 0);
+	}
+
+	void Painter::draw(juce::GlyphArrangement& _ga, const float _x, const juce::String& _text,
+		const juce::Colour _colour,
+		const Align _align) const
+	{
 		if(drawnTexts)
 			drawnTexts->add(_text);
-		auto ga = arrange(font(_cap, _weight), _text, _x, _baseline);
 		if(_align != Align::Left)
 		{
-			const float w = widthOf(ga, _x);
-			ga.moveRangeOfGlyphs(0, -1, _align == Align::Right ? -w : -w / 2, 0);
+			const float w = widthOf(_ga, _x);
+			_ga.moveRangeOfGlyphs(0, -1, _align == Align::Right ? -w : -w / 2, 0);
 		}
 		g.setColour(_colour);
-		ga.draw(g);
+		_ga.draw(g);
+	}
+
+	float Painter::box(const float _x, const float _y, const juce::String& _text, const juce::Colour _fill) const
+	{
+		const float w = std::max(look::BoxW, textWidth(_text, Px{12}, 600) + 2);
+		rect(_x, _y - look::BoxH / 2, w, look::BoxH, _fill);
+		text(_x + w / 2, _y + capOf(Px{12}) / 2, _text, Px{12}, look::black, 600, Align::Centre);
+		return w;
+	}
+
+	float Painter::title(const float _x, const float _baseline, const juce::String& _text, const Px _size,
+		const juce::Colour _colour) const
+	{
+		// The mockups' square: 0.56 em, a gap of 0.28 em
+		const float em = static_cast<float>(_size.px) / 3, side = 0.56f * em;
+		rect(_x, _baseline - side, side, side, _colour);
+		text(_x + side + 0.28f * em, _baseline, _text, _size, look::ink, 600);
+		return side + 0.28f * em + textWidth(_text, _size, 600);
+	}
+
+	void Painter::encoder(const float _x, const float _y, const float _value, const bool _bipolar,
+		const juce::String& _text, const juce::String& _unit, const juce::Colour _colour) const
+	{
+		// The mockups' SVG in a box of 100 drawn at 26 mm: ring radius 40, stroke 7, dot 6.5 with a ring of 3
+		const float k = look::Encoder / 100, r = 40 * k, from = juce::degreesToRadians(-135.0f),
+			to = juce::degreesToRadians(135.0f);
+		const auto stroke = juce::PathStrokeType(7 * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+		const auto arc = [&](const float _a0, const float _a1, const juce::Colour _c)
+		{
+			juce::Path p;
+			p.addCentredArc(_x, _y, r, r, 0, _a0, _a1, true);
+			g.setColour(_c);
+			g.strokePath(p, stroke);
+		};
+		arc(from, to, look::hair);
+		const float v = juce::jlimit(0.0f, 1.0f, _value), at = from + (to - from) * v, start = _bipolar ? 0.0f : from;
+		if(std::abs(at - start) > 0.01f)
+			arc(std::min(start, at), std::max(start, at), _colour);
+		dot(_x + r * std::sin(at), _y - r * std::cos(at), 6.5f * k, look::black, _colour, 3 * k);
+		const bool unit = _unit.isNotEmpty();
+		// 20 px, 16 for a value of more than four characters; the unit at 12 under it
+		text(_x, _y + (unit ? 1 : 8) * k, _text, Px{_text.length() > 4 ? 16 : 20}, look::ink, 600, Align::Centre);
+		if(unit)
+			text(_x, _y + 24 * k, _unit, Px{12}, look::mid, 500, Align::Centre);
+	}
+
+	std::vector<juce::Rectangle<float>> Painter::wordBoxes(float _x, const float _baseline,
+		const juce::StringArray& _words,
+		const Px _size, const float _gap)
+	{
+		// Each word in its semibold width, chosen or not, so that a choice never moves its neighbours
+		std::vector<juce::Rectangle<float>> boxes;
+		const float cap = capOf(_size);
+		for(const auto& word : _words)
+		{
+			const float w = textWidth(word, _size, 600);
+			boxes.emplace_back(_x, _baseline - cap - 1.5f, w, cap + 4.5f);
+			_x += w + _gap;
+		}
+		return boxes;
+	}
+
+	std::vector<juce::Rectangle<float>> Painter::words(const float _x, const float _baseline,
+		const juce::StringArray& _words, const int _on, const Px _size,
+			const juce::Colour _accent, const float _gap) const
+	{
+		auto boxes = wordBoxes(_x, _baseline, _words, _size, _gap);
+		for(int i = 0; i < _words.size(); ++i)
+		{
+			const bool on = i == _on;
+			const auto& b = boxes[static_cast<size_t>(i)];
+			text(b.getX(), _baseline, _words[i], _size, on ? look::ink : look::mid, on ? 600 : 500);
+			// The underline 1.4 mm under the baseline, 0.8 mm thick, as the mockups' text-decoration
+			if(on)
+				rect(b.getX(), _baseline + 1.4f, textWidth(_words[i], _size, 600), 0.8f, _accent);
+		}
+		return boxes;
 	}
 
 	void Painter::rect(const float _x, const float _y, const float _w, const float _h, const juce::Colour _colour,
