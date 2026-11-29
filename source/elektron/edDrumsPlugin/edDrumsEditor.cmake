@@ -1,5 +1,5 @@
 # The editor, after the Lockstep mockup (.scratch/elektron-drums/concepts/t.html), included by CMakeLists.txt: its
-# sources in the plug-in, the plates it draws from (b0, b1, b2, sa at 1x and 2x, 1.8 MB), its face, and its test
+# sources in the plug-in, the plates it draws from (b0, b1, b2, sa at 1x and 2x, 2.6 MB), its face, and its test
 set(ED_DRUMS_EDITOR_SOURCES
 	edDrumsEditor.cpp edDrumsEditor.h edDrumsEditorPages.cpp edDrumsEditorPages.h edDrumsEditorScreen.cpp)
 target_sources(edDrumsPlugin PRIVATE ${ED_DRUMS_EDITOR_SOURCES})

@@ -623,9 +623,9 @@ namespace elektron::drums
 			if(m_stepPage * 16 + k >= length)
 				_p.rect(x, 281.33f, KeyWidth, 28, juce::Colour(0x8c000000), 1.7f);
 			// Ticket 38: the step's number printed under its key and strip, 1 to 16 whatever the page (the page's
-			// lights say which), the beats' 1, 5, 9, 13 brighter
+			// lights say which), printed in the plate's one ink, the beats' 1, 5, 9, 13 bolder
 			const bool beat = k % 4 == 0;
-			_p.text(x + KeyWidth / 2, 327.3f, juce::String(k + 1), 2.8f, beat ? colour::mid : colour::dim,
+			_p.text(x + KeyWidth / 2, 327.3f, juce::String(k + 1), 2.8f, colour::plateInk,
 				beat ? 600 : 500, Painter::Align::Centre);
 		}
 	}

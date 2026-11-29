@@ -34,6 +34,8 @@ namespace elektron::drums::ui
 		const juce::Colour lock{0xffF2483C}, lockLight{0xffE8948A}, base{0xff8E8C88}, cellBack{0xff141517};
 		const juce::Colour meterGreen{0xff7CC58A}, meterAmber{0xffD3AC4A}, meterRed{0xffD9553F}, unlit{0xff222325};
 		const juce::Colour button{0xff1F2022}, panel{0xff0B0C0D}, panelLine{0xff3A3B3D}, rule{0xff4A4B4D};
+		// Printed on the aluminium plate, outside the screen and the LCDs: the plates' own ink
+		const juce::Colour plateInk{0xff38383A};
 	}
 
 	namespace hue
