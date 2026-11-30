@@ -15,19 +15,43 @@ namespace elektron::drums
 
 	namespace
 	{
-		// The plates: b0 the unit at rest, b1 its bright states, b2 its faint ones from y 172 mm, sa the lit steps
-		// from y 272 mm
-		enum Plate { B0, B1, B2, Sa };
-		constexpr float B2Y = 172, SaY = 272;
-		// A Track key's light, under its LCD
-		constexpr float KeyLightY = 261.83f;
+		// The plates of concept B (ticket 09): the deck at rest, every light off, and lit, every light on; a lit part
+		// is
+		// drawn from the second over the first (deck_manifest.json names them)
+		enum Plate { Rest, Lit };
 
 		juce::Image load(const char* _data, const int _size)
 		{
 			return juce::ImageFileFormat::loadFrom(_data, static_cast<size_t>(_size));
 		}
 
-		float keyX(const int _k) { return 12 + KeyPitch * static_cast<float>(_k); }
+		// Track _k's column under the screen, its step key and its name's pane, in the unit's mm
+		float trackX(const int _k) { return TrackX + TrackPitch * static_cast<float>(_k); }
+		juce::Rectangle<float> stepKeyBox(const int _k)
+		{
+			return {trackX(_k) + 2.1f, 289 - 26.3f / 2, TrackPitch - 4.2f, 26.3f};
+		}
+		juce::Rectangle<float> namePaneBox(const int _k)
+		{
+			return {trackX(_k) + 2.1f, 255.1f, TrackPitch - 4.2f, 6.8f};
+		}
+
+		// The deck's keys, round, in the unit's mm: the six pages on two rows at -24 degrees, Menu, Page and Follow
+		juce::Point<float> pageKey(const int _page)
+		{
+			const float a = juce::degreesToRadians(-24.0f), d = static_cast<float>(_page % 3 - 1) * 37;
+			return {566 + d * std::cos(a), (_page < 3 ? 94.0f : 132.0f) + d * std::sin(a)};
+		}
+		juce::Rectangle<float> roundKey(const juce::Point<float> _centre, const float _d)
+		{
+			return {_centre.x - _d / 2, _centre.y - _d / 2, _d, _d};
+		}
+		const juce::Point<float> MenuKey{618, 19}, PageKey{553.5f, 186}, FollowKey{578.5f, 186};
+		// The deck's names for the pages' lights, in the Page enum's order
+		const char* const PageParts[]{"page_sound", "page_seq", "page_master", "page_fx", "page_kits", "page_browse"};
+		const char* const PageNames[]{"SOUND", "SEQ", "MASTER", "FX", "KITS", "BROWSE"};
+		// A light's threshold on an output's peak: -50 dB
+		constexpr float Sounding = 0.0032f;
 
 		bool isSampleFile(const juce::String& _path)
 		{
@@ -43,6 +67,7 @@ namespace elektron::drums
 	Editor::Editor(Processor& _processor) : AudioProcessorEditor(_processor), m_processor(_processor)
 	{
 		m_importsSeen = m_processor.imports();
+		m_hostNotes = m_processor.hostNotes();
 		// The Track the relays for Push aim at, which a closed editor leaves as it was
 		m_track = m_processor.shownTrack();
 		for(int t = 0; t < 16; ++t)
@@ -52,10 +77,18 @@ namespace elektron::drums
 				trackParameter("note", t), trackParameter("gap_sync", t), trackParameter("lfo1_target", t),
 				trackParameter("m1", t)};
 		using namespace LockstepAssets;
-		m_plates[B0] = {load(b0_1x_jpg, b0_1x_jpgSize), load(b0_2x_jpg, b0_2x_jpgSize)};
-		m_plates[B1] = {load(b1_1x_jpg, b1_1x_jpgSize), load(b1_2x_jpg, b1_2x_jpgSize)};
-		m_plates[B2] = {load(b2_1x_jpg, b2_1x_jpgSize), load(b2_2x_jpg, b2_2x_jpgSize)};
-		m_plates[Sa] = {load(sa_1x_jpg, sa_1x_jpgSize), load(sa_2x_jpg, sa_2x_jpgSize)};
+		m_plates[Rest] = {load(deck_off_1x_jpg, deck_off_1x_jpgSize), load(deck_off_2x_jpg, deck_off_2x_jpgSize)};
+		m_plates[Lit] = {load(deck_on_1x_jpg, deck_on_1x_jpgSize), load(deck_on_2x_jpg, deck_on_2x_jpgSize)};
+		// The lit parts by name, each a rectangle of mm on the unit
+		const auto manifest = juce::JSON::parse(juce::String::fromUTF8(deck_manifest_json, deck_manifest_jsonSize));
+		if(const auto* parts = manifest["parts"].getArray())
+			for(const auto& part : *parts)
+			{
+				const auto* mm = part["mm"].getArray();
+				if(mm && mm->size() == 4)
+					m_parts[part["name"].toString()] = {static_cast<float>((*mm)[0]), static_cast<float>((*mm)[1]),
+						static_cast<float>((*mm)[2]), static_cast<float>((*mm)[3])};
+			}
 		setOpaque(true);
 		// Browse's SEARCH, in the list's title line: the dark field of the mockup, its text the list's
 		m_search.setColour(juce::TextEditor::backgroundColourId, colour::button);
@@ -173,6 +206,11 @@ namespace elektron::drums
 
 	juce::Rectangle<int> Editor::toPx(const juce::Rectangle<float> _mm) const
 	{
+		return toPxUnit(_mm.translated(PageDX, PageDY));
+	}
+
+	juce::Rectangle<int> Editor::toPxUnit(const juce::Rectangle<float> _mm) const
+	{
 		return (_mm * scale()).getSmallestIntegerContainer();
 	}
 
@@ -186,7 +224,7 @@ namespace elektron::drums
 
 	juce::Rectangle<int> Editor::stepKeyArea(const int _key) const
 	{
-		return toPx({keyX(_key), 281.33f, KeyWidth, 28});
+		return toPxUnit(stepKeyBox(_key));
 	}
 
 	juce::Rectangle<int> Editor::layerBlockArea() const
@@ -365,7 +403,35 @@ namespace elektron::drums
 
 	void Editor::watch(const juce::Rectangle<float> _r, std::function<uint64_t()> _state)
 	{
-		m_regions.push_back({_r, std::move(_state), 0});
+		m_regions.push_back({_r, std::move(_state), 0, m_buildingUnit});
+	}
+
+	juce::Rectangle<float> Editor::part(const juce::String& _name) const
+	{
+		const auto it = m_parts.find(_name);
+		return it == m_parts.end() ? juce::Rectangle<float>() : it->second;
+	}
+
+	bool Editor::activityLight(const int _light) const
+	{
+		switch(_light)
+		{
+		case 0:
+			for(int b = 1; b < 16; ++b)
+				if(m_processor.outputPeak(b) > Sounding)
+					return true;
+			return false;
+		case 1: return m_processor.outputPeak(0) > Sounding;
+		default: return juce::Time::getMillisecondCounterHiRes() - m_midiAt < 150;
+		}
+	}
+
+	int Editor::trackAt(const juce::Point<float> _unit)
+	{
+		if(_unit.y < TrackTop || _unit.y >= TrackBottom || _unit.x < TrackX)
+			return -1;
+		const int k = static_cast<int>((_unit.x - TrackX) / TrackPitch);
+		return k < 16 ? k : -1;
 	}
 
 	// ---- the timer ----
@@ -377,6 +443,12 @@ namespace elektron::drums
 		const uint32_t live = m_processor.liveTracks();
 		for(size_t t = 0; t < m_activity.size(); ++t)
 			m_activity[t] = (live >> t) & 1 ? 1.0f : m_activity[t] * 0.8f;
+		// The host's notes: MIDI lights while they come
+		if(const uint32_t notes = m_processor.hostNotes(); notes != m_hostNotes)
+		{
+			m_hostNotes = notes;
+			m_midiAt = juce::Time::getMillisecondCounterHiRes();
+		}
 
 		if(m_follow && m_lockSteps.empty())
 		{
@@ -405,7 +477,7 @@ namespace elektron::drums
 			if(s != r.last)
 			{
 				r.last = s;
-				repaint(toPx(r.r.expanded(0.5f)));
+				repaint(r.unit ? toPxUnit(r.r.expanded(0.5f)) : toPx(r.r.expanded(0.5f)));
 				m_repaintedAreas.push_back(r.r);
 				++m_repainted;
 			}
@@ -433,22 +505,22 @@ namespace elektron::drums
 	{
 		// The header's CPU, on every page: repainted when its whole percent changes
 		watch({ScreenX + ScreenW - CpuWidth, ScreenY + 2, CpuWidth, 8}, [this] { return static_cast<uint64_t>(cpuPercent()); });
-		for(int i = 0; i < 7; ++i)
+		// Concept B's hardware, in the unit's frame (ticket 10 of .scratch/lockstep-redesign)
+		m_buildingUnit = true;
+		for(int i = 0; i < 6; ++i)
 		{
 			Hit hit;
-			hit.r = {486.33f, 26.0f + static_cast<float>(i) * 21, 35, 19.5f};
-			hit.click = [this, i]
-			{
-				if(i == 6)
-					showMenu(!m_menu);
-				else
-					showPage(static_cast<Page>(i));
-			};
+			hit.r = roundKey(pageKey(i), 22);
+			hit.click = [this, i] { showPage(static_cast<Page>(i)); };
 			addHit(std::move(hit));
 		}
 		{
+			Hit menu;
+			menu.r = roundKey(MenuKey, 21);
+			menu.click = [this] { showMenu(!m_menu); };
+			addHit(std::move(menu));
 			Hit page;
-			page.r = {486.33f, 202, 35, 19.5f};
+			page.r = roundKey(PageKey, 20);
 			page.click = [this]
 			{
 				m_stepPage = (m_stepPage + 1) % std::max(1, (trackLength(m_track) + 15) / 16);
@@ -456,26 +528,41 @@ namespace elektron::drums
 			};
 			addHit(std::move(page));
 			Hit follow;
-			follow.r = {486.33f, 223, 35, 19.5f};
+			follow.r = roundKey(FollowKey, 20);
 			follow.click = [this] { m_follow = !m_follow; };
 			addHit(std::move(follow));
+			// A step page's light chooses it, where the Track is that long
+			for(int pg = 0; pg < 4; ++pg)
+			{
+				Hit light;
+				light.r = part("steps_" + juce::String(pg * 16 + 1)).expanded(0, 3);
+				light.click = [this, pg]
+				{
+					if(pg < (trackLength(m_track) + 15) / 16)
+					{
+						m_stepPage = pg;
+						m_follow = false;
+					}
+				};
+				addHit(std::move(light));
+			}
 		}
 		for(int k = 0; k < 16; ++k)
 		{
-			const float hx = 10 + KeyPitch * static_cast<float>(k);
+			const float x = trackX(k);
 			Hit pad;
-			pad.r = {hx, 249.33f, KeyPitch, 27.5f};
+			pad.r = {x, TrackTop, TrackPitch, StepTop - TrackTop};
 			pad.press = [this, k] { showTrack(k); };
 			addHit(std::move(pad));
 
 			Hit step;
-			step.r = {hx, 276.83f, KeyPitch, 33.5f};
+			step.r = {x, StepTop, TrackPitch, StripY - StepTop};
 			step.keepsLocks = true;
 			step.click = [this, k] { toggleTrig(m_track, m_stepPage * 16 + k); };
 			addHit(std::move(step));
 
 			Hit strip;
-			strip.r = {hx, StripY, KeyPitch, StripH};
+			strip.r = {x, StripY, TrackPitch, StripH};
 			strip.keepsLocks = true;
 			strip.press = [this, k]
 			{
@@ -494,7 +581,7 @@ namespace elektron::drums
 			};
 			strip.drag = [this](float, float)
 			{
-				const int q = juce::jlimit(0, 15, static_cast<int>((m_press.last.x - 10) / KeyPitch));
+				const int q = juce::jlimit(0, 15, static_cast<int>((m_press.last.x - TrackX) / TrackPitch));
 				for(int j = std::min(q, m_stripFrom); j <= std::max(q, m_stripFrom); ++j)
 				{
 					const int n = m_stepPage * 16 + j;
@@ -506,35 +593,43 @@ namespace elektron::drums
 			};
 			addHit(std::move(strip));
 
-			const float x = keyX(k);
-			watch({x, 252, KeyWidth, 21}, [this, k]
+			// The name's pane and PLAY: the Track shown, its voice sounding, its machine
+			watch({x, TrackTop, TrackPitch, StepTop - TrackTop}, [this, k]
 			{
 				uint64_t h = mix(0, k == m_track ? 1 : 0);
-				h = mix(h, static_cast<uint64_t>(m_activity[static_cast<size_t>(k)] * 10));
-				h = mix(h, static_cast<uint64_t>(m_processor.trackPeak(k) * 40));
-				h = mixFloat(h, trackParameter("level", k)->getValue());
-				h = mix(h, static_cast<uint64_t>(m_processor.trackColour(k)));
+				h = mix(h, m_activity[static_cast<size_t>(k)] > 0.5f ? 1 : 0);
 				return mix(h, static_cast<uint64_t>(choiceOf(trackParameter("machine", k)->getParameterID())));
 			});
-			watch({x - 1, 274, KeyWidth + 2, 36}, [this, k]
+			// The step key and its Lock strip
+			watch({x, StepTop, TrackPitch, TrackBottom - StepTop}, [this, k]
 			{
 				const int n = m_stepPage * 16 + k;
 				uint64_t h = mix(0, pattern().step(m_track, n).trig ? 1 : 0);
 				h = mix(h, m_processor.playingStep(m_track) == n ? 1 : 0);
-				return mix(h, n < trackLength(m_track) ? 1 : 0);
-			});
-			watch({x, 310.8f, KeyWidth, 11}, [this, k]
-			{
-				const int n = m_stepPage * 16 + k;
-				return mix(mix(0, m_lockSteps.count(n)), pattern().step(m_track, n).lockCount);
+				h = mix(h, n < trackLength(m_track) ? 1 : 0);
+				h = mix(h, m_lockSteps.count(n));
+				return mix(h, pattern().step(m_track, n).lockCount);
 			});
 		}
-		watch({485, 194, 38, 50}, [this]
+		// The pages' lights and the step pages'
+		watch({492, 40, 148, 175}, [this]
 		{
-			uint64_t h = mix(static_cast<uint64_t>(m_stepPage), m_follow ? 1 : 0);
-			h = mix(h, static_cast<uint64_t>(trackLength(m_track)));
-			return mix(h, static_cast<uint64_t>(m_processor.playingStep(m_track) + 1));
+			uint64_t h = mix(static_cast<uint64_t>(m_page), static_cast<uint64_t>(m_stepPage));
+			h = mix(h, m_follow ? 1 : 0);
+			return mix(h, static_cast<uint64_t>((trackLength(m_track) + 15) / 16));
 		});
+		// The activity lights: OUT 1-15, MAIN, MIDI, USB
+		watch({536, 324, 100, 12}, [this]
+		{
+			return static_cast<uint64_t>((activityLight(0) ? 1 : 0) | (activityLight(1) ? 2 : 0)
+				| (activityLight(2) ? 4 : 0));
+		});
+		// The page's path over the screen
+		watch({300, 0, 182, 13}, [this]
+		{
+			return mix(mix(static_cast<uint64_t>(m_page), static_cast<uint64_t>(m_track)), m_menu ? 1 : 0);
+		});
+		m_buildingUnit = false;
 		watch({ScreenX, ScreenY, ScreenW, 10}, [this]
 		{
 			uint64_t h = 0;
@@ -547,125 +642,89 @@ namespace elektron::drums
 	}
 
 	void Editor::sprite(juce::Graphics& _g, const juce::Image& _plate, const juce::Rectangle<float> _mm,
-		const float _plateY) const
+		const float _alpha) const
 	{
+		if(_mm.isEmpty())
+			return;
 		const float q = static_cast<float>(_plate.getWidth()) / UnitWidth;
-		const auto dest = toPx(_mm);
+		const auto dest = toPxUnit(_mm);
+		_g.setOpacity(_alpha);
 		_g.drawImage(_plate, dest.getX(), dest.getY(), dest.getWidth(), dest.getHeight(),
-			juce::roundToInt(_mm.getX() * q), juce::roundToInt((_mm.getY() - _plateY) * q),
+			juce::roundToInt(_mm.getX() * q), juce::roundToInt(_mm.getY() * q),
 			juce::roundToInt(_mm.getWidth() * q), juce::roundToInt(_mm.getHeight() * q));
-	}
-
-	// t-ui-spec: the colour goes to the key's light alone, the lit or dim plate's light over the unlit plate b0 multiplied
-	// by the colour and added to b0, so that the key's material stays as it is
-	const juce::Image& Editor::tintedKey(const int _key, const int _colour, const bool _bright, const size_t _q)
-	{
-		const int id = ((_key * Processor::TrackColours + _colour) * 2 + (_bright ? 1 : 0)) * 2 + static_cast<int>(_q);
-		auto& image = m_tinted[id];
-		if(image.isValid())
-			return image;
-		const auto& plate = m_plates[_bright ? B1 : B2][_q];
-		const auto& b0 = m_plates[B0][_q];
-		const float k = static_cast<float>(plate.getWidth()) / UnitWidth;
-		const int x0 = juce::roundToInt((keyX(_key) + 1) * k), w = juce::roundToInt(26 * k), h = juce::roundToInt(9 * k);
-		const int plateTop = juce::roundToInt((KeyLightY - (_bright ? 0 : B2Y)) * k), baseTop = juce::roundToInt(KeyLightY * k);
-		const auto colour = trackHue(_colour).c[0];
-		image = juce::Image(juce::Image::RGB, w, h, false);
-		const auto channel = [](const int _base, const int _lit, const int _colour)
-		{
-			return static_cast<juce::uint8>(std::min(255, _base + std::abs(_lit - _base) * _colour / 255));
-		};
-		for(int j = 0; j < h; ++j)
-			for(int i = 0; i < w; ++i)
-			{
-				const auto lit = plate.getPixelAt(x0 + i, plateTop + j), base = b0.getPixelAt(x0 + i, baseTop + j);
-				image.setPixelAt(i, j, juce::Colour(channel(base.getRed(), lit.getRed(), colour.getRed()),
-					channel(base.getGreen(), lit.getGreen(), colour.getGreen()),
-					channel(base.getBlue(), lit.getBlue(), colour.getBlue())));
-			}
-		return image;
+		_g.setOpacity(1);
 	}
 
 	void Editor::drawSprites(juce::Graphics& _g)
 	{
 		const float physical = scale() * _g.getInternalContext().getPhysicalPixelScaleFactor();
 		const size_t q = physical > 3.01f ? 1 : 0;
-		const auto& b0 = m_plates[B0][q];
+		const auto& rest = m_plates[Rest][q];
 		_g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-		_g.drawImage(b0, 0, 0, getWidth(), getHeight(), 0, 0, b0.getWidth(), b0.getHeight());
-		const auto& b1 = m_plates[B1][q];
-		const auto& b2 = m_plates[B2][q];
-		const auto& sa = m_plates[Sa][q];
+		_g.drawImage(rest, 0, 0, getWidth(), getHeight(), 0, 0, rest.getWidth(), rest.getHeight());
+		const auto& lit = m_plates[Lit][q];
 
-		for(int i = 0; i < 7; ++i)
-			if(i == 6 ? m_menu : static_cast<int>(m_page) == i)
-				sprite(_g, b1, {485.93f, 25.6f + static_cast<float>(i) * 21, 35.8f, 20.3f}, 0);
-		if(m_follow)
-			sprite(_g, b1, {485.93f, 222.6f, 35.8f, 20.3f}, 0);
+		// The plug-in runs: ACTIVE, and USB, the link with the host
+		sprite(_g, lit, part("active"));
+		sprite(_g, lit, part("led_usb"));
+		// The page shown's light; the step page shown, the Track's other pages dim
+		sprite(_g, lit, part(PageParts[static_cast<int>(m_page)]));
 		const int pages = (trackLength(m_track) + 15) / 16;
 		for(int pg = 0; pg < 4; ++pg)
-		{
-			const juce::Rectangle<float> r{503.83f + (static_cast<float>(pg) - 1.5f) * 8.5f - 4.25f, 194.9f, 8.5f, 3.2f};
-			if(pg == m_stepPage)
-				sprite(_g, b1, r, 0);
-			else if(pg < pages)
-				sprite(_g, b2, r, B2Y);
-		}
+			if(pg == m_stepPage || pg < pages)
+				sprite(_g, lit, part("steps_" + juce::String(pg * 16 + 1)), pg == m_stepPage ? 1.0f : 0.3f);
+		// Sound on Main, on any Out, notes from the host
+		const char* const lights[]{"led_out", "led_main", "led_midi"};
+		for(int l = 0; l < 3; ++l)
+			if(activityLight(l))
+				sprite(_g, lit, part(lights[l]));
 
+		// Each Track: PLAY while its voice sounds, dim on the Track shown; the step key lit on a trig, half on the step
+		// playing; the Lock strip lit on a step chosen for a Lock, dim on one that holds Locks
 		const auto& p = pattern();
 		const int playing = m_processor.playingStep(m_track);
 		for(int k = 0; k < 16; ++k)
 		{
-			const float x = keyX(k);
+			const juce::String t(k + 1);
 			const int n = m_stepPage * 16 + k;
-			const bool bright = k == m_track || m_activity[static_cast<size_t>(k)] > 0.5f;
-			if(const int c = m_processor.trackColour(k))
-			{
-				const auto dest = toPx({x + 1, KeyLightY, 26, 9});
-				const auto& image = tintedKey(k, c, bright, q);
-				_g.drawImage(image, dest.getX(), dest.getY(), dest.getWidth(), dest.getHeight(), 0, 0, image.getWidth(),
-					image.getHeight());
-			}
-			else
-				sprite(_g, bright ? b1 : b2, {x + 1, KeyLightY, 26, 9}, bright ? 0 : B2Y);
+			if(m_activity[static_cast<size_t>(k)] > 0.5f)
+				sprite(_g, lit, part("play_" + t));
+			else if(k == m_track)
+				sprite(_g, lit, part("play_" + t), 0.35f);
 			if(p.step(m_track, n).trig)
-				sprite(_g, sa, {x - 0.3f, 281.03f, 28.6f, 28.6f}, SaY);
-			if(playing == n)
-				sprite(_g, b1, {x + KeyWidth / 2 - 4.5f, 274.83f, 9, 3}, 0);
+				sprite(_g, lit, part("step_" + t));
+			else if(playing == n)
+				sprite(_g, lit, part("step_" + t), 0.5f);
 			if(m_lockSteps.count(n))
-				sprite(_g, b1, {x + 1, 311.83f, 26, 9}, 0);
+				sprite(_g, lit, part("lock_" + t));
 			else if(p.step(m_track, n).lockCount)
-				sprite(_g, b2, {x + 1, 311.83f, 26, 9}, B2Y);
+				sprite(_g, lit, part("lock_" + t), 0.35f);
 		}
 	}
 
 	void Editor::drawHardware(Painter& _p)
 	{
+		// The page's path, printed where the plate leaves it over the screen's right: the page, the Track shown
+		const juce::String path = (m_menu ? juce::String("MENU") : juce::String(PageNames[static_cast<int>(m_page)]))
+			+ juce::String::fromUTF8("  \xc2\xb7  TRACK ") + juce::String(m_track + 1);
+		_p.text(478, 7.3f, path, 2.6f, colour::deckInk, 500, Painter::Align::Right);
 		const int length = trackLength(m_track);
 		for(int k = 0; k < 16; ++k)
 		{
-			const float x = keyX(k);
+			// The Track's name on its pane, the Track shown's bright
+			const auto pane = namePaneBox(k);
 			const bool selected = k == m_track;
-			_p.text(x + 1.3f, 254.93f, juce::String(k + 1) + "  " + machineName(k), 2.6f,
-				selected ? colour::ink : colour::mid, selected ? 600 : 500);
-			// The LCD's meter: the level set, lit to the Track's peak
-			const float level = trackParameter("level", k)->getValue();
-			const float lit = juce::jlimit(0.0f, 1.0f, 1.07f * std::sqrt(m_processor.trackPeak(k)));
-			const float w = (KeyWidth - 2.6f) / 10;
-			for(int j = 0; j < 10; ++j)
-			{
-				const float u = (static_cast<float>(j) + 0.5f) / 10;
-				const auto c = u < lit ? (u < 0.68f ? colour::meterGreen : u < 0.9f ? colour::meterAmber
-					: colour::meterRed) : u < level ? juce::Colour(0xff39423C) : colour::unlit;
-				_p.rect(x + 1.3f + static_cast<float>(j) * w + 0.08f, 256.93f, w - 0.16f, 1.1f, c);
-			}
+			auto name = machineName(k).toLowerCase();
+			if(name.isNotEmpty())
+				name = name.substring(0, 1).toUpperCase() + name.substring(1);
+			_p.text(pane.getCentreX(), pane.getCentreY() + Painter::capOf(Px{12}) / 2, name, Px{12},
+				selected ? colour::oled : colour::oledDim, selected ? 600 : 500, Painter::Align::Centre);
+			// A step past the Track's length, greyed
 			if(m_stepPage * 16 + k >= length)
-				_p.rect(x, 281.33f, KeyWidth, 28, juce::Colour(0x8c000000), 1.7f);
-			// Ticket 38: the step's number printed under its key and strip, 1 to 16 whatever the page (the page's
-			// lights say which), printed in the plate's one ink, the beats' 1, 5, 9, 13 bolder
-			const bool beat = k % 4 == 0;
-			_p.text(x + KeyWidth / 2, 327.3f, juce::String(k + 1), 2.8f, colour::plateInk,
-				beat ? 600 : 500, Painter::Align::Centre);
+			{
+				const auto key = stepKeyBox(k);
+				_p.rect(key.getX(), key.getY(), key.getWidth(), key.getHeight(), juce::Colour(0x8c000000), 2.5f);
+			}
 		}
 	}
 
@@ -677,6 +736,8 @@ namespace elektron::drums
 		_g.addTransform(juce::AffineTransform::scale(scale()));
 		Painter p(_g, scale());
 		drawHardware(p);
+		// The screen's pages in their own frame, ui::PageDX and PageDY further
+		_g.addTransform(juce::AffineTransform::translation(PageDX, PageDY));
 		drawPage(p);
 		if(m_menu)
 			drawMenu(p);
@@ -702,9 +763,11 @@ namespace elektron::drums
 		{
 			const auto& h = m_browseTree == 1 ? hue::a : m_browseTree == 3 ? hue::k : m_browseTree == 4 ? hue::p : hue::g;
 			const auto at = m_press.last;
-			const int k = static_cast<int>((at.x - 10) / KeyPitch);
-			if(at.y >= 244 && k >= 0 && k < 16)
-				p.frame(keyX(k) - 0.8f, 248.6f, KeyWidth + 1.6f, 74, h.c[0], 1.8f, 0.6f);
+			// The Track it would go on framed, its column from the name to the Lock strip (the unit's frame, drawn
+			// here in the pages')
+			if(const int k = trackAt(unitOf(at)); k >= 0)
+				p.frame(trackX(k) - PageDX + 0.4f, TrackTop - PageDY, TrackPitch - 0.8f, TrackBottom - TrackTop, h.c[0],
+					1.8f, 0.6f);
 			p.rect(at.x - 17, at.y - 5, 34, 10, juce::Colour(0xff2b2a26), 0.8f);
 			p.frame(at.x - 17, at.y - 5, 34, 10, h.c[0], 0.8f, 0.3f);
 			p.text(at.x, at.y + 1.4f, dragged().substring(0, 14), 3.2f, colour::ink,
@@ -739,14 +802,17 @@ namespace elektron::drums
 		// shows Browse) leaves the next press a single one
 		const bool samePage = m_pressPage == m_page;
 		m_pressPage = m_page;
-		const auto mm = toMm(_e.position);
+		// The point in each frame: a hit of the hardware takes the unit's mm, a page's the pages'
+		const auto unit = toMm(_e.position), page = unit - juce::Point<float>(PageDX, PageDY);
+		const auto in = [&](const Hit& _h) { return _h.r.contains(_h.unit ? unit : page); };
 		int found = -1;
 		for(int i = static_cast<int>(m_hits.size()) - 1; i >= 0; --i)
-			if(m_hits[static_cast<size_t>(i)].r.contains(mm))
+			if(in(m_hits[static_cast<size_t>(i)]))
 			{
 				found = i;
 				break;
 			}
+		const auto mm = found >= 0 && m_hits[static_cast<size_t>(found)].unit ? unit : page;
 		// ASSIGN armed: a cell sets the LFO's TARGET or says it cannot be one; anything but ASSIGN itself disarms
 		if(m_assign >= 0)
 		{
@@ -803,7 +869,7 @@ namespace elektron::drums
 			for(int i = found - 1; i >= 0; --i)
 			{
 				const auto& under = m_hits[static_cast<size_t>(i)];
-				if(!under.r.contains(mm) || !under.doubleClick)
+				if(!in(under) || !under.doubleClick)
 					continue;
 				m_selector.open = false;
 				const auto doubleClick = under.doubleClick;
@@ -823,7 +889,9 @@ namespace elektron::drums
 	{
 		if(m_press.hit < 0)
 			return;
-		const auto mm = toMm(_e.position);
+		// In the frame of the hit pressed
+		const auto mm = toMm(_e.position) - (m_hits[static_cast<size_t>(m_press.hit)].unit ? juce::Point<float>()
+			: juce::Point<float>(PageDX, PageDY));
 		m_press.mods = _e.mods;
 		if(!m_press.moved && mm.getDistanceFrom(m_press.down) > 0.8f)
 			m_press.moved = true;
@@ -871,9 +939,9 @@ namespace elektron::drums
 
 	void Editor::mouseMove(const juce::MouseEvent& _e)
 	{
-		const auto mm = toMm(_e.position);
+		const auto unit = toMm(_e.position), page = unit - juce::Point<float>(PageDX, PageDY);
 		for(auto it = m_hits.rbegin(); it != m_hits.rend(); ++it)
-			if(it->r.contains(mm))
+			if(it->r.contains(it->unit ? unit : page))
 			{
 				setMouseCursor(it->cursor);
 				if(it->hover)
@@ -1302,13 +1370,15 @@ namespace elektron::drums
 				toast("A RYTM SOUND GOES ON THE SAMPLE LAYER BLOCK");
 			return;
 		}
-		for(int k = 0; k < 16; ++k)
-			if(juce::Rectangle<float>(10 + KeyPitch * static_cast<float>(k), 249.33f, KeyPitch, 27.5f).contains(mm))
-			{
-				loadSample(k, juce::File(file));
-				return;
-			}
-		if(m_page == Page::Sound && juce::Rectangle<float>(cx(0) - 2, 23, 16 * Col + 2, 70).contains(mm))
+		// On a Track's name or PLAY, that Track's
+		if(const int k = trackAt(mm); k >= 0 && mm.y < StepTop)
+		{
+			loadSample(k, juce::File(file));
+			return;
+		}
+		if(m_page == Page::Sound
+			&& juce::Rectangle<float>(cx(0) - 2, 23, 16 * Col + 2, 70).contains(mm - juce::Point<float>(PageDX,
+				PageDY)))
 			loadSample(m_track, juce::File(file));
 		else if(onLayer)
 			loadSample(Processor::layerSlot(m_track), juce::File(file));

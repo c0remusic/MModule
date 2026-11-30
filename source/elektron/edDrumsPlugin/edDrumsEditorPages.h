@@ -14,13 +14,19 @@
 // host parameters, the areas the mouse acts on, and the areas whose state the timer watches to repaint them alone.
 namespace elektron::drums::ui
 {
-	// The unit, in mm: 533.33 x 333.33, 3 px/mm at 1600 x 1000
-	constexpr float UnitWidth = 533.33f;
+	// The unit, in mm: concept B (ticket 10 of .scratch/lockstep-redesign), 640 x 336, 3 px/mm at 1920 x 1008
+	constexpr float UnitWidth = 640, UnitHeight = 336;
+	// The screen's pages keep the frame they were drawn in, the screen at 12, 12; the unit's screen stands at 14, 16,
+	// so
+	// a page is drawn, hit and repainted that much further (Editor::toPx, the Hit's and the Region's unit)
+	constexpr float PageDX = 2, PageDY = 4;
 	constexpr float ScreenX = 12, ScreenY = 12, ScreenW = 466, ScreenH = 230.5f;
 	constexpr float Col = 19.25f;	// the screen's 24 columns, from x 16
 	constexpr float cx(const float _k) { return 16 + _k * Col; }
-	constexpr float KeyPitch = (509.33f - 28) / 15, KeyWidth = 28;	// the 16 Tracks under the screen
-	constexpr float StripY = 310.83f, StripH = 11.5f;					// their lock strips, a step each
+	// The 16 Tracks under the screen, in the unit's frame: a column each from x 14, the name's pane, the PLAY light,
+	// the step key, the Lock strip
+	constexpr float TrackX = 14, TrackPitch = 466.0f / 16;
+	constexpr float TrackTop = 253, StepTop = 271, StripY = 303.5f, StripH = 8, TrackBottom = 312;
 
 	// A section's hue: the ring, three darks (rule, fill, cell), the light
 	struct Hue
@@ -36,6 +42,8 @@ namespace elektron::drums::ui
 		const juce::Colour button{0xff1F2022}, panel{0xff0B0C0D}, panelLine{0xff3A3B3D}, rule{0xff4A4B4D};
 		// Printed on the aluminium plate, outside the screen and the LCDs: the plates' own ink
 		const juce::Colour plateInk{0xff38383A};
+		// Concept B's deck (ticket 10): its printed ink as the plate renders it, a Track name's on its pane's glass
+		const juce::Colour deckInk{0xffECECEC}, oled{0xffE8ECF0}, oledDim{0xff8C9096};
 	}
 
 	namespace hue
@@ -223,6 +231,7 @@ namespace elektron::drums::ui
 		std::function<void()> hover;				// on each move of the pointer over it, no button held
 		juce::MouseCursor::StandardCursorType cursor = juce::MouseCursor::PointingHandCursor;
 		bool keepsLocks = false;					// a press here leaves the lock edit as it is
+		bool unit = false;							// in the unit's frame (the hardware), else in the pages'
 	};
 
 	// An area whose look follows a state the timer reads: when the state changes, the area alone is repainted
@@ -231,6 +240,7 @@ namespace elektron::drums::ui
 		juce::Rectangle<float> r;
 		std::function<uint64_t()> state;
 		uint64_t last = 0;
+		bool unit = false;	// as Hit::unit
 	};
 
 	inline uint64_t mix(uint64_t _h, const uint64_t _v)

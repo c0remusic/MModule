@@ -1,16 +1,19 @@
 # The editor, after the Lockstep mockup (.scratch/elektron-drums/concepts/t.html), included by CMakeLists.txt: its
-# sources in the plug-in, the plates it draws from (b0, b1, b2, sa at 1x and 2x, 2.6 MB), its face, and its test
+# sources in the plug-in, the plates it draws from (concept B's deck at rest and lit, 1x and 2x, 0.95 MB), its
+# face, and its test
 set(ED_DRUMS_EDITOR_SOURCES
 	edDrumsEditor.cpp edDrumsEditor.h edDrumsEditorPages.cpp edDrumsEditorPages.h edDrumsEditorScreen.cpp)
 target_sources(edDrumsPlugin PRIVATE ${ED_DRUMS_EDITOR_SOURCES})
 source_group("editor" FILES ${ED_DRUMS_EDITOR_SOURCES})
 
 set(ED_DRUMS_PLATES)
-foreach(plate b0 b1 b2 sa)
+# Concept B's deck (ticket 09): at rest and lit, at 1x and 2x, and its lit parts' manifest
+foreach(plate deck_off deck_on)
 	foreach(scale 1x 2x)
 		list(APPEND ED_DRUMS_PLATES ${CMAKE_CURRENT_SOURCE_DIR}/resources/lockstep/${plate}_${scale}.jpg)
 	endforeach()
 endforeach()
+list(APPEND ED_DRUMS_PLATES ${CMAKE_CURRENT_SOURCE_DIR}/resources/lockstep/deck_manifest.json)
 # The style guide's face, its two weights and the v17 grammar's thin numerals (SIL OFL 1.1, fonts/OFL.txt)
 foreach(weight Medium SemiBold ExtraLight)
 	list(APPEND ED_DRUMS_PLATES ${CMAKE_CURRENT_SOURCE_DIR}/resources/lockstep/fonts/BarlowSemiCondensed-${weight}.ttf)

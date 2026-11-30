@@ -2479,6 +2479,7 @@ namespace elektron::drums
 			{
 				releaseLocks(track);
 				m_engine->noteOn(track, velocity);
+				m_hostNotes.fetch_add(1, std::memory_order_relaxed);
 				// LIVE: the note to the timer, as a trig of the step nearest; a full queue drops it
 				int step = 0, timing = 0;
 				if(m_live.load(std::memory_order_relaxed) && sequencer.nearestStep(track,

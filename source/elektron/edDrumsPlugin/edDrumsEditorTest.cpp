@@ -1,4 +1,4 @@
-// The Lockstep editor, headless at 1600 x 1000: every host parameter of a Track's Sound page, of FX and of Master has
+// The Lockstep editor, headless at 1920 x 1008: every host parameter of a Track's Sound page, of FX and of Master has
 // exactly one control; a horizontal drag on a value cell changes its parameter inside one gesture; a click on a step
 // key toggles its trig through the sequencer; a strip's step takes a Lock from a drag instead of the parameter; Browse's
 // LOCKER takes a folder dropped, filters by SEARCH, loads a sample by a double-click, a drag onto a Track and LOAD ON
@@ -866,7 +866,7 @@ namespace
 		const auto px = [&](const float _x, const float _y)
 		{
 			const float s = static_cast<float>(_editor.getWidth()) / ui::UnitWidth;
-			return juce::Point<int>(juce::roundToInt(_x * s), juce::roundToInt(_y * s));
+			return juce::Point<int>(juce::roundToInt((_x + ui::PageDX) * s), juce::roundToInt((_y + ui::PageDY) * s));
 		};
 		const auto plain = [&](const char* _id)
 		{
@@ -922,7 +922,7 @@ namespace
 			thr->setValueNotifyingHost(0.5f);
 			const float before = thr->getValue();
 			// The curve: the compressor panel's 80 x 80 mm, 20 px in and 50 px under its top
-			drag(_editor, px(ui::sx(710) + 40, ui::sy(96) + 40), px(25, 0));
+			drag(_editor, px(ui::sx(710) + 40, ui::sy(96) + 40), px(25, 0) - px(0, 0));
 			// Ticket 29: Master off, the drag turns it on, a gesture of its own
 			check(thr->getValue() - before > 0.15f && on->getValue() > 0.5f && gestures.begun == 2 && gestures.ended == 2,
 				"Master: THR dragged 25 mm right on the curve raises the threshold from "
@@ -932,7 +932,7 @@ namespace
 			// The redesign's words: off then on in the compressor's title, a click on a word chooses it
 			{
 				on->setValueNotifyingHost(0);
-				const auto area = _editor.cellArea("master_on").toFloat() / 3.0f;	// px to mm
+				const auto area = (_editor.cellArea("master_on").toFloat() / 3.0f).translated(-ui::PageDX, -ui::PageDY);
 				const float onX = area.getX() + ui::Painter::textWidth("off", ui::Px{16}, 600) + ui::WordGap + 1;
 				click(_editor, px(onX, area.getCentreY()));
 				const bool chosen = on->getValue() > 0.5f;
@@ -1162,13 +1162,48 @@ namespace
 				+ juce::String(now, 1) + " at the tick, the bar repainted");
 	}
 
+	// Ticket 10: the deck's activity lights. Silent, OUT, MAIN and MIDI are off; a note from the host lights MIDI and,
+	// as its Track sounds on Main, MAIN; the lights' area repainted; silence again puts both out
+	void activityLights()
+	{
+		Processor processor;
+		Editor editor(processor);
+		processor.setRateAndBufferSizeDetails(44100, 256);
+		processor.prepareToPlay(44100, 256);
+		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
+		const auto play = [&](const int _blocks, const bool _note)
+		{
+			for(int i = 0; i < _blocks; ++i)
+			{
+				juce::MidiBuffer midi;
+				if(_note && i == 0)
+					midi.addEvent(juce::MidiMessage::noteOn(1, 36, static_cast<juce::uint8>(127)), 0);
+				processor.processBlock(buffer, midi);
+			}
+		};
+		play(4, false);
+		editor.tick();
+		const bool quiet = !editor.activityLight(0) && !editor.activityLight(1) && !editor.activityLight(2);
+		play(8, true);
+		editor.tick();
+		const bool lit = editor.activityLight(1) && editor.activityLight(2) && editor.repaintedAt({560, 330});
+		// About 4 s of silence: the Hit's tail under -50 dB, the MIDI light's 150 ms long gone
+		play(700, false);
+		juce::Thread::sleep(200);
+		editor.tick();
+		const bool out = !editor.activityLight(1) && !editor.activityLight(2) && editor.repaintedAt({560, 330});
+		check(quiet && lit && out, "the deck's lights: off at rest, MAIN and MIDI on a host note, repainted, off again"
+			" in silence (" + juce::String(quiet ? 1 : 0) + juce::String(lit ? 1 : 0) + juce::String(out ? 1
+				: 0) + ")");
+	}
+
 	void run(const juce::File& _folder)
 	{
 		_folder.createDirectory();
 		Processor processor;
 		Editor editor(processor);
 		std::printf("face: %s\n", ui::Painter::faceName().toRawUTF8());
-		check(editor.getWidth() == Editor::Width && editor.getHeight() == Editor::Height, "the editor at 1600 x 1000");
+		check(editor.getWidth() == Editor::Width && editor.getHeight() == Editor::Height, "the editor at 1920 x 1008");
 		lanesAsPlayed(_folder);
 		liveGestures();
 		patternLengthAuto();
@@ -2195,7 +2230,8 @@ namespace
 			const auto px = [&](const float _x, const float _y)
 			{
 				const float s = static_cast<float>(editor.getWidth()) / ui::UnitWidth;
-				return juce::Point<int>(juce::roundToInt(_x * s), juce::roundToInt(_y * s));
+				return juce::Point<int>(juce::roundToInt((_x + ui::PageDX) * s),
+					juce::roundToInt((_y + ui::PageDY) * s));
 			};
 			processor.editSequencer([](Sequencer& _s)
 			{
@@ -2222,10 +2258,10 @@ namespace
 		snapshot(editor, _folder.getChildFile("master.png"));
 		// Ticket 12: the compressor and drive's detail, opened by a click on the compressor's title, closed by its
 		// back link
-		click(editor, (juce::Point<float>(ui::sx(740), ui::sy(64)) * 3.0f).toInt());
+		click(editor, (juce::Point<float>(ui::sx(740) + ui::PageDX, ui::sy(64) + ui::PageDY) * 3.0f).toInt());
 		check(editor.masterDetail(), "Master: a click on the compressor's title opens the detail");
 		snapshot(editor, _folder.getChildFile("master-detail.png"));
-		click(editor, (juce::Point<float>(ui::sx(290), ui::sy(26)) * 3.0f).toInt());
+		click(editor, (juce::Point<float>(ui::sx(290) + ui::PageDX, ui::sy(26) + ui::PageDY) * 3.0f).toInt());
 		check(!editor.masterDetail(), "Master: its back link closes it");
 		{
 			// Ticket 32: the Master at its widest values, every label at its longest
@@ -2407,7 +2443,7 @@ namespace
 			editor.tick();
 			check(editor.repainted() == 0, "a frame with the load unchanged in whole percent repaints nothing");
 		}
-		// What a full repaint of Sound and of Seq costs at 1600: printed, to compare before and after a layout's change
+		// What a full repaint of Sound and of Seq costs at 1920: printed, to compare before and after a layout's change
 		for(const auto page : {Editor::Page::Sound, Editor::Page::Seq})
 		{
 			editor.showPage(page);
@@ -2442,6 +2478,7 @@ int main(const int _argc, char** _argv)
 	run(folder);
 	reachable();
 	masterReduction();
+	activityLights();
 	std::printf("%s: %d failure(s)\n", g_failures == 0 ? "PASSED" : "FAILED", g_failures);
 	return g_failures == 0 ? 0 : 1;
 }

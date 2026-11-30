@@ -1,7 +1,7 @@
 # Socle B dans l'éditeur
 
 Type: AFK
-Status: ready-for-agent
+Status: done (2026-11-30)
 Blocked by: 09
 
 ## Quoi
@@ -22,8 +22,25 @@ deck à droite. Tout ce que l'ancienne plaque faisait marche au même titre sur 
 - Témoins : MAIN et OUT 1–15 allumés tant que du son sort (crêtes de sortie existantes, seuil à fixer et dire), MIDI à
   chaque note reçue de l'hôte (tenu un court instant), USB allumé tant que le plug-in tourne.
 
+## Fait
+
+- Les plaques du ticket 09 dessinent l'unité ; chaque lumière est une partie de la plaque allumée posée sur celle au
+  repos (`deck_manifest.json` embarqué), un état faible à 30-50 % : page de pas que la piste atteint, piste montrée
+  sur PLAY, pas qui joue, pas qui porte des Locks.
+- Les pages de l'écran gardent leur repère (écran en 12, 12) et sont décalées de 2, 4 mm vers l'écran de B, au dessin,
+  aux clics et aux zones repeintes (`ui::PageDX`, `PageDY`, `Hit::unit`, `Region::unit`, `Editor::toPx` et
+  `toPxUnit`) : rien à réécrire avant les tickets 02 à 07.
+- Seuil des témoins de sortie : -50 dB sur la crête. MIDI : 150 ms après chaque note de l'hôte
+  (`Processor::hostNotes`). USB et ACTIVE allumés tant que le plug-in tourne.
+- Chemin de page au-dessus de l'écran : « PAGE · TRACK n » (ou MENU), à l'encre de la plaque.
+- Retiré : les anciennes plaques (b0, b1, b2, sa), la couleur de piste sur la touche, le vumètre de l'écran LCD, les
+  numéros de pas dessinés (ils sont sur la plaque).
+
 ## Critère de fin
 
-- [ ] Capture du plug-in à 1920 x 1008 à côté de `B-fige/deck-hd.png` réduit : mêmes zones.
-- [ ] Les tests de l'éditeur suivent la nouvelle disposition (clics des touches, pas, Lock, Play) ; gate vert.
-- [ ] Les témoins vus allumés et éteints dans un test (note reçue, son sur Main, silence).
+- [x] Capture du plug-in à 1920 x 1008 (`master.png`, `sound-lock.png` du test) à côté de `B-fige/deck-hd.png` :
+  mêmes zones (les plaques sont celles du rendu).
+- [x] Les tests de l'éditeur suivent la nouvelle disposition (touches, pas, Lock, dépôts sur une piste, clics de
+  page) ; `edDrumsEditorTest` vert ; gate vert.
+- [x] Les témoins vus éteints au repos, MAIN et MIDI allumés sur une note de l'hôte, repeints, éteints dans le
+  silence (`activityLights`).

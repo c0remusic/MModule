@@ -354,6 +354,8 @@ namespace elektron::drums
 		// The pattern asked for that has not started yet, -1 for none
 		int askedPattern() const { return m_askedPattern.load(std::memory_order_relaxed); }
 		uint32_t liveTracks() const { return m_liveTracks.load(std::memory_order_relaxed); }
+		// How many notes the host has played on the Tracks so far (the editor's MIDI light), wrapping
+		uint32_t hostNotes() const { return m_hostNotes.load(std::memory_order_relaxed); }
 		// The share of the audio callback's time that processBlock takes, 1 a whole block, smoothed over about 0.3 s
 		float cpuLoad() const { return m_cpu.load(std::memory_order_relaxed); }
 		float outputPeak(const int _bus) const { return m_outputPeak[static_cast<size_t>(_bus)].load(std::memory_order_relaxed); }
@@ -753,6 +755,7 @@ namespace elektron::drums
 		static constexpr juce::uint32 HoldTimeout = 5000;
 		int m_pushPlay = -2;
 		std::atomic<uint32_t> m_liveTracks{0};
+		std::atomic<uint32_t> m_hostNotes{0};
 		std::array<std::atomic<float>, Outputs> m_outputPeak{};
 		std::array<std::atomic<float>, SendCount> m_returnPeak{};
 		std::array<std::atomic<float>, Tracks> m_trackPeak{};

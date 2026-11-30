@@ -10,11 +10,13 @@
 #include "edDrumsEditorPages.h"
 #include "edDrumsProcessor.h"
 
-// The instrument's editor in JUCE alone, after the Lockstep mockup (.scratch/elektron-drums/concepts: t.html, HANDOFF.md,
-// t-ui-spec.md, t-style-guide.md) and spec section 10: a hardware unit drawn from rendered plates (drawImage), a screen
-// drawn in paint on a grid of millimetres scaled to the window, seven mode keys (Sound, Seq, Master, FX, Kits, Browse,
-// Menu), Page and Follow, and 16 Tracks under the screen, each with its LCD, pad, step key and lock strip. No knob:
-// every value is a cell on the screen, set by a horizontal drag, the mouse alone, no right-click, no modifier.
+// The instrument's editor in JUCE alone, after the Lockstep mockups (.scratch/elektron-drums/concepts: HANDOFF.md, the
+// screen's v17 pages) and spec section 10: concept B's unit (ticket 10 of .scratch/lockstep-redesign) drawn from
+// rendered
+// plates (drawImage), a screen drawn in paint on a grid of millimetres scaled to the window, a deck at its right (Menu,
+// six page keys, Page and Follow, the step pages, Main, the activity lights), and 16 Tracks under the screen, each with
+// its name's pane, its PLAY light, its step key and its Lock strip. Every value is a cell on the screen, set by a drag,
+// the mouse alone, no right-click, no modifier.
 //
 // Every value change is one host gesture (beginChangeGesture, setValueNotifyingHost, endChangeGesture). A 30 Hz timer
 // reads the parameters and what the Processor reports, and repaints only the areas whose state changed. A sample file
@@ -31,7 +33,8 @@ namespace elektron::drums
 	{
 	public:
 		enum class Page { Sound, Seq, Master, Fx, Kits, Browse };
-		static constexpr int Width = 1600, Height = 1000, SmallWidth = 1280, SmallHeight = 800;
+		// Concept B's unit at 3 px/mm, and at 2 for the smaller window
+		static constexpr int Width = 1920, Height = 1008, SmallWidth = 1280, SmallHeight = 672;
 
 		explicit Editor(Processor& _processor);
 		~Editor() override;
@@ -68,6 +71,9 @@ namespace elektron::drums
 		const std::vector<ui::Cell>& cells() const { return m_cells; }
 		juce::Rectangle<int> cellArea(const juce::String& _parameterId) const;
 		juce::Rectangle<int> stepKeyArea(int _key) const;
+		// The deck's activity lights (concept B): 0 OUT 1-15, sound on any Out; 1 MAIN, sound on Main; 2 MIDI, a note
+		// from the host lately. USB and ACTIVE stay lit while the plug-in runs
+		bool activityLight(int _light) const;
 		// The SAMPLE LAYER block, where a sample or a Rytm sound dropped goes to the layer
 		juce::Rectangle<int> layerBlockArea() const;
 		// Kits: a Slot's row, and an action's button (LOAD, SAVE HERE, RENAME, DELETE, IMPORT, EXPORT)
@@ -197,14 +203,28 @@ namespace elektron::drums
 		void timerCallback() override { tick(); }
 		float scale() const { return static_cast<float>(getWidth()) / ui::UnitWidth; }
 		juce::Point<float> toMm(juce::Point<float> _px) const { return _px / scale(); }
+		// A page's mm in pixels (the pages' frame, ui::PageDX and PageDY in), and the unit's
 		juce::Rectangle<int> toPx(juce::Rectangle<float> _mm) const;
+		juce::Rectangle<int> toPxUnit(juce::Rectangle<float> _mm) const;
+		static juce::Point<float> unitOf(const juce::Point<float> _page)
+		{
+			return _page + juce::Point<float>(ui::PageDX, ui::PageDY);
+		}
+		// The Track whose column holds _unit (the unit's mm) under the screen, -1 for none; whether it is on a Lock
+		// strip
+		static int trackAt(juce::Point<float> _unit);
+		static bool onStrip(juce::Point<float> _unit) { return _unit.y >= ui::StripY; }
 
 		// The layout of what is shown, rebuilt when what decides it changes (layoutKey)
 		juce::String layoutKey() const;
 		void layout();
 		int addCell(ui::Cell _cell);
 		ui::Hit cellHit(int _index);	// a cell's drag, double-click and cursor
-		void addHit(ui::Hit _hit) { m_hits.push_back(std::move(_hit)); }
+		void addHit(ui::Hit _hit)
+		{
+			_hit.unit = m_buildingUnit;
+			m_hits.push_back(std::move(_hit));
+		}
 		void watch(juce::Rectangle<float> _r, std::function<uint64_t()> _state);
 		void buildHardware();
 		void buildSound();
@@ -265,10 +285,10 @@ namespace elektron::drums
 		// Segments from _enabled on are greyed
 		void drawSegments(ui::Painter& _p, float _x, float _y, float _w, const juce::StringArray& _items, int _on,
 			const ui::Hue* _hue = nullptr, int _enabled = 1 << 30);
-		void sprite(juce::Graphics& _g, const juce::Image& _plate, juce::Rectangle<float> _mm, float _plateY) const;
-		// Track key _key's light, lit or dim, in colour _colour, at plate scale _q: built once, then kept
-		const juce::Image& tintedKey(int _key, int _colour, bool _bright, size_t _q);
-		std::map<int, juce::Image> m_tinted;
+		// A part of the lit plate drawn over the plate at rest, at _alpha (a dim state)
+		void sprite(juce::Graphics& _g, const juce::Image& _plate, juce::Rectangle<float> _mm, float _alpha = 1) const;
+		// A lit part of the deck by its name in deck_manifest.json, in the unit's mm
+		juce::Rectangle<float> part(const juce::String& _name) const;
 
 		// Values
 		juce::RangedAudioParameter* trackParameter(const juce::String& _suffix, int _track = -1) const;
@@ -462,7 +482,11 @@ namespace elektron::drums
 		// line shown, which falls 20 dB a second from the peak once a second has passed
 		struct Hold { float level = 0; uint32_t at = 0; float shown = 0; };
 		std::array<Hold, 21> m_meterHold{};
-		std::array<std::array<juce::Image, 2>, 4> m_plates;	// b0, b1, b2, sa at 1x and 2x
+		std::array<std::array<juce::Image, 2>, 2> m_plates;	// the deck at rest and lit, at 1x and 2x
+		std::map<juce::String, juce::Rectangle<float>> m_parts;	// its lit parts (deck_manifest.json)
+		bool m_buildingUnit = false;	// buildHardware's hits and regions are in the unit's frame
+		uint32_t m_hostNotes = 0;		// the Processor's count of the host's notes, as the timer last read it
+		double m_midiAt = 0;			// when it last moved: MIDI lights a little while after
 		std::unique_ptr<juce::FileChooser> m_chooser;
 	};
 }

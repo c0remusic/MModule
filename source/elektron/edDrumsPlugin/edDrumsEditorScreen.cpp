@@ -4369,8 +4369,7 @@ namespace elektron::drums
 					row.end = [this, file]
 					{
 						m_browseDrag = -1;
-						const int k = static_cast<int>((m_press.last.x - 10) / KeyPitch);
-						if(m_press.last.y >= 244 && k >= 0 && k < 16)
+						if(const int k = trackAt(unitOf(m_press.last)); k >= 0)
 							loadTrackSound(k, file);
 					};
 				}
@@ -4446,8 +4445,8 @@ namespace elektron::drums
 				row.end = [this, item]
 				{
 					m_browseDrag = -1;
-					const int k = static_cast<int>((m_press.last.x - 10) / KeyPitch);
-					if(m_press.last.y < 244 || k < 0 || k >= 16)
+					const int k = trackAt(unitOf(m_press.last));
+					if(k < 0)
 						return;
 					auto* p = trackParameter("machine", k);
 					setNormalised(*p, p->convertTo0to1(static_cast<float>(item)));
@@ -4546,14 +4545,15 @@ namespace elektron::drums
 			row.end = [this, e]
 			{
 				m_browseDrag = -1;
-				const int k = static_cast<int>((m_press.last.x - 10) / KeyPitch);
-				if(k < 0 || k >= 16)
+				const auto at = unitOf(m_press.last);
+				const int k = trackAt(at);
+				if(k < 0)
 					return;
 				// On a step's strip, a Lock of it there (ticket 08); on a Track's pad or keys, its sample, which gives
 				// up choosing the layer's (a Rytm sound imported)
-				if(m_press.last.y >= StripY)
+				if(onStrip(at))
 					lockDropped(m_stepPage * 16 + k, e);
-				else if(m_press.last.y >= 244)
+				else
 				{
 					m_pickLayer = false;
 					loadSample(k, e);
@@ -5084,7 +5084,7 @@ namespace elektron::drums
 		size.r = {cx(10) - 1, r1 - 0.5f, 2 * Col - 1, 13};
 		size.click = [this, r1]
 		{
-			openSelector(cx(10) - 1, r1 - 4, {"1280 X 800", "1600 X 1000"},
+			openSelector(cx(10) - 1, r1 - 4, {"1280 X 672", "1920 X 1008"},
 				[this](const int _i) { return (getWidth() == Width) == (_i == 1); },
 				[this](const int _i)
 				{
@@ -5122,7 +5122,7 @@ namespace elektron::drums
 			_p.text(cx(_c), r1 + 10, _v, 4, _col, 600);
 		};
 		head(10, 3, "WINDOW", hue::w);
-		cell(10, "SIZE", getWidth() == Width ? "1600 X 1000" : "1280 X 800", colour::ink);
+		cell(10, "SIZE", getWidth() == Width ? "1920 X 1008" : "1280 X 672", colour::ink);
 		head(13, 5, "AUDIO", hue::k);
 		cell(15, "96 KHZ NATIVE", "OFF", colour::dim);
 		head(18, 3, "WITHOUT HOST", hue::t);
