@@ -898,16 +898,17 @@ namespace
 			_editor.showPage(Editor::Page::Master);
 			_editor.tick();
 			const auto& seq = _processor.sequencer();
-			// Track 3's strip in the redesign's mix: 21 strips of the left pane's 279 mm, M and S under its value
-			const float stripW = (279 - 15 - 1.2f * 21) / 21, xc = 17 + 2 * (stripW + 1.2f) + stripW / 2, ms = 228;
-			click(_editor, px(xc - 2.8f, ms));
+			// Track 3's row in the v17 grammar (ticket 12, mockup v17-master.html in its pixels): 27 px a row from 46,
+			// M at 568 and S at 588 after the meter, 6 mm boxes 4 px under the row's top
+			const float ms = ui::sy(46 + 2 * 27 + 4) + 3, mX = ui::sx(568) + 3, sX = ui::sx(588) + 3;
+			click(_editor, px(mX, ms));
 			_editor.tick();
 			check(seq.mute(2) && _editor.repainted() > 0, "Master: a click on Track 3's M mutes it, drawn");
-			click(_editor, px(xc - 2.8f, ms));
+			click(_editor, px(mX, ms));
 			check(!seq.mute(2), "Master: a second click unmutes it");
-			click(_editor, px(xc + 2.8f, ms));
+			click(_editor, px(sX, ms));
 			check(seq.solo(2), "Master: a click on Track 3's S solos it");
-			click(_editor, px(xc + 2.8f, ms));
+			click(_editor, px(sX, ms));
 			check(!seq.solo(2), "Master: a second click takes the solo off");
 			_editor.tick();
 
@@ -920,19 +921,19 @@ namespace
 			const float was = thr->getValue();
 			thr->setValueNotifyingHost(0.5f);
 			const float before = thr->getValue();
-			// The curve: the right pane's first 125 x 76 mm under its title
-			drag(_editor, px(302 + 60, 39 + 38), px(25, 0));
+			// The curve: the compressor panel's 80 x 80 mm, 20 px in and 50 px under its top
+			drag(_editor, px(ui::sx(710) + 40, ui::sy(96) + 40), px(25, 0));
 			// Ticket 29: Master off, the drag turns it on, a gesture of its own
 			check(thr->getValue() - before > 0.15f && on->getValue() > 0.5f && gestures.begun == 2 && gestures.ended == 2,
 				"Master: THR dragged 25 mm right on the curve raises the threshold from "
 					+ juce::String(before, 3) + " to "
 				+ juce::String(thr->getValue(), 3) + " in one gesture, and turns Master on in another");
 			_processor.removeListener(&gestures);
-			// The redesign's words: Off then On beside the compressor's title, a click on a word chooses it
+			// The redesign's words: off then on in the compressor's title, a click on a word chooses it
 			{
 				on->setValueNotifyingHost(0);
 				const auto area = _editor.cellArea("master_on").toFloat() / 3.0f;	// px to mm
-				const float onX = area.getX() + ui::Painter::textWidth("Off", ui::Px{16}, 600) + ui::WordGap + 1;
+				const float onX = area.getX() + ui::Painter::textWidth("off", ui::Px{16}, 600) + ui::WordGap + 1;
 				click(_editor, px(onX, area.getCentreY()));
 				const bool chosen = on->getValue() > 0.5f;
 				click(_editor, px(area.getX() + 1, area.getCentreY()));
@@ -946,7 +947,7 @@ namespace
 			on->setValueNotifyingHost(0);
 			auto* volume = _processor.parameter("master_volume");
 			const float volumeWas = volume->getValue();
-			drag(_editor, _editor.cellArea("master_volume").getCentre(), {0, 30});
+			drag(_editor, _editor.cellArea("master_volume").getCentre(), {-30, 0});
 			check(byRatio && on->getValue() < 0.5f && volume->getValue() != volumeWas,
 				"Master: RATIO dragged turns Master on, MAIN's fader does not");
 			volume->setValueNotifyingHost(volumeWas);
@@ -1155,7 +1156,8 @@ namespace
 		// The GR bar's own area, the right pane's last 38 mm beside the curve
 		const float now = processor.masterReduction();
 		editor.tick();
-		check(least < -0.5f && now < -0.5f && editor.repaintedAt({302 + 171 - 20, 39 + 10}), "Master: GR reads "
+		check(least < -0.5f && now < -0.5f && editor.repaintedAt({ui::sx(980) + 3, ui::sy(96) + 10}),
+			"Master: GR reads "
 			+ juce::String(least, 1) + " dB at its deepest, "
 				+ juce::String(now, 1) + " at the tick, the bar repainted");
 	}
@@ -2218,6 +2220,13 @@ namespace
 		stepGestures(editor, processor);
 		editor.showPage(Editor::Page::Master);
 		snapshot(editor, _folder.getChildFile("master.png"));
+		// Ticket 12: the compressor and drive's detail, opened by a click on the compressor's title, closed by its
+		// back link
+		click(editor, (juce::Point<float>(ui::sx(740), ui::sy(64)) * 3.0f).toInt());
+		check(editor.masterDetail(), "Master: a click on the compressor's title opens the detail");
+		snapshot(editor, _folder.getChildFile("master-detail.png"));
+		click(editor, (juce::Point<float>(ui::sx(290), ui::sy(26)) * 3.0f).toInt());
+		check(!editor.masterDetail(), "Master: its back link closes it");
 		{
 			// Ticket 32: the Master at its widest values, every label at its longest
 			std::vector<std::pair<juce::String, float>> kept;

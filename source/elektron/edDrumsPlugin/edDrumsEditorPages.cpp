@@ -15,11 +15,11 @@ namespace elektron::drums::ui
 			return {{juce::Colour(_a), juce::Colour(_b), juce::Colour(_c), juce::Colour(_d), juce::Colour(_e)}};
 		}
 
-		// The face, Barlow Semi Condensed from the plug-in's data, its two weights, and how high its capitals stand in
-		// a JUCE font height
+		// The face, Barlow Semi Condensed from the plug-in's data, its two weights and its thin face, and how high its
+		// capitals stand in a JUCE font height
 		struct Face
 		{
-			juce::Typeface::Ptr regular, bold;
+			juce::Typeface::Ptr regular, bold, thin;
 			float capRatio = 0.7f;
 		};
 
@@ -33,6 +33,8 @@ namespace elektron::drums::ui
 					BarlowSemiCondensedMedium_ttfSize);
 				r.bold = juce::Typeface::createSystemTypefaceFor(BarlowSemiCondensedSemiBold_ttf,
 					BarlowSemiCondensedSemiBold_ttfSize);
+				r.thin = juce::Typeface::createSystemTypefaceFor(BarlowSemiCondensedExtraLight_ttf,
+					BarlowSemiCondensedExtraLight_ttfSize);
 				// The capital's ink, from its outline (a glyph's box is the font's whole height)
 				juce::GlyphArrangement ga;
 				ga.addLineOfText(juce::Font(r.bold).withHeight(100.0f), "H", 0, 0);
@@ -145,7 +147,7 @@ namespace elektron::drums::ui
 	juce::String Painter::faceName()
 	{
 		const auto& f = face();
-		return f.regular->getName() + " / " + f.bold->getName();
+		return f.regular->getName() + " / " + f.bold->getName() + " / " + f.thin->getName();
 	}
 
 	juce::Font Painter::font(const float _cap, const int _weight)
@@ -287,6 +289,273 @@ namespace elektron::drums::ui
 				rect(b.getX(), _baseline + 1.4f, textWidth(_words[i], _size, 600), 0.8f, _accent);
 		}
 		return boxes;
+	}
+
+	namespace
+	{
+		juce::Font thinFont(const Px _size)
+		{
+			const auto& f = face();
+			juce::Font font(f.thin);
+			font.setHeight(Painter::capOf(_size) / f.capRatio);
+			return font;
+		}
+	}
+
+	void Painter::thin(const float _x, const float _baseline, const juce::String& _text, const Px _size,
+		const juce::Colour _colour, const Align _align) const
+	{
+		if(_text.isEmpty())
+			return;
+		auto ga = arrange(thinFont(_size), _text, _x, _baseline);
+		draw(ga, _x, _text, _colour, _align);
+	}
+
+	float Painter::thinWidth(const juce::String& _text, const Px _size)
+	{
+		auto ga = arrange(thinFont(_size), _text, 0, 0);
+		return widthOf(ga, 0);
+	}
+
+	float Painter::value(const float _x, const float _baseline, const juce::String& _number, const juce::String& _unit,
+		const Px _size, const juce::Colour _colour, const Px _unitSize) const
+	{
+		thin(_x, _baseline, _number, _size, _colour);
+		float w = thinWidth(_number, _size);
+		if(_unit.isNotEmpty())
+		{
+			// The mockups' unit: 6 px after the number, grey, medium
+			text(_x + w + 2, _baseline, _unit, _unitSize, look::mid);
+			w += 2 + textWidth(_unit, _unitSize);
+		}
+		return w;
+	}
+
+	void Painter::icon(const Icon _icon, const float _x, const float _y, const float _s, const float _v,
+		const juce::Colour _colour) const
+	{
+		// v17-lib.js icon(): its lines grey at 1.8 px and 60 %, its position in colour at 2.2 px, its dots in colour
+		using Pts = std::vector<juce::Point<float>>;
+		std::vector<Pts> lines, hi;
+		struct Dot { float x, y, z; };
+		std::vector<Dot> dots;
+		const float s = _s, c = _y + s / 2, b = _y + s, v = juce::jlimit(0.0f, 1.0f, _v);
+		const float pi = juce::MathConstants<float>::pi;
+		const auto curve = [](const int _n, const std::function<juce::Point<float>(float)>& _f)
+		{
+			Pts p;
+			for(int i = 0; i <= _n; ++i)
+				p.push_back(_f(static_cast<float>(i) / static_cast<float>(_n)));
+			return p;
+		};
+		const auto head = [](const Pts& _p, const float _share)
+		{
+			const size_t n = std::max<size_t>(2,
+				static_cast<size_t>(std::lround(_share * static_cast<float>(_p.size()))));
+			return Pts(_p.begin(), _p.begin() + static_cast<long>(std::min(n, _p.size())));
+		};
+		const auto adsr = [&](const int _stage)
+		{
+			const Pts p{{_x, b}, {_x + .15f * s, _y + .1f * s}, {_x + .35f * s, _y + .1f * s}, {_x + .6f * s,
+				_y + .55f * s},
+				{_x + .82f * s, _y + .55f * s}, {_x + s, b}};
+			lines.push_back(p);
+			hi.push_back({p[static_cast<size_t>(_stage)], p[static_cast<size_t>(_stage + 1)]});
+		};
+		const auto arcAround = [&](const float _r, const float _share)
+		{
+			return curve(30, [&](const float _t)
+			{
+				const float a = -pi * 1.25f + _t * _share * pi * 1.5f;
+				return juce::Point<float>(_x + s / 2 + std::cos(a) * _r, c + std::sin(a) * _r);
+			});
+		};
+		switch(_icon)
+		{
+		case Icon::None:
+			return;
+		case Icon::Tune:
+		{
+			const float n = 1 + v * 4;
+			lines.push_back(curve(60, [&](float t)
+			{
+				return juce::Point<float>(_x + t * s, c - std::sin(t * n * 2 * pi) * s * .32f);
+			}));
+			hi.push_back(curve(30, [&](float t)
+			{
+				return juce::Point<float>(_x + t * s * .5f, c - std::sin(t * .5f * n * 2 * pi) * s * .32f);
+			}));
+			break;
+		}
+		case Icon::Attack: adsr(0); break;
+		case Icon::Hold: adsr(1); break;
+		case Icon::Decay: adsr(2); break;
+		case Icon::Sustain: adsr(3); break;
+		case Icon::Release: adsr(4); break;
+		case Icon::Delay:
+			lines.push_back({{_x, b}, {_x + s, b}});
+			hi.push_back({{_x, b}, {_x + .3f * s, b}});
+			lines.push_back({{_x + .3f * s, b}, {_x + .45f * s, _y + .1f * s}, {_x + s, _y + .1f * s}});
+			break;
+		case Icon::Cutoff:
+		case Icon::HighPass:
+		{
+			const float k = .15f + v * .7f;
+			const bool low = _icon == Icon::Cutoff;
+			lines.push_back(curve(40, [&](float t)
+			{
+				const float fall = low ? (t > k ? (t - k) * 2.2f * s : 0.0f) : (t < k ? (k - t) * 2.2f * s : 0.0f);
+				return juce::Point<float>(_x + t * s, std::min(b, _y + .2f * s + fall));
+			}));
+			dots.push_back({_x + k * s, _y + .2f * s, 2.5f / 3});
+			if(low)
+				hi.push_back({{_x, _y + .2f * s}, {_x + k * s, _y + .2f * s}});
+			break;
+		}
+		case Icon::Reso:
+		{
+			const auto f = [&](const float _t)
+			{
+				return juce::Point<float>(_x + _t * s,
+					b - .2f * s - (.25f + v * .5f) * s * std::exp(-(_t - .5f) * (_t - .5f) / .01f));
+			};
+			lines.push_back(curve(40, f));
+			hi.push_back(curve(20, [&](float t) { return f(.4f + t * .2f); }));
+			break;
+		}
+		case Icon::Width:
+		{
+			const float ww = .05f + v * .08f;
+			lines.push_back(curve(40, [&](float t)
+			{
+				return juce::Point<float>(_x + t * s, b - .15f * s - .65f * s * std::exp(-(t - .5f) * (t - .5f) / ww));
+			}));
+			break;
+		}
+		case Icon::Band:
+		{
+			const float gain = (v - .5f) * 1.2f;
+			lines.push_back({{_x, c}, {_x + s, c}});
+			hi.push_back(curve(40, [&](float t)
+			{
+				return juce::Point<float>(_x + t * s, c - gain * s * std::exp(-(t - .5f) * (t - .5f) / .02f));
+			}));
+			break;
+		}
+		case Icon::Depth:
+			lines.push_back({{_x + s / 2, _y}, {_x + s / 2, b}});
+			hi.push_back({{_x + s / 2, c}, {_x + s / 2, c - (v - .5f) * s}});
+			dots.push_back({_x + s / 2, c - (v - .5f) * s, 2.5f / 3});
+			break;
+		case Icon::Bit:
+		{
+			const int n = 2 + juce::roundToInt(v * 6);
+			Pts p;
+			for(int i = 0; i < n; ++i)
+			{
+				const float fi = static_cast<float>(i), fn = static_cast<float>(n);
+				p.push_back({_x + fi * s / fn, b - fi * s / fn});
+				p.push_back({_x + (fi + 1) * s / fn, b - fi * s / fn});
+			}
+			hi.push_back(p);
+			break;
+		}
+		case Icon::Wave:
+			lines.push_back(curve(60, [&](float t)
+			{
+				return juce::Point<float>(_x + t * s, c - std::sin(t * 22) * std::exp(-2.5f * t) * s * .35f);
+			}));
+			hi.push_back({{_x + v * s, _y}, {_x + v * s, b}});
+			break;
+		case Icon::Level:
+			lines.push_back({{_x, b}, {_x + s, b}, {_x + s, _y}, {_x, b}});
+			hi.push_back({{_x, b}, {_x + v * s, b - v * s}, {_x + v * s, b}});
+			break;
+		case Icon::Pan:
+		{
+			const float a = -pi / 2 + (v - .5f) * pi, oy = b - .1f * s;
+			lines.push_back(curve(30, [&](float t)
+			{
+				return juce::Point<float>(_x + s / 2 + std::cos(pi + t * pi) * s * .45f,
+					oy + std::sin(pi + t * pi) * s * .45f);
+			}));
+			hi.push_back({{_x + s / 2, oy}, {_x + s / 2 + std::cos(a) * s * .45f, oy + std::sin(a) * s * .45f}});
+			dots.push_back({_x + s / 2, oy, 2.5f / 3});
+			break;
+		}
+		case Icon::Drive:
+			lines.push_back(curve(40, [&](float t)
+			{
+				return juce::Point<float>(_x + t * s, c - std::tanh((t - .5f) * (2 + v * 10)) * s * .4f);
+			}));
+			break;
+		case Icon::Echo:
+			for(int i = 0; i < 5; ++i)
+			{
+				const float xx = _x + (.1f + static_cast<float>(i) * .2f) * s, hh = s * .8f * std::pow(.65f,
+					static_cast<float>(i));
+				(v > 0 && static_cast<float>(i) / 5 < v ? hi : lines).push_back({{xx, b}, {xx, b - hh}});
+			}
+			break;
+		case Icon::Verb:
+		{
+			lines.push_back({{_x + .1f * s, b}, {_x + .1f * s, _y + .1f * s}});
+			const auto p = curve(40, [&](float t)
+			{
+				return juce::Point<float>(_x + (.1f + t * .85f) * s,
+					b - .9f * s * std::exp(-4 * t) * (.75f + .25f * std::sin(t * 90)));
+			});
+			lines.push_back(p);
+			if(v > 0)
+				hi.push_back(head(p, v));
+			break;
+		}
+		case Icon::Chorus:
+		{
+			const auto a = curve(40, [&](float t)
+			{
+				return juce::Point<float>(_x + t * s, c - std::sin(t * pi * 3) * s * .28f);
+			});
+			lines.push_back(a);
+			lines.push_back(curve(40, [&](float t)
+			{
+				return juce::Point<float>(_x + t * s, c - std::sin(t * pi * 3 + .9f) * s * .28f);
+			}));
+			if(v > 0)
+				hi.push_back(head(a, v));
+			break;
+		}
+		case Icon::Phaser:
+		{
+			const auto p = curve(60, [&](float t)
+			{
+				return juce::Point<float>(_x + t * s,
+					_y + .25f * s + s * .55f * (std::exp(-(t - .3f) * (t - .3f) / .003f)
+					+ std::exp(-(t - .7f) * (t - .7f) / .003f)));
+			});
+			lines.push_back(p);
+			if(v > 0)
+				hi.push_back(head(p, v));
+			break;
+		}
+		case Icon::Shape:
+			lines.push_back({{_x, c}, {_x + s * .25f, _y + .15f * s}, {_x + s * .75f, b - .15f * s}, {_x + s, c}});
+			break;
+		case Icon::Choice:
+			lines.push_back(arcAround(s * .42f, 1));
+			dots.push_back({_x + s / 2, c, (v > 0 ? 3.0f : 1.5f) / 3});
+			break;
+		}
+		for(const auto& p : lines)
+			poly(p, look::mid.withMultipliedAlpha(0.6f), 0.6f);
+		for(const auto& p : hi)
+			poly(p, _colour, 0.73f);
+		for(const auto& d : dots)
+		{
+			g.setColour(_colour);
+			const float r = d.z + 0.5f / 3;
+			g.fillEllipse(d.x - r, d.y - r, 2 * r, 2 * r);
+		}
 	}
 
 	void Painter::rect(const float _x, const float _y, const float _w, const float _h, const juce::Colour _colour,

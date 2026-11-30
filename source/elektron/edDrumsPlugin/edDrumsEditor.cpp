@@ -99,6 +99,9 @@ namespace elektron::drums
 
 	void Editor::showPage(const Page _page)
 	{
+		// Master opens on its strips, as the mockups do
+		if(_page != m_page)
+			m_masterDetail = false;
 		m_page = _page;
 		m_menu = false;
 		m_selector.open = false;
@@ -142,6 +145,13 @@ namespace elektron::drums
 	void Editor::showSeqTab(const int _tab)
 	{
 		m_seqTab = juce::jlimit(0, 2, _tab);
+		layout();
+		repaint();
+	}
+
+	void Editor::showMasterDetail(const bool _detail)
+	{
+		m_masterDetail = _detail;
 		layout();
 		repaint();
 	}
@@ -210,7 +220,7 @@ namespace elektron::drums
 			<< (m_selector.open ? 1 : 0) << "/" << m_seqStep << "/" << m_seqMode << "/" << m_lockScroll << "/"
 			<< m_armedLine << "/" << (m_lockMenu ? 1 : 0) << "/" << m_browseItem << "/" << m_browseScroll << "/" << getWidth() << "/" << m_browseTree << "/"
 			<< m_browseFilter << "/" << m_machineFamily << "/" << m_machineSource << "/" << m_browseSearch << "/"
-			<< m_pickStep << "/"
+			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
 			<< static_cast<int>(m_processor.trackSounds().generation()) << "/";
 		// The LOCKER: FACTORY, IN THIS SET, the source whose REMOVE asks again, the walks ended
@@ -306,7 +316,7 @@ namespace elektron::drums
 				setNormalised(*cell.parameter, cell.parameter->getDefaultValue());
 			repaint(toPx(cell.area().expanded(0.5f)));
 		};
-		hit.cursor = c.look == Cell::Look::Fader || c.look == Cell::Look::Encoder
+		hit.cursor = c.look == Cell::Look::Fader || c.look == Cell::Look::Encoder || c.look == Cell::Look::Thin
 			? juce::MouseCursor::UpDownResizeCursor
 			: c.isList() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::LeftRightResizeCursor;
 		return hit;
@@ -922,6 +932,12 @@ namespace elektron::drums
 			cellSet(_cell, m_press.value);
 			return;
 		}
+		if(_cell.look == Cell::Look::Level)
+		{
+			m_press.value = juce::jlimit(0.0f, 1.0f, m_press.value + _delta.x / _cell.w * (_fine ? 0.1f : 1.0f));
+			cellSet(_cell, m_press.value);
+			return;
+		}
 		// Up and right raise, down and left lower: the gesture's longer way so far moves it, so that a drag along one
 		// way that strays across the other does not undo itself
 		const auto gone = m_press.last - m_press.down;
@@ -940,7 +956,8 @@ namespace elektron::drums
 			return;
 		}
 		// The cell's width for the whole range (40 mm for a small one, 60 for an encoder), ten times that with Shift
-		const float width = _cell.look == Cell::Look::Small ? 40 : _cell.look == Cell::Look::Encoder ? 60
+		const float width = _cell.look == Cell::Look::Small ? 40
+			: _cell.look == Cell::Look::Encoder || _cell.look == Cell::Look::Thin ? 60
 			: std::max(_cell.w - 4, 20.0f);
 		m_press.value = juce::jlimit(0.0f, 1.0f, m_press.value + move / width * (_fine ? 0.1f : 1.0f));
 		cellSet(_cell, m_press.value);

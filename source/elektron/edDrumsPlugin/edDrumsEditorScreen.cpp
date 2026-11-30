@@ -624,6 +624,39 @@ namespace elektron::drums
 		case Look::Words:
 			_p.words(_c.x, _c.y + Painter::capOf(Px{16}), wordsOf(_c), _c.index(), Px{16}, _c.accent, WordGap);
 			return;
+		case Look::Level:
+			// The level's tick across the meter, upright (the v17 grammar's Master)
+			_p.rect(_c.x + _c.w * value - 0.33f, _c.y, 0.67f, _c.h, look::ink);
+			return;
+		case Look::Thin:
+		{
+			juce::String number = text, unit;
+			const int space = text.lastIndexOfChar(' ');
+			if(space > 0 && !text.substring(space + 1).containsAnyOf("0123456789"))
+			{
+				number = text.substring(0, space);
+				unit = text.substring(space + 1);
+			}
+			// A word in lower case (the redesign writes no capitals): OFF reads off
+			if(!number.containsAnyOf("0123456789"))
+				number = number.toLowerCase();
+			const auto c = off ? look::low : locked ? colour::lock : _c.accent;
+			// With its drawing (a detail's grid of eight): the drawing 44 px, the name 14 px at 60, the numerals at 58;
+			// without (a panel's values): the name 12 px, the numerals 1.25 of their size under it
+			if(_c.icon != Icon::None)
+			{
+				_p.icon(_c.icon, _c.x, _c.y, 44.0f / 3, value, c);
+				_p.text(_c.x + 20, _c.y + 16.0f / 3, _c.name, Px{14}, look::mid);
+				_p.value(_c.x + 58.0f / 3, _c.y + static_cast<float>(28 + _c.px) / 3, number, unit, Px{_c.px}, c,
+					Px{16});
+			}
+			else
+			{
+				_p.text(_c.x, _c.y + 4, _c.name, Px{12}, look::mid);
+				_p.value(_c.x, _c.y + 4 + static_cast<float>(_c.px) * 1.25f / 3, number, unit, Px{_c.px}, c);
+			}
+			return;
+		}
 		case Look::Cell:
 		case Look::Plain:
 			break;
@@ -3129,27 +3162,33 @@ namespace elektron::drums
 
 	namespace
 	{
-		// The redesign's Master (ticket 01 of .scratch/lockstep-redesign, mockup v7-master.html): 16 strips, the 4
-		// returns and Main side by side in the left pane, then Main's dB scale; the compressor and the master drive in
-		// the right pane
-		constexpr int Strips = 21;							// 16 Tracks, 4 returns, Main
-		constexpr float StripW = (look::Major - 15 - 1.2f * Strips) / Strips, StripGap = 1.2f;
-		constexpr float StripTop = look::Top + 10, MeterTop = StripTop + look::BoxH + 1.6f, MeterH = 172;
-		constexpr float ValueBase = MeterTop + MeterH + 4.9f, MsBase = ValueBase + 7, OutBase = MsBase + 6.4f;
-		constexpr float Panel = look::Left + look::Major + look::Gap;
-		constexpr float CurveX = Panel, CurveY = look::Top + 11, CurveW = 125, CurveH = 76,
-			GrX = Panel + look::Minor - 38;
-		constexpr float EncRow1 = 131, EncRow2 = 189, EncW = look::Minor / 4;
-		constexpr float DriveBase = EncRow2 - 7;
+		// Master in the v17 grammar (ticket 12 of .scratch/lockstep-redesign, mockup concepts/v17-master.html, in its
+		// pixels): a row per strip, 16 Tracks, 4 returns and Main, each its meter across; the compressor and the drive
+		// side by side at the right, each opening the detail
+		constexpr int Strips = 21;								// 16 Tracks, 4 returns, Main
+		constexpr float MeterX = 170, MeterW = 330;				// the meters, 330 px from x 170
+		constexpr float CompX = 690, DriveX = 1040, PanelTop = 46, PanelW = 342;
+		constexpr float PanelBottom = 46 + 21 * 27 + 14;
 
-		// Strip _k's left edge: a gap of 4 mm before the returns and before Main
-		float stripX(const int _k)
+		// Strip _k's row top in px: 27 apart, 6 more before the returns and before Main
+		float stripY(const int _k)
 		{
-			return look::Left + static_cast<float>(_k) * (StripW + StripGap) + (_k >= 16 ? 4.0f : 0.0f)
-				+ (_k >= 20 ? 4.0f : 0.0f);
+			return 46 + static_cast<float>(_k) * 27 + (_k >= 16 ? 6.0f : 0.0f) + (_k >= 20 ? 6.0f : 0.0f);
 		}
 
-		// A meter's height for a peak: -60 to +6 dB over the whole, 0 dB at 91 %
+		// The compressor's curve in a box: x the input from -60 to 0 dB, y its output; 0-127 drawn as -60 to 0 dB,
+		// ratio 1 to 8.5, makeup 0 to 7 dB, mix the share compressed
+		struct Transfer
+		{
+			float threshold, ratio, makeup, mix;
+			float out(const float _d) const
+			{
+				const float c = _d < threshold ? _d : threshold + (_d - threshold) / ratio;
+				return mix * (c + makeup) + (1 - mix) * _d;
+			}
+		};
+
+		// A meter's fill for a peak: -60 to +6 dB over the whole, 0 dB at 91 %
 		float meterOf(const float _peak)
 		{
 			if(_peak < 0.001f)
@@ -3163,7 +3202,7 @@ namespace elektron::drums
 		}
 
 		const juce::Colour ReturnColours[]{look::blue, look::green, look::ink, look::orange};
-		const char* const ReturnNames[]{"Dly", "Rev", "Cho", "Pha"};
+		const char* const ReturnNames[]{"Delay", "Reverb", "Chorus", "Phaser"};
 
 		// A return meter's value: whole dB, -inf under -60 (t-ui-spec)
 		juce::String returnDb(const float _peak)
@@ -3172,6 +3211,12 @@ namespace elektron::drums
 				return juce::String::fromUTF8("\xe2\x88\x92") + "inf";
 			const int db = juce::roundToInt(20 * std::log10(_peak));
 			return db < 0 ? juce::String::fromUTF8("\xe2\x88\x92") + juce::String(-db) : juce::String(db);
+		}
+
+		// A gain reduction as text: one decimal, a minus sign
+		juce::String reductionText(const float _gr)
+		{
+			return _gr < -0.05f ? juce::String::fromUTF8("\xe2\x88\x92") + juce::String(-_gr, 1) : juce::String("0.0");
 		}
 	}
 
@@ -3183,100 +3228,176 @@ namespace elektron::drums
 
 	void Editor::buildMaster()
 	{
-		// The outputs in sentence case, as the redesign writes every word
+		// The compressor's threshold dragged sideways over a curve (t-ui-spec gmk), the parameter its value sets, in
+		// one gesture; the whole curve takes the press, so the layout need not follow the line
+		const auto thresholdDrag = [this](const juce::Rectangle<float> _curve)
+		{
+			Hit thr;
+			thr.r = _curve;
+			thr.cursor = juce::MouseCursor::LeftRightResizeCursor;
+			thr.press = [this]
+			{
+				auto* p = m_processor.parameter("master_threshold");
+				m_press.value = p->getValue();
+				p->beginChangeGesture();
+			};
+			thr.drag = [this, w = _curve.getWidth()](const float _dx, float)
+			{
+				m_press.value = juce::jlimit(0.0f, 1.0f, m_press.value + _dx / w);
+				auto* p = m_processor.parameter("master_threshold");
+				p->setValueNotifyingHost(m_press.value);
+				wakeMaster(*p);
+			};
+			thr.end = [this] { m_processor.parameter("master_threshold")->endChangeGesture(); };
+			thr.click = thr.end;
+			addHit(std::move(thr));
+		};
+		const auto words = [this](const char* _id, const juce::StringArray& _labels, const float _x,
+			const float _baseline,
+			const juce::Colour _accent)
+		{
+			Cell c = cellOf(m_processor.parameter(_id), "", _x, _baseline - Painter::capOf(Px{16}), 60, hue::k, "k");
+			c.look = Look::Words;
+			c.labels = _labels;
+			c.accent = _accent;
+			c.h = 8;
+			addCell(c);
+		};
+		const auto thin = [this](const char* _id, const juce::String& _name, const float _x, const float _y,
+			const float _w,
+			const float _h, const int _px, const juce::Colour _accent, const Icon _icon)
+		{
+			Cell c = cellOf(m_processor.parameter(_id), _name, _x, _y, _w, hue::k,
+				juce::String(_id) == "master_volume" ? "" : "k");
+			c.look = Look::Thin;
+			c.h = _h;
+			c.px = _px;
+			c.accent = _accent;
+			c.icon = _icon;
+			addCell(c);
+		};
+		const juce::StringArray onOff{"off", "on"}, models{"overdrive", "analog"};
+		const char* comp[]{"master_threshold", "master_ratio", "master_attack", "master_release", "master_makeup",
+			"master_mix", "master_filter"};
+		const char* compNames[]{"threshold", "ratio", "attack", "release", "makeup", "mix", "sc filter"};
+
+		if(m_masterDetail)
+		{
+			// The detail: its back link, the compressor's curve wide, its on and off, its eight values and the drive's
+			// model
+			Hit backLink;
+			backLink.r = {sx(270), sy(16), Painter::textWidth(juce::String::fromUTF8("\xe2\x80\xb9 all strips"),
+				Px{14}) + 2, 7};
+			backLink.click = [this] { showMasterDetail(false); };
+			addHit(std::move(backLink));
+			thresholdDrag({sx(220), sy(60), 760.0f / 3, 270.0f / 3});
+			words("master_on", onOff, sx(16), sy(130), look::sky);
+			const Icon icons[]{Icon::Level, Icon::Reso, Icon::Attack, Icon::Release, Icon::Level, Icon::Level,
+				Icon::HighPass,
+				Icon::Drive};
+			const float cw = (1398.0f - 32) / 4;
+			for(int i = 0; i < 8; ++i)
+			{
+				const int c = i % 4, r = i / 4;
+				thin(i < 7 ? comp[i] : "master_drive", i < 7 ? compNames[i] : "drive",
+					sx(16 + static_cast<float>(c) * cw),
+					sy(380 + static_cast<float>(r) * 130), 330.0f / 3, 110.0f / 3, 52, look::column(c), icons[i]);
+			}
+			words("master_drive_model", models, sx(16), sy(692 - 18), look::magenta);
+			watch({sx(1060), sy(60), 60, 90}, [this]
+			{
+				return choiceOf("master_on") ? static_cast<uint64_t>(-m_processor.masterReduction() * 10) : 0;
+			});
+			watch({sx(200), sy(50), 800.0f / 3, 300.0f / 3}, [this]
+			{
+				return hashOf({m_processor.parameter("master_threshold"), m_processor.parameter("master_ratio"),
+					m_processor.parameter("master_makeup"), m_processor.parameter("master_mix")});
+			});
+			return;
+		}
+
+		// The rows: a Track's number opens its Sound, its level's tick across its meter, M and S, its output
 		juce::StringArray outs{"Main"};
 		for(int i = 1; i < 16; ++i)
 			outs.add("Out " + juce::String(i));
-		for(int i = 0; i < 16; ++i)
+		for(int k = 0; k < Strips; ++k)
 		{
-			const float x = stripX(i), xc = x + StripW / 2;
-			Hit name;
-			name.r = {x, StripTop, StripW, look::BoxH};
-			name.click = [this, i] { showTrack(i); };
-			addHit(std::move(name));
-			Cell fader = cellOf(trackParameter("level", i), "", x, MeterTop, StripW, hue::w, "");
-			fader.look = Look::Fader;
-			fader.h = MeterH;
-			addCell(fader);
-			Cell out = cellOf(trackParameter("output", i), "", x - StripGap / 2, OutBase - 4,
-				StripW + StripGap, hue::w, "");
-			out.look = Look::Small;
-			out.labels = outs;
-			out.h = 6;
-			addCell(out);
-			// M and S, the sequencer's mute and solo, as Overview's
-			Hit mute;
-			mute.r = {x, MsBase - 4.5f, StripW / 2, 6};
-			mute.click = [this, i]
+			const float y = stripY(k);
+			if(k < 16)
 			{
-				const bool on = !m_processor.sequencer().mute(i);
-				m_processor.editSequencer([i, on](Sequencer& _s) { _s.setMute(i, on); });
-			};
-			addHit(std::move(mute));
-			Hit solo;
-			solo.r = {xc, MsBase - 4.5f, StripW / 2, 6};
-			solo.click = [this, i]
+				Hit name;
+				name.r = {sx(16), sy(y + 4), 36, 6};
+				name.click = [this, k] { showTrack(k); };
+				addHit(std::move(name));
+			}
+			if(k < 16 || k == 20)
 			{
-				const bool on = !m_processor.sequencer().solo(i);
-				m_processor.editSequencer([i, on](Sequencer& _s) { _s.setSolo(i, on); });
-			};
-			addHit(std::move(solo));
+				Cell level = cellOf(k < 16 ? trackParameter("level", k) : m_processor.parameter("master_volume"), "",
+					sx(MeterX), sy(y + 3), MeterW / 3, hue::w, "");
+				level.look = Look::Level;
+				level.h = 20.0f / 3;
+				addCell(level);
+			}
+			if(k < 16)
+			{
+				for(int ms = 0; ms < 2; ++ms)
+				{
+					Hit h;
+					h.r = {sx(MeterX + MeterW + (ms ? 88.0f : 68.0f)), sy(y + 4), 6, 6};
+					h.click = ms ? std::function<void()>([this, k]
+					{
+						const bool on = !m_processor.sequencer().solo(k);
+						m_processor.editSequencer([k, on](Sequencer& _s) { _s.setSolo(k, on); });
+					}) : std::function<void()>([this, k]
+					{
+						const bool on = !m_processor.sequencer().mute(k);
+						m_processor.editSequencer([k, on](Sequencer& _s) { _s.setMute(k, on); });
+					});
+					addHit(std::move(h));
+				}
+			}
+			if(k < 20)
+			{
+				const char* returns[]{"delay_output", "reverb_output", "chorus_output", "phaser_output"};
+				Cell out = cellOf(k < 16 ? trackParameter("output", k) : m_processor.parameter(returns[k - 16]), "",
+					sx(MeterX + MeterW + 112), sy(y + 18) - 4, 40.0f / 3, hue::w, "");
+				out.look = Look::Small;
+				out.labels = outs;
+				out.h = 6;
+				addCell(out);
+			}
 		}
-		watch({look::Left, MsBase - 5, look::Major, 7}, [this]
+		watch({sx(MeterX + MeterW + 60), sy(46), 50.0f / 3, 16 * 9}, [this]
 		{
 			uint64_t h = 0;
 			for(int t = 0; t < 16; ++t)
 				h = mix(h, (m_processor.sequencer().mute(t) ? 1u : 0u) | (m_processor.sequencer().solo(t) ? 2u : 0u));
 			return h;
 		});
-		const char* returns[]{"delay_output", "reverb_output", "chorus_output", "phaser_output"};
-		for(int i = 0; i < 4; ++i)
-		{
-			Cell out = cellOf(m_processor.parameter(returns[i]), "", stripX(16 + i) - StripGap / 2, OutBase - 4,
-				StripW + StripGap, hue::w, "");
-			out.look = Look::Small;
-			out.labels = outs;
-			out.h = 6;
-			addCell(out);
-		}
-		Cell main = cellOf(m_processor.parameter("master_volume"), "", stripX(20), MeterTop, StripW, hue::w, "");
-		main.look = Look::Fader;
-		main.h = MeterH;
-		addCell(main);
 
-		// The compressor: its On and Off as words beside its title, its four and the drive's four encoders
-		Cell on = cellOf(m_processor.parameter("master_on"), "",
-			Panel + Painter::textWidth("Compressor", Px{20}, 600) + 8.5f,
-			look::Top + Painter::capOf(Px{20}) - Painter::capOf(Px{16}), 40, hue::k, "k");
-		on.look = Look::Words;
-		on.labels = {"Off", "On"};
-		on.accent = look::sky;
-		on.h = 8;
-		addCell(on);
-		const char* ids[]{"master_threshold", "master_ratio", "master_attack", "master_release", "master_makeup",
-			"master_mix", "master_filter", "master_drive"};
-		const char* names[]{"Threshold", "Ratio", "Attack", "Release", "Makeup", "Mix", "SC filter", "Drive"};
-		for(int i = 0; i < 8; ++i)
+		// The two panels: a press on a panel's title opens the detail; the compressor's on and off, its curve dragged
+		// for
+		// the threshold, its seven values; the drive's model and amount
+		for(const float px : {CompX, DriveX})
 		{
-			Cell c = cellOf(m_processor.parameter(ids[i]), names[i], Panel + static_cast<float>(i % 4) * EncW,
-				i < 4 ? EncRow1 : EncRow2, EncW, hue::k, i < 4 || i == 6 ? "k" : "ms");
-			c.look = Look::Encoder;
-			c.accent = look::column(i);
-			c.h = look::Encoder + 6;
-			addCell(c);
+			Hit open;
+			open.r = {sx(px), sy(PanelTop), PanelW / 3 - 20, 13};
+			open.click = [this] { showMasterDetail(true); };
+			addHit(std::move(open));
 		}
-		// DRIVE's model as words beside the master drive's title (ticket 03 of .scratch/elektron-drums-v2)
-		Cell model = cellOf(m_processor.parameter("master_drive_model"), "",
-			Panel + Painter::textWidth("Master drive", Px{18}, 600) + 8, DriveBase - Painter::capOf(Px{16}), 60, hue::s,
-			"ms");
-		model.look = Look::Words;
-		model.labels = {"Overdrive", "Analog"};
-		model.accent = look::magenta;
-		model.h = 8;
-		addCell(model);
+		const float onW = Painter::textWidth("off", Px{16}, 600) + WordGap + Painter::textWidth("on", Px{16}, 600);
+		words("master_on", onOff, sx(CompX + PanelW - 14) - onW, sy(PanelTop + 28), look::sky);
+		thresholdDrag({sx(CompX + 20), sy(PanelTop + 50), 80, 80});
+		for(int i = 0; i < 7; ++i)
+			thin(comp[i], compNames[i], sx(CompX + 20 + static_cast<float>(i % 3) * 112),
+				sy(PanelTop + 360 + static_cast<float>(i / 3) * 70) - 4, 108.0f / 3, 46.0f / 3, 24, look::ink,
+					Icon::None);
+		words("master_drive_model", models, sx(DriveX + 20), sy(PanelTop + 356), look::magenta);
+		thin("master_drive", "amount", sx(DriveX + 20), sy(PanelTop + 430) - 4, 108.0f / 3, 46.0f / 3, 24, look::ink,
+			Icon::None);
 
 		// The meters at the frame's rate, each holding its peak a second before it falls 20 dB a second
-		watch({look::Left, StripTop, look::Major, ValueBase - StripTop + 1}, [this]
+		watch({sx(8), sy(46), (MeterX + MeterW + 70) / 3, (PanelBottom - 46) / 3}, [this]
 		{
 			const auto now = juce::Time::getMillisecondCounter();
 			uint64_t h = 0;
@@ -3296,60 +3417,44 @@ namespace elektron::drums
 				h = mixFloat(h, trackParameter("level", t)->getValue());
 			return mixFloat(h, valueOf("master_volume"));
 		});
-		watch({GrX, CurveY, 38, CurveH + 6}, [this]
+		watch({sx(CompX + 280), sy(PanelTop + 40), 15, 100}, [this]
 		{
 			return choiceOf("master_on") ? static_cast<uint64_t>(-m_processor.masterReduction() * 10) : 0;
 		});
-		// The threshold's dot reaches 4 mm past the curve's left, right and top edges
-		watch({CurveX - 4, CurveY - 4, CurveW + 8, CurveH + 10}, [this]
+		watch({sx(CompX), sy(PanelBottom - 40), PanelW / 3, 14}, [this]
+		{
+			return choiceOf("master_on") ? static_cast<uint64_t>(-m_processor.masterReduction() * 10) : 0;
+		});
+		watch({sx(CompX + 10), sy(PanelTop + 40), 90, 90}, [this]
 		{
 			return hashOf({m_processor.parameter("master_threshold"), m_processor.parameter("master_ratio"),
 				m_processor.parameter("master_makeup"), m_processor.parameter("master_mix")});
 		});
-		// The threshold dragged sideways over the curve (t-ui-spec gmk), the parameter its encoder sets,
-		// in one gesture.
-		// The whole curve takes the press, so the layout need not follow the line
+		watch({sx(DriveX), sy(PanelTop), PanelW / 3, 100}, [this]
 		{
-			Hit thr;
-			thr.r = {CurveX, CurveY, CurveW, CurveH};
-			thr.cursor = juce::MouseCursor::LeftRightResizeCursor;
-			thr.press = [this]
-			{
-				auto* p = m_processor.parameter("master_threshold");
-				m_press.value = p->getValue();
-				p->beginChangeGesture();
-			};
-			thr.drag = [this](const float _dx, float)
-			{
-				m_press.value = juce::jlimit(0.0f, 1.0f, m_press.value + _dx / CurveW);
-				auto* p = m_processor.parameter("master_threshold");
-				p->setValueNotifyingHost(m_press.value);
-				wakeMaster(*p);
-			};
-			thr.end = [this] { m_processor.parameter("master_threshold")->endChangeGesture(); };
-			thr.click = thr.end;
-			addHit(std::move(thr));
-		}
+			return hashOf({m_processor.parameter("master_drive")});
+		});
 	}
 
 	void Editor::drawTop(Painter& _p, const juce::String& _title)
 	{
-		const float base = ScreenY + 4 + Painter::capOf(Px{20});
-		_p.text(look::Left, base, _title, Px{20}, look::ink, 600);
+		// The v17 header: the page's name at 20 px, the state at the right in 12 px
+		const float base = sy(32);
+		_p.text(sx(16), base, _title, Px{20}, look::ink, 600);
 		bool playing = false;
 		for(int t = 0; t < 16; ++t)
 			playing = playing || m_processor.playingStep(t) >= 0;
 		// From the right: CPU, the host's state, the pattern, each a grey label and its value in ink, each value in a
 		// slot as wide as its widest so that a value changing never moves the others
-		float x = look::Right;
+		float x = sx(1398 - 16);
 		const auto pair = [&](const juce::String& _label, const juce::String& _value, const juce::String& _widest)
 		{
 			x -= std::max(Painter::textWidth(_value, Px{12}, 600), Painter::textWidth(_widest, Px{12}, 600));
-			_p.text(x, base, _value, Px{12}, look::ink, 600);
+			_p.text(x, sy(31), _value, Px{12}, look::ink, 600);
 			if(_label.isNotEmpty())
 			{
 				x -= Painter::textWidth(_label, Px{12}) + 1;
-				_p.text(x, base, _label, Px{12}, look::mid);
+				_p.text(x, sy(31), _label, Px{12}, look::mid);
 			}
 			x -= 3;
 		};
@@ -3361,129 +3466,140 @@ namespace elektron::drums
 	void Editor::drawMaster(Painter& _p)
 	{
 		drawTop(_p, "Master");
-		const float head = look::Top + Painter::capOf(Px{20});
-		// The mix's square in the Master key's yellow
-		const float w = _p.title(look::Left, head, "Mix", Px{20}, look::yellow);
-		_p.text(look::Left + w + 4, head, "16 Tracks, 4 returns, Main", Px{12}, look::mid);
+		const float mk = valueOf("master_makeup") * 7, mx = valueOf("master_mix");
+		const Transfer tf{valueOf("master_threshold") * 60 - 60, 1 + valueOf("master_ratio") * 7.5f, mk, mx};
+		const float gr = choiceOf("master_on") ? m_processor.masterReduction() : 0;
+		// The transfer curve in a box: the diagonal grey, the curve white up to the threshold, its slope over it in
+		// _slope, the threshold's point
+		const auto curve = [&](const juce::Rectangle<float> _box, const juce::Colour _slope, const float _line)
+		{
+			const auto X = [&](const float _d) { return _box.getX() + (_d + 60) / 60 * _box.getWidth(); };
+			const auto Y = [&](const float _d) { return _box.getBottom() - (_d + 60) / 60 * _box.getHeight(); };
+			_p.line(X(-60), Y(-60), X(0), Y(0), look::low, 0.33f);
+			_p.g.saveState();
+			_p.g.reduceClipRegion(_box.expanded(1).getSmallestIntegerContainer());
+			std::vector<juce::Point<float>> under, over;
+			for(float d = -60; d <= 0; d += 0.5f)
+				(d <= tf.threshold ? under : over).push_back({X(d), Y(tf.out(d))});
+			if(!over.empty() && !under.empty())
+				over.insert(over.begin(), under.back());
+			_p.poly(under, look::ink, _line * 0.85f);
+			_p.poly(over, _slope, _line);
+			_p.g.restoreState();
+			_p.dot(X(tf.threshold), juce::jlimit(_box.getY(), _box.getBottom(), Y(tf.out(tf.threshold))), 2,
+				look::black,
+				look::blue, 0.83f);
+		};
+		// The drive's curve: tanh bent by the amount
+		const auto driveCurve = [&](const juce::Rectangle<float> _box)
+		{
+			const float k = 1 + valueOf("master_drive") * 9;
+			_p.line(_box.getX(), _box.getBottom(), _box.getRight(), _box.getY(), look::low, 0.33f);
+			std::vector<juce::Point<float>> p;
+			for(int i = 0; i <= 60; ++i)
+			{
+				const float t = static_cast<float>(i) / 60;
+				const float v = std::tanh((t - 0.5f) * k) / std::tanh(0.5f * k);
+				p.push_back({_box.getX() + t * _box.getWidth(), _box.getCentreY() - v * _box.getHeight() / 2});
+			}
+			_p.poly(p, look::magenta, 0.8f);
+		};
 
+		if(m_masterDetail)
+		{
+			_p.text(sx(100), sy(31), "compressor and drive", Px{16}, look::ink, 600);
+			_p.text(sx(270), sy(31), juce::String::fromUTF8("\xe2\x80\xb9 all strips"), Px{14}, look::mid);
+			_p.text(sx(16), sy(100), "Compressor", Px{28}, look::ink, 600);
+			curve({sx(220), sy(60), 760.0f / 3, 270.0f / 3}, look::green, 0.8f);
+			// Gain reduction: a bar down from 0 to -24 dB, its value large beside it
+			_p.frame(sx(1060), sy(60), 40.0f / 3, 90, look::hair, 0, 0.33f);
+			const float down = 90 * juce::jlimit(0.0f, 1.0f, -gr / 24);
+			if(down > 0)
+				_p.rect(sx(1060), sy(60), 40.0f / 3, down, look::orange);
+			_p.value(sx(1120), sy(140), reductionText(gr), "dB", Px{44}, look::ink, Px{16});
+			_p.text(sx(1120), sy(170), "gain reduction", Px{12}, look::mid);
+			return;
+		}
+
+		_p.text(sx(100), sy(31), "16 Tracks, 4 returns, Main", Px{14}, look::mid);
 		const auto& seq = m_processor.sequencer();
 		for(int k = 0; k < Strips; ++k)
 		{
-			const float x = stripX(k), xc = x + StripW / 2;
-			// The name: a Track's number in white, a return's in its effect's colour, Main in white; the Track shown
-			// framed
-			const juce::String name = k < 16 ? juce::String(k + 1)
-				: k < 20 ? juce::String(ReturnNames[k - 16]) : "Main";
-			const auto fill = k >= 16 && k < 20 ? ReturnColours[k - 16] : look::ink;
-			const float bw = std::max(look::BoxW, Painter::textWidth(name, Px{12}, 600) + 2);
-			_p.box(xc - bw / 2, StripTop + look::BoxH / 2, name, fill);
-			if(k == m_track)
-				_p.frame(xc - bw / 2 - 1, StripTop - 1, bw + 2, look::BoxH + 2, look::ink, 0, 0.67f);
-			// The meter: a continuous bar, green to -12 dB, yellow to -3, red above, its peak held over it
-			const bool stereo = k == 20;
-			const float mw = stereo ? 5.0f : 3.0f, mx = xc - mw / 2;
-			const float f = meterOf(meterPeak(k)), hold = m_meterHold[static_cast<size_t>(k)].shown;
-			for(int b = 0; b < (stereo ? 2 : 1); ++b)
-			{
-				const float bx = stereo ? mx + static_cast<float>(b) * 2.67f : mx, bwid = stereo ? 2.33f : mw;
-				_p.rect(bx, MeterTop, bwid, MeterH, look::meterBack);
-				const float zones[]{0.727f, 0.864f, 1.0f};
-				float from = 0;
-				for(const float to : zones)
-				{
-					const float top = std::min(f, to);
-					if(top > from)
-						_p.rect(bx, MeterTop + MeterH * (1 - top), bwid, MeterH * (top - from),
-							zoneOf((from + top) / 2));
-					from = to;
-				}
-				// The held peak's line at its level, kept inside the meter
-				if(hold > 0)
-					_p.rect(bx, std::min(MeterTop + MeterH * (1 - hold), MeterTop + MeterH - 0.67f), bwid, 0.67f,
-						zoneOf(hold));
-			}
-			// The value: a Track's level, a return's dB, Main's volume
-			const juce::String value = k < 16 ?
-				juce::String(juce::roundToInt(trackParameter("level", k)->getValue() * 127))
-				: k < 20 ? returnDb(m_processor.returnPeak(k - 16)) : juce::String(choiceOf("master_volume"));
-			_p.text(xc, ValueBase, value, Px{14}, look::ink, 600, Painter::Align::Centre);
+			const float y = stripY(k);
+			// A Track's number in its box, the Track shown framed; a return's or Main's colour
 			if(k < 16)
 			{
-				_p.text(xc - 1.6f, MsBase, "M", Px{14}, seq.mute(k) ? look::red : look::low, seq.mute(k) ? 600 : 500,
-					Painter::Align::Centre);
-				_p.text(xc + 1.6f, MsBase, "S", Px{14}, seq.solo(k) ? look::orange : look::low, seq.solo(k) ? 600 : 500,
-					Painter::Align::Centre);
+				const float w = _p.box(sx(16), sy(y + 13), juce::String(k + 1), look::ink);
+				if(k == m_track)
+					_p.frame(sx(16) - 0.8f, sy(y + 4) - 0.8f, w + 1.6f, look::BoxH + 1.6f, look::ink, 0, 0.5f);
+			}
+			else
+				_p.rect(sx(16), sy(y + 6), 10.0f / 3, 14.0f / 3, k < 20 ? ReturnColours[k - 16] : look::ink, 1);
+			const auto* machine = k < 16 ? dynamic_cast<const juce::AudioParameterChoice*>(trackParameter("machine",
+				k)) : nullptr;
+			// In sentence case, as the redesign writes every word: the machine's name as the host gives it, upper case
+			juce::String name = k < 16 ? (machine ? machine->getCurrentChoiceName().toLowerCase() : juce::String())
+				: k < 20 ? juce::String(ReturnNames[k - 16]) : juce::String("Main");
+			if(k < 16 && name.isNotEmpty())
+				name = name.substring(0, 1).toUpperCase() + name.substring(1);
+			_p.text(sx(52), sy(y + 18), name, Px{14}, look::mid);
+			// The meter across: green to -12 dB, yellow to -3, red above, its peak held as a line
+			const float mx0 = sx(MeterX), mw = MeterW / 3, my = sy(y + 9), mh = 8.0f / 3;
+			const float f = meterOf(meterPeak(k)), hold = m_meterHold[static_cast<size_t>(k)].shown;
+			_p.rect(mx0, my, mw, mh, look::meterBack);
+			float from = 0;
+			for(const float to : {0.727f, 0.864f, 1.0f})
+			{
+				const float end = std::min(f, to);
+				if(end > from)
+					_p.rect(mx0 + mw * from, my, mw * (end - from), mh, zoneOf((from + end) / 2));
+				from = to;
+			}
+			if(hold > 0)
+				_p.rect(std::min(mx0 + mw * hold, mx0 + mw - 0.67f), my, 0.67f, mh, zoneOf(hold));
+			// The value: a Track's level, a return's dB, Main's volume
+			const juce::String value = k < 16 ? juce::String(juce::roundToInt(trackParameter("level",
+				k)->getValue() * 127))
+				: k < 20 ? returnDb(m_processor.returnPeak(k - 16)) : juce::String(choiceOf("master_volume"));
+			_p.thin(sx(MeterX + MeterW + 16), sy(y + 19), value, Px{18}, look::ink);
+			if(k < 16)
+			{
+				_p.text(sx(MeterX + MeterW + 70), sy(y + 18), "M", Px{14}, seq.mute(k) ? look::red : look::low,
+					seq.mute(k) ? 600 : 500);
+				_p.text(sx(MeterX + MeterW + 90), sy(y + 18), "S", Px{14}, seq.solo(k) ? look::orange : look::low,
+					seq.solo(k) ? 600 : 500);
 			}
 			if(k == 20)
-				_p.text(xc, OutBase, "1/2", Px{12}, look::mid, 500, Painter::Align::Centre);
-		}
-		// Main's scale beside it
-		const float sx = stripX(20) + StripW + StripGap;
-		for(const int d : {6, 0, -6, -12, -24, -48})
-		{
-			const float y = MeterTop + MeterH * (1 - static_cast<float>(d + 60) / 66);
-			_p.rect(sx, y - 0.17f, 1.6f, 0.33f, look::low);
-			_p.text(sx + 2.4f, y + Painter::capOf(Px{12}) / 2, d > 0 ? "+" + juce::String(d) : d < 0
-				? juce::String::fromUTF8("\xe2\x88\x92") + juce::String(-d) : juce::String("0"), Px{12}, look::low);
+				_p.text(sx(MeterX + MeterW + 112) + 20.0f / 3, sy(y + 18), "1/2", Px{12}, look::mid, 500,
+					Align::Centre);
 		}
 
-		// The compressor: the transfer curve in thin white from its values (0-127 drawn as -60 to 0 dB, ratio 1 to
-		// 8.5, makeup 0 to 7 dB), the threshold in blue, the ratio's slope in green
-		_p.title(Panel, head, "Compressor", Px{20}, look::sky);
-		const float th = valueOf("master_threshold") * 60 - 60, ra = 1 + valueOf("master_ratio") * 7.5f,
-			mk = valueOf("master_makeup") * 7, mx = valueOf("master_mix");
-		const auto X = [&](const float _d) { return CurveX + (_d + 60) / 60 * CurveW; };
-		const auto Y = [&](const float _d) { return CurveY + CurveH - (_d + 60) / 60 * CurveH; };
-		const auto comp = [&](const float _d)
+		// The compressor's panel: its colour, its name, its curve, its gain reduction's bar and value
+		const auto panel = [&](const float _x, const float _w, const juce::Colour _colour, const juce::String& _name)
 		{
-			const float c = _d < th ? _d : th + (_d - th) / ra;
-			return mx * (c + mk) + (1 - mx) * _d;
+			_p.rect(sx(_x), sy(PanelTop), _w / 3, (PanelBottom - PanelTop) / 3, juce::Colour(0xff0F0F10), 8.0f / 3);
+			_p.rect(sx(_x + 12), sy(PanelTop + 12), 10.0f / 3, 20.0f / 3, _colour, 1);
+			_p.text(sx(_x + 32), sy(PanelTop + 28), _name, Px{16}, look::ink);
 		};
-		for(const int d : {-48, -36, -24, -12})
-		{
-			const float fd = static_cast<float>(d);
-			_p.line(X(fd), CurveY, X(fd), CurveY + CurveH, look::hair, 0.33f);
-			_p.line(CurveX, Y(fd), CurveX + CurveW, Y(fd), look::hair, 0.33f);
-			_p.text(X(fd) + 1, CurveY + CurveH - 1.3f,
-				juce::String::fromUTF8("\xe2\x88\x92") + juce::String(-d), Px{12},
-				look::low);
-		}
-		const float dash[]{1, 1.67f};
-		_p.g.setColour(look::low);
-		_p.g.drawDashedLine({X(-60), Y(-60), X(0), Y(0)}, dash, 2, 0.33f);
-		_p.g.saveState();
-		_p.g.reduceClipRegion(juce::Rectangle<float>(CurveX, CurveY, CurveW, CurveH).getSmallestIntegerContainer());
-		std::vector<juce::Point<float>> curve, slope;
-		for(float d = -60; d <= 0; d += 0.5f)
-			(d <= th ? curve : slope).push_back({X(d), Y(comp(d))});
-		if(!slope.empty() && !curve.empty())
-			slope.insert(slope.begin(), curve.back());
-		_p.poly(curve, look::ink, 0.8f);
-		_p.poly(slope, look::green, 1);
-		_p.g.restoreState();
-		const float tx = X(th);
-		const float tick[]{1.33f, 1.33f};
-		_p.g.setColour(look::blue);
-		_p.g.drawDashedLine({tx, juce::jlimit(CurveY, CurveY + CurveH, Y(comp(th))), tx, CurveY + CurveH},
-			tick, 2, 0.5f);
-		_p.dot(tx, juce::jlimit(CurveY, CurveY + CurveH, Y(comp(th))), 2.67f, look::black, look::blue, 1.17f);
-		// Gain reduction, the audio thread's at the frame: a bar down from 0 to -24 dB, its value at its end
-		const float gx = GrX + 11.3f, gw = 15.3f;
-		_p.frame(gx, CurveY, gw, CurveH, look::hair, 0, 0.33f);
-		const float gr = choiceOf("master_on") ? m_processor.masterReduction() : 0;
-		const float down = CurveH * juce::jlimit(0.0f, 1.0f, -gr / 24);
+		panel(CompX, PanelW, look::sky, "compressor");
+		curve({sx(CompX + 20), sy(PanelTop + 50), 80, 80}, look::blue, 0.8f);
+		const float gx = sx(CompX + 290), gy = sy(PanelTop + 50), gw = 18.0f / 3;
+		_p.frame(gx, gy, gw, 80, look::hair, 0, 0.33f);
+		const float down = 80 * juce::jlimit(0.0f, 1.0f, -gr / 24);
 		if(down > 0)
-			_p.rect(gx, CurveY, gw, down, look::orange);
-		_p.text(gx + gw / 2, CurveY + down + 5.3f,
-			gr < -0.05f ? juce::String::fromUTF8("\xe2\x88\x92") + juce::String(-gr, 1)
-			: juce::String("0.0"), Px{14}, look::ink, 600, Painter::Align::Centre);
-		_p.text(gx + gw / 2, CurveY + CurveH - 2, "GR", Px{12}, look::mid, 500, Painter::Align::Centre);
-		for(const int d : {0, 6, 12, 18, 24})
-			_p.text(gx - 2, CurveY + static_cast<float>(d) / 24 * CurveH + 1.3f,
-				juce::String(d), Px{12}, look::low, 500,
-				Painter::Align::Right);
-		// The master drive's title over its row of encoders
-		_p.title(Panel, DriveBase, "Master drive", Px{18}, look::magenta);
+			_p.rect(gx, gy, gw, down, look::orange);
+		_p.text(gx + gw / 2, sy(PanelTop + 310), "GR", Px{12}, look::mid, 500, Align::Centre);
+		_p.text(sx(CompX + 20), sy(PanelBottom - 16), "gain reduction", Px{12}, look::mid);
+		_p.value(sx(CompX + 120), sy(PanelBottom - 14), reductionText(gr), "dB", Px{20}, look::orange);
+
+		// The drive's panel: its curve, whether it bends, its model's title
+		panel(DriveX, PanelW - 4, look::magenta, "drive");
+		const bool driving = valueOf("master_drive") > 0;
+		_p.text(sx(DriveX + PanelW - 18), sy(PanelTop + 28), driving ? "on" : "off", Px{14}, driving ? look::ink
+			: look::mid,
+			driving ? 600 : 500, Align::Right);
+		driveCurve({sx(DriveX + 20), sy(PanelTop + 60), 318.0f / 3, 220.0f / 3});
+		_p.text(sx(DriveX + 20), sy(PanelTop + 330), "model", Px{12}, look::mid);
 	}
 
 	// ---- FX: the four shared effects ----

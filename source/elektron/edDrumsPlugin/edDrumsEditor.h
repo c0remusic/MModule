@@ -43,6 +43,9 @@ namespace elektron::drums
 		void showMenu(bool _open);
 		// Seq's tabs: 0 Detail, 1 Overview, 2 Patterns
 		void showSeqTab(int _tab);
+		// Master's two views (the v17 grammar): its strips' rows, or the compressor and drive's detail
+		void showMasterDetail(bool _detail);
+		bool masterDetail() const { return m_masterDetail; }
 		// Sound's Machine block: page 0-2 of Machine 1-24, eight a page; one the Track's machine does not use stays shut
 		void showMachinePage(int _page);
 		int machinePage() const { return m_machinePage; }
@@ -409,6 +412,7 @@ namespace elektron::drums
 		// APPEND ON; the clipboards of a pattern and of a step with its Locks; what a Patterns drag carries (a pattern,
 		// or a chain entry as -1 - its index)
 		int m_seqTab = 0;
+		bool m_masterDetail = false;
 		int m_overviewPage = 0;
 		int m_patternSel = 0;
 		int m_chainPage = 0;

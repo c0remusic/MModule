@@ -67,6 +67,17 @@ namespace elektron::drums::ui
 		int px;
 	};
 
+	// The v17 grammar's coordinates (.scratch/lockstep-redesign/issues/12): the mockups draw the screen in pixels of a
+	// 1398 x 692 picture, 3 to the mm from the screen's top left
+	constexpr float sx(const float _px) { return ScreenX + _px / 3; }
+	constexpr float sy(const float _px) { return ScreenY + _px / 3; }
+
+	// A value's small drawing in the v17 grammar (v17-lib.js icon()): what kind of value it is, its position drawn in
+	// colour
+	enum class Icon { None, Tune, Attack, Hold, Decay, Sustain, Release, Delay, Cutoff, HighPass, Reso, Width, Band,
+		Depth,
+		Bit, Wave, Level, Pan, Drive, Echo, Verb, Chorus, Phaser, Shape, Choice };
+
 	// A Track's colour (Processor::trackColour), the mockup's ten: its name, and the hue whose first shade it is
 	const juce::StringArray& trackColourNames();
 	const Hue& trackHue(int _colour);
@@ -97,8 +108,8 @@ namespace elektron::drums::ui
 		juce::Graphics& g;
 		const float scale;
 
-		// The style guide's face, Barlow Semi Condensed (Medium and SemiBold, in the plug-in's data), every digit in
-		// the 0's advance. Its name, for the test's report
+		// The style guide's face, Barlow Semi Condensed (Medium, SemiBold and ExtraLight, in the plug-in's data), every
+		// digit in the 0's advance. Its names, for the test's report
 		static juce::String faceName();
 		// The face at a cap height in mm, for a mm-scaled Graphics: a component in pixels scales its height
 		static juce::Font font(float _cap, int _weight);
@@ -121,6 +132,18 @@ namespace elektron::drums::ui
 			Px _size, juce::Colour _accent, float _gap) const;
 		static std::vector<juce::Rectangle<float>> wordBoxes(float _x, float _baseline, const juce::StringArray& _words,
 			Px _size, float _gap);
+
+		// The v17 grammar's thin numerals, Barlow Semi Condensed ExtraLight (chosen 2026-11-30), every digit in the 0's
+		// advance
+		void thin(float _x, float _baseline, const juce::String& _text, Px _size, juce::Colour _colour,
+			Align _align = Align::Left) const;
+		static float thinWidth(const juce::String& _text, Px _size);
+		// A value in thin numerals and its unit after it, smaller, grey, in the medium face; returns the whole width
+		float value(float _x, float _baseline, const juce::String& _number, const juce::String& _unit, Px _size,
+			juce::Colour _colour, Px _unitSize = Px{12}) const;
+		// A value's small drawing in a square of side _s at _x, _y: its lines in grey, its position _v (0 to 1) in
+		// _colour
+		void icon(Icon _icon, float _x, float _y, float _s, float _v, juce::Colour _colour) const;
 	private:
 		void draw(juce::GlyphArrangement& _ga, float _x, const juce::String& _text,
 			juce::Colour _colour, Align _align) const;
@@ -134,8 +157,10 @@ namespace elektron::drums::ui
 		// the value alone, right-aligned on a block's title line. Button: a toggle drawn as a button. Segments: a
 		// toggle drawn as two joined segments. Fader: a Master strip's level tick. Small: a strip's output
 		// Encoder and Words, the redesign's: an encoder in its column's colour over its name, dragged up and down; a
-		// list as words in a row, a word clicked chosen
-		enum class Look { Cell, Plain, Field, Title, Button, Segments, Fader, Small, Encoder, Words };
+		// list as words in a row, a word clicked chosen. Level and Thin, the v17 grammar's: a level's tick across a
+		// horizontal meter, dragged sideways; a value's name over its thin numerals (its icon before them where it has
+		// one), dragged like an encoder
+		enum class Look { Cell, Plain, Field, Title, Button, Segments, Fader, Small, Encoder, Words, Level, Thin };
 		// Pitch: a note name, the value plus shift (ticket 39: PITCH shows NOTE plus TUNE's distance from its reference)
 		enum class Format { Plain, Pan, Pattern, Chokes, Bpm, Pitch };
 		int shift = 0;
@@ -144,7 +169,9 @@ namespace elektron::drums::ui
 		juce::String name;
 		float x = 0, y = 0, w = 0, h = 18;					// mm: the name's top left, the width with its gutter
 		const Hue* hue = &hue::t;
-		juce::Colour accent = look::ink;	// Encoder and Words: the arc's or the underline's colour
+		juce::Colour accent = look::ink;	// Encoder and Words: the arc's or the underline's colour; Thin: the value's
+		Icon icon = Icon::None;				// Thin: its drawing before it
+		int px = 24;						// Thin: its numerals' size in the mockups' pixels
 		juce::StringArray labels;	// what a list shows for each value from its range's start, else the parameter's
 		Look look = Look::Cell;
 		Format format = Format::Plain;

@@ -1,7 +1,7 @@
 # Grammaire v17, et la page Master dessus
 
 Type: AFK
-Status: ready-for-agent
+Status: done (2026-11-30)
 Blocked by: aucun
 
 ## Quoi
@@ -32,7 +32,18 @@ dessus, première page témoin ; les tickets 02 à 07 s'appuient dessus.
   entre dans les ressources du plug-in avec sa licence ; les maquettes la prennent par défaut
   (`concepts/v_assets/BarlowSemiCondensed-ExtraLight.ttf`).
 
+## Fait
+
+- `ui::Painter` : `thin` et `value` (chiffres fins Barlow ExtraLight, unité grise après), `icon` (les pictos de
+  `v17-lib.js`, `ui::Icon`), `sx`/`sy` (les pixels des maquettes en mm). `Cell::Look::Level` (repère de niveau sur un
+  vumètre horizontal, glissé de côté) et `Cell::Look::Thin` (nom et chiffres fins, avec ou sans picto, glissé comme un
+  encodeur). La police entre dans les ressources (`fonts/BarlowSemiCondensed-ExtraLight.ttf`, OFL).
+- Master : rangées et panneaux comme la maquette ; un clic sur le titre d'un panneau ouvre le détail
+  (`Editor::showMasterDetail`), « ‹ all strips » le referme ; Master rouvre sur ses rangées en changeant de page.
+  Noms des pistes en casse de phrase, un mot sans chiffre en minuscules (off).
+
 ## Critère de fin
 
-- [ ] Capture de Master (rangées et détail) à côté de `v18-master-rows.png` : mêmes zones, mêmes tailles.
-- [ ] Les tests de Master réécrits ; gate vert.
+- [x] Captures `master.png` et `master-detail.png` du test à côté de `v18-master-rows.png` : mêmes zones, mêmes tailles.
+- [x] Tests de Master réécrits (M, S, seuil glissé sur la courbe, on et off, volume glissé de côté, barre GR, ouverture
+  et fermeture du détail) ; `edDrumsEditorTest` vert ; gate vert.
