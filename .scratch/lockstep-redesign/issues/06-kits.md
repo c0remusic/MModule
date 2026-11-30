@@ -2,23 +2,26 @@
 
 Type: AFK
 Status: ready-for-agent
-Blocked by: 01
+Blocked by: 12
 
 ## Quoi
 
-La page Kits de la maquette `v9-kits.html`, sur le socle du ticket 01.
+La page Kits de `concepts/v17-kits.html` (captures `v17-kits-rows.png`, `v17-kits-line.png`), sur la grammaire du
+ticket 12. Remplace la version v9 de ce ticket ; ce que faisait la page reste (Load, Save, Rename, Delete, Import,
+Export, et Pattern 1 : charger le Kit au début du pattern ou garder le Kit).
 
 ## Décidé
 
-- Bank à gauche (279 u) : 64 slots sur 4 colonnes, numéro et nom seulement, sans barres de couleur ; le Kit joué
-  marqué d'un carré blanc, le slot choisi souligné en jaune.
-- Slot choisi à droite (171 u) : son numéro, son nom en grand, Playing / Edited, ses 16 pistes en cases numérotées sur
-  la hauteur libre, puis les sections Kit (Load, Save here, Rename, Delete), Pattern 1 (At its start, Import et
-  Export pattern), Track 1 sound, File (Import Kit, Export Kit).
-- Ce qui perd quelque chose demande un second clic, le mot en rouge avec un « ? ».
-- Un slot vide : Save here et Import, avec une ligne d'aide.
+- En-tête : « Kits », « Bank, 64 Slots, n Kits ».
+- Vue en rangées : un Slot par rangée, son numéro, son nom (« empty » s'il est vide), « playing » en orange et
+  « edited » pour le Kit joué, les seize machines du Kit en petits dessins ; quatre pages de Slots (points de page).
+- Détail d'un Kit : « ‹ all Kits », son nom en grand, playing · edited ; ses 16 pistes en quatre rangées de quatre
+  (case numérotée, nom, dessin de sa machine) ; à droite kit (load, save, rename), pattern 1 (load kit, keep kit),
+  file (import, export), delete en rouge.
+- Ce qui perd quelque chose demande un second clic, le mot en rouge avec un « ? ». Un Slot vide ouvre save here et
+  import, avec une ligne d'aide.
 
 ## Critère de fin
 
-- [ ] Captures d'un slot plein et d'un slot vide à côté de la maquette.
-- [ ] Tests de la page réécrits, gate vert.
+- [ ] Captures des rangées, d'un Kit plein et d'un Slot vide à côté de la maquette.
+- [ ] Tests de la page réécrits ; gate vert.

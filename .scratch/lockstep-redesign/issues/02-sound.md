@@ -2,23 +2,25 @@
 
 Type: AFK
 Status: ready-for-agent
-Blocked by: 01
+Blocked by: 12
 
 ## Quoi
 
-La page Sound de la maquette `v5-sound.html`, sur le socle du ticket 01.
+La page Sound de la maquette `concepts/v17-sound.html` (captures `v17-sound-rows.png`, `v17-sound-line.png`,
+`v18-sound-rows.png`), sur la grammaire du ticket 12. Remplace la version v5 de ce ticket.
 
 ## Décidé
 
-- En haut, la chaîne du signal : Voice et Layer se rejoignent vers Filter, puis Amp, EQ, Drive, Sends, Out ;
-  Envelope, LFO 1 et LFO 2 au-dessus, en pointillés vers ce qu'ils modulent. Chaque section dans sa couleur, en
-  contour ; la section montrée entourée d'un cadre blanc. Casse normale.
-- La piste dans le titre : « Sound », sa case numérotée, son nom.
-- Dessous, la section montrée : titre et sous-titre, ses pages ; le dessin à gauche (279 u), les encodeurs à droite
-  (171 u, 2 x 4), ses choix sous les encodeurs, une rangée de mots par choix.
-- Filter : ses vrais paramètres, les 9 types, LP/HP, Cutoff, Reso, Width, Env amt, Key track.
+- En-tête : « sound », la case numérotée de la piste montrée et son nom.
+- Vue en rangées, une par section dans l'ordre du signal : voice, layer, filter, amp, lfo 1, sends ; eq, drive,
+  envelope et lfo 2 sur la seconde page (mots en bas à gauche, points de page à droite). Chaque rangée : sa barre de
+  couleur, sa grande valeur, son dessin, ses sept autres valeurs avec leur picto.
+- Sends : sa grande valeur est l'envoi delay ; reverb, chorus, phaser ont chacun leur picto, puis out, choke, vel,
+  vel amt.
+- Un clic sur une rangée ouvre son détail : le dessin en grand, les huit valeurs en chiffres fins, ses choix en mots
+  (types de filtre, LP/HP…).
 
 ## Critère de fin
 
-- [ ] Capture de chaque section à côté de la maquette.
-- [ ] Un clic sur un nœud montre sa section ; les tests de la page réécrits, gate vert.
+- [ ] Capture des deux pages de rangées et d'un détail par section à côté de la maquette.
+- [ ] Un clic sur une rangée ouvre sa section, Échap revient ; tests réécrits, gate vert.

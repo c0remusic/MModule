@@ -2,23 +2,29 @@
 
 Type: AFK
 Status: ready-for-agent
-Blocked by: 01
+Blocked by: 12
 
 ## Quoi
 
-La page Browse de la maquette `v10-browse.html`, sur le socle du ticket 01, sans l'aperçu des machines (ticket 08).
+La page Browse de `concepts/v17-browse.html` (captures `v18-browse-rows.png`, `v18-browse-line.png`), sur la
+grammaire du ticket 12. Remplace la version v10 de ce ticket. Le dessin d'une machine attend le ticket 08 : d'ici
+là sa place reste vide.
 
 ## Décidé
 
-- Trois colonnes au golden ratio : bibliothèques 104 u, liste 169 u, aperçu 171 u.
-- Bibliothèques : Kits, Track sounds, Locker, Machines, Samples by type, chacune dans sa couleur avec son nombre ;
-  celle choisie soulignée ; ses filtres en mots dessous.
-- Liste : catégories en mots, une ligne par élément (case numérotée de la piste qui le joue, nom, catégorie), noms
-  alignés même sans case, la ligne choisie soulignée.
-- Aperçu : nom en grand, forme d'onde sur la hauteur libre (échantillons ; pour une machine, la place reste vide
-  jusqu'au ticket 08), les infos, l'action « Put on Track » ou « Load on Track » avec la case de la piste montrée.
+- En-tête : les bibliothèques en mots (Kits, Track sounds, Locker, Machines, Samples by type), la choisie soulignée ;
+  dessous les catégories en mots ; à droite « listen while choosing » on ou off (joue l'entrée choisie à chaque
+  changement).
+- Liste : titres de colonne cliquables, un clic trie par la colonne, un second inverse (▴ ▾) ; colonnes name, type,
+  machine, engine (Syntakt ou Machinedrum), length, pitch, peak, on Track (case numérotée de la piste qui la joue).
+  Dessin court (140 u) de l'entrée.
+- Écoute : un ▶ en tête de chaque ligne joue l'entrée sans quitter la liste, ❚❚ et une tête de lecture sur le dessin
+  pendant qu'elle joue ; un clic sur la ligne ouvre son détail.
+- Détail : « ‹ all Machines », le nom en grand, machine · engine ; un grand bouton play (velocity 100) ; le dessin
+  en grand ; length, peak, pitch, rate, type, machine, plays on, engine en chiffres fins ; « put on Track » et la
+  case de la piste montrée, Entrée fait de même.
 
 ## Critère de fin
 
-- [ ] Captures de Machines et de Locker à côté de la maquette.
-- [ ] Tests de la page réécrits, gate vert.
+- [ ] Captures de Machines (rangées triées par machine, détail) et de Locker à côté de la maquette.
+- [ ] Tri, écoute et « put on Track » testés ; gate vert.
