@@ -53,6 +53,31 @@ namespace elektron::drums
 		// A light's threshold on an output's peak: -50 dB
 		constexpr float Sounding = 0.0032f;
 
+		// Main (ticket 11): its centre, its cap's dot 7.95 mm out, its 27 dashes from -135 to 135 degrees
+		const juce::Point<float> MainKnob{566, 251};
+		constexpr float MainDot = 7.95f;
+		constexpr int MainDashes = 27;
+		// A peak on Main's printed scale: -inf, -24, -12, -6 and 0 dB at 0, 0.36, 0.64, 0.82 and 1 of the arc
+		float mainArc(const float _peak)
+		{
+			if(_peak <= 0.001f)
+				return 0;
+			const float db = 20 * std::log10(_peak);
+			const float dbs[]{-60, -24, -12, -6, 0}, at[]{0, 0.36f, 0.64f, 0.82f, 1};
+			if(db >= 0)
+				return 1;
+			for(int i = 1; i < 5; ++i)
+				if(db < dbs[i])
+					return at[i - 1] + (at[i] - at[i - 1]) * std::max(0.0f, db - dbs[i - 1]) / (dbs[i] - dbs[i - 1]);
+			return 1;
+		}
+		// The dashes lit for a peak: each up to where the arc reaches
+		int mainLit(const float _peak)
+		{
+			const float f = mainArc(_peak);
+			return f <= 0 ? 0 : std::min(MainDashes, static_cast<int>(f * (MainDashes - 1)) + 1);
+		}
+
 		bool isSampleFile(const juce::String& _path)
 		{
 			return juce::File(_path).hasFileExtension("wav;aif;aiff;flac");
@@ -547,6 +572,41 @@ namespace elektron::drums
 				addHit(std::move(light));
 			}
 		}
+		// Main: master_volume, dragged like an encoder (the longer way of the gesture, 60 mm for the whole range, Shift
+		// a
+		// tenth as far), a double-click back to its default; one host gesture
+		{
+			Hit main;
+			main.r = roundKey(MainKnob, 31);
+			main.cursor = juce::MouseCursor::UpDownResizeCursor;
+			main.press = [this]
+			{
+				auto* p = m_processor.parameter("master_volume");
+				m_press.value = p->getValue();
+				p->beginChangeGesture();
+			};
+			main.drag = [this](const float _dx, const float _dy)
+			{
+				const auto gone = m_press.last - m_press.down;
+				const float move = std::abs(gone.x) >= std::abs(gone.y) ? _dx : -_dy;
+				m_press.value = juce::jlimit(0.0f, 1.0f,
+					m_press.value + move / 60 * (m_press.mods.isShiftDown() ? 0.1f : 1.0f));
+				m_processor.parameter("master_volume")->setValueNotifyingHost(m_press.value);
+			};
+			main.end = [this] { m_processor.parameter("master_volume")->endChangeGesture(); };
+			main.click = main.end;
+			main.doubleClick = [this]
+			{
+				auto* p = m_processor.parameter("master_volume");
+				setNormalised(*p, p->getDefaultValue());
+			};
+			addHit(std::move(main));
+			watch({MainKnob.x - 26, MainKnob.y - 26, 52, 52}, [this]
+			{
+				return mix(mixFloat(0, valueOf("master_volume")),
+					static_cast<uint64_t>(mainLit(m_processor.outputPeak(0))));
+			});
+		}
 		for(int k = 0; k < 16; ++k)
 		{
 			const float x = trackX(k);
@@ -674,6 +734,10 @@ namespace elektron::drums
 			if(pg == m_stepPage || pg < pages)
 				sprite(_g, lit, part("steps_" + juce::String(pg * 16 + 1)), pg == m_stepPage ? 1.0f : 0.3f);
 		// Sound on Main, on any Out, notes from the host
+		// Main's arc: its start lit, a dash for each step of Main's level on its scale
+		sprite(_g, lit, part("main_end"));
+		for(int i = 0, n = mainLit(m_processor.outputPeak(0)); i < n; ++i)
+			sprite(_g, lit, part("main_" + juce::String(i)));
 		const char* const lights[]{"led_out", "led_main", "led_midi"};
 		for(int l = 0; l < 3; ++l)
 			if(activityLight(l))
@@ -708,6 +772,13 @@ namespace elektron::drums
 		const juce::String path = (m_menu ? juce::String("MENU") : juce::String(PageNames[static_cast<int>(m_page)]))
 			+ juce::String::fromUTF8("  \xc2\xb7  TRACK ") + juce::String(m_track + 1);
 		_p.text(478, 7.3f, path, 2.6f, colour::deckInk, 500, Painter::Align::Right);
+		// Main's dot on its spun cap, where master_volume turns it
+		{
+			const float a = juce::degreesToRadians(-135 + 270 * valueOf("master_volume"));
+			const float x = MainKnob.x + std::sin(a) * MainDot, y = MainKnob.y - std::cos(a) * MainDot;
+			_p.g.setColour(juce::Colour(0xff0A0A0B));
+			_p.g.fillEllipse(x - 0.42f, y - 0.42f, 0.84f, 0.84f);
+		}
 		const int length = trackLength(m_track);
 		for(int k = 0; k < 16; ++k)
 		{

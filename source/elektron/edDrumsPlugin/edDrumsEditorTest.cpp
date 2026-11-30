@@ -1197,6 +1197,39 @@ namespace
 				: 0) + ")");
 	}
 
+	// Ticket 11: Main on the deck. Dragged up, master_volume rises in one host gesture; a double-click gives its
+	// default
+	// back; its arc repainted as Main sounds
+	void mainKnob()
+	{
+		Processor processor;
+		Editor editor(processor);
+		auto* volume = processor.parameter("master_volume");
+		volume->setValueNotifyingHost(0.5f);
+		editor.tick();
+		Gestures gestures;
+		processor.addListener(&gestures);
+		const juce::Point<int> knob(566 * 3, 251 * 3);
+		drag(editor, knob, {0, -30});
+		const float raised = volume->getValue();
+		processor.removeListener(&gestures);
+		doubleClick(editor, knob);
+		const bool reset = std::abs(volume->getValue() - volume->getDefaultValue()) < 0.001f;
+		processor.setRateAndBufferSizeDetails(44100, 256);
+		processor.prepareToPlay(44100, 256);
+		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
+		juce::MidiBuffer midi;
+		midi.addEvent(juce::MidiMessage::noteOn(1, 36, static_cast<juce::uint8>(127)), 0);
+		processor.processBlock(buffer, midi);
+		midi.clear();
+		for(int i = 0; i < 6; ++i)
+			processor.processBlock(buffer, midi);
+		editor.tick();
+		check(raised > 0.55f && gestures.begun == 1 && gestures.ended == 1 && reset && editor.repaintedAt({566, 232}),
+			"Main dragged up 10 mm raises master_volume from 0.5 to " + juce::String(raised, 3)
+				+ " in one gesture, a double-click resets it, its arc repainted as it sounds");
+	}
+
 	void run(const juce::File& _folder)
 	{
 		_folder.createDirectory();
@@ -2479,6 +2512,7 @@ int main(const int _argc, char** _argv)
 	reachable();
 	masterReduction();
 	activityLights();
+	mainKnob();
 	std::printf("%s: %d failure(s)\n", g_failures == 0 ? "PASSED" : "FAILED", g_failures);
 	return g_failures == 0 ? 0 : 1;
 }
