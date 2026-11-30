@@ -1,7 +1,7 @@
 # Grammaire v17, et la page Master dessus
 
 Type: AFK
-Status: ready-for-agent (police fine à confirmer, voir plus bas)
+Status: ready-for-agent
 Blocked by: aucun
 
 ## Quoi
@@ -27,10 +27,10 @@ dessus, première page témoin ; les tickets 02 à 07 s'appuient dessus.
   de gain, threshold, ratio, attack, release, makeup, mix, sc filter) et drive (courbe, overdrive ou analog, amount),
   chacun ouvrant son détail.
 
-## À confirmer
-
-- Police des chiffres fins : la maquette prend Segoe UI 200, qui n'est ni partout ni à embarquer. Proposé : Barlow
-  Semi Condensed ExtraLight (même famille que le reste, licence OFL), à valider sur capture.
+- Chiffres fins en Barlow Semi Condensed ExtraLight (licence OFL, même famille que le reste), choisie par
+  l'utilisateur le 2026-11-30 sur une capture contre Segoe UI 200 de la maquette, qui ne s'embarque pas. La police
+  entre dans les ressources du plug-in avec sa licence ; les maquettes la prennent par défaut
+  (`concepts/v_assets/BarlowSemiCondensed-ExtraLight.ttf`).
 
 ## Critère de fin
 
