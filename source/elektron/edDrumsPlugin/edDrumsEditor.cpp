@@ -157,9 +157,12 @@ namespace elektron::drums
 
 	void Editor::showPage(const Page _page)
 	{
-		// Master opens on its strips, as the mockups do
+		// Master and FX open on their rows, as the mockups do
 		if(_page != m_page)
+		{
 			m_masterDetail = false;
+			m_fxDetail = false;
+		}
 		m_page = _page;
 		m_menu = false;
 		m_selector.open = false;
@@ -236,6 +239,16 @@ namespace elektron::drums
 		repaint();
 	}
 
+	void Editor::showFx(const int _effect, const int _page)
+	{
+		m_fxDetail = _effect >= 0;
+		if(m_fxDetail)
+			m_fx = juce::jlimit(0, 3, _effect);
+		m_fxPage = m_fxDetail ? juce::jlimit(0, fxPages(m_fx) - 1, _page) : 0;
+		layout();
+		repaint();
+	}
+
 	void Editor::showSoundRows(const int _page)
 	{
 		m_soundSection = -1;
@@ -294,6 +307,7 @@ namespace elektron::drums
 			<< m_armedLine << "/" << (m_lockMenu ? 1 : 0) << "/" << m_browseItem << "/" << m_browseScroll << "/" << getWidth() << "/" << m_browseTree << "/"
 			<< m_browseFilter << "/" << m_machineFamily << "/" << m_machineSource << "/" << m_browseSearch << "/"
 			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/" << m_soundSection << "/" << m_soundRows << "/"
+			<< m_fx << "," << (m_fxDetail ? 1 : 0) << "," << m_fxPage << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
 			<< static_cast<int>(m_processor.trackSounds().generation()) << "/";
 		// The LOCKER: FACTORY, IN THIS SET, the source whose REMOVE asks again, the walks ended
@@ -316,7 +330,8 @@ namespace elektron::drums
 		key << "/" << choiceOf(*shown.machine) << "/" << choiceOf(*shown.fltType) << "/" << choiceOf(*shown.bandType) << "/"
 			<< choiceOf(*shown.ampMode) << "/" << choiceOf(*shown.lfo1Sync) << "/" << choiceOf(*shown.lfo2Sync) << "/"
 			<< choiceOf("delay_source") << "/" << choiceOf("reverb_source") << "/" << choiceOf("delay_sync")
-			<< choiceOf("chorus_sync") << choiceOf("phaser_sync") << choiceOf(*shown.gapSync) << choiceOf("chorus_type") << "/"
+			<< choiceOf("chorus_sync") << choiceOf("phaser_sync") << choiceOf(*shown.gapSync) << choiceOf("chorus_type")
+			<< choiceOf("phaser_mode") << "/"
 			<< m_processor.sampleName(m_track) << "/" << m_processor.sampleName(Processor::layerSlot(m_track)) << "/";
 		// The LFOs' TARGET lists name Machine 1-24 by the machine of the Track each aims at
 		key << choiceOf(*shown.lfo1Track) << "," << choiceOf(*shown.lfo2Track) << ",";

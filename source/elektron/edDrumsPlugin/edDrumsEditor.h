@@ -61,6 +61,18 @@ namespace elektron::drums
 		int soundPages(int _section) const;
 		void showSoundRows(int _page);
 		int machinePages() const;
+		// FX's views (ticket 05 of .scratch/lockstep-redesign): -1 the four send effects' rows, else effect _effect's
+		// detail (0 delay, 1 reverb, 2 chorus, 3 phaser) at its page of eight
+		void showFx(int _effect, int _page = 0);
+		int fxShown() const { return m_fxDetail ? m_fx : -1; }
+		int fxPages(int _effect) const;
+		// An effect's row, its thumbnail in a detail's head, a detail's page dot, "all effects"
+		juce::Rectangle<int> fxRowArea(int _effect) const;
+		juce::Rectangle<int> fxThumbArea(int _effect) const;
+		juce::Rectangle<int> fxPageArea(int _page) const;
+		juce::Rectangle<int> fxBackArea() const;
+		// The detail's type word _i, a click on which chooses that type
+		juce::Rectangle<int> fxTypeArea(int _i) const;
 		// The voice detail's page dot _page; a section's name in a detail's chain, a click on which opens its detail
 		juce::Rectangle<int> machinePageArea(int _page) const;
 		juce::Rectangle<int> soundChainArea(int _section) const;
@@ -313,6 +325,11 @@ namespace elektron::drums
 		std::vector<SoundItem> soundItems(int _section) const;
 		int addSoundCell(const SoundItem& _item, ui::Cell::Look _look, juce::Rectangle<float> _r, juce::Colour _accent,
 			int _px = 64);
+		// A send effect's values in their order, its type's shown, the others hidden; the one its row shows large
+		std::vector<SoundItem> fxItems(int _effect) const;
+		static size_t fxBig(int _effect, const std::vector<SoundItem>& _items);
+		// A send effect's drawing in _r: 0 in a row, filled under it; 1 a detail's thumbnail; 2 a detail's own
+		void drawFxEffect(ui::Painter& _p, int _effect, juce::Rectangle<float> _r, int _style);
 		void drawSeq(ui::Painter& _p);
 		void drawSeqTop(ui::Painter& _p, bool _detail);
 		void drawOverview(ui::Painter& _p);
@@ -442,6 +459,8 @@ namespace elektron::drums
 		int m_assign = -1;
 		int m_machinePage = 0;
 		int m_soundSection = -1, m_soundRows = 0;
+		int m_fx = 0, m_fxPage = 0;		// the send effect shown, or last shown, and its detail's page
+		bool m_fxDetail = false;
 		juce::String m_focus = "f";
 		int m_stepPage = 0;
 		bool m_follow = false;

@@ -619,7 +619,8 @@ namespace
 			"Seq: ROUND KICK's lock lines read "
 			"tune, decay, sweep");
 
-		// FX: each delay and reverb, each chorus and phaser type, each rate synced and free
+		// FX: each delay and reverb, each chorus and phaser type, each rate synced and free, on the rows and each
+		// effect's detail at each of its pages
 		_editor.showPage(Editor::Page::Fx);
 		for(const char* id : {"delay_source", "reverb_source", "chorus_type", "phaser_mode", "delay_sync", "chorus_sync",
 			"phaser_sync"})
@@ -629,12 +630,18 @@ namespace
 			for(const float v : {0.0f, 0.5f, 1.0f})
 			{
 				p->setValueNotifyingHost(v);
-				_editor.tick();
-				fits();
-				draw();
+				for(int e = -1; e < 4; ++e)
+					for(int page = 0; page < (e < 0 ? 1 : _editor.fxPages(e)); ++page)
+					{
+						_editor.showFx(e, page);
+						_editor.tick();
+						fits();
+						draw();
+					}
 			}
 			p->setValueNotifyingHost(was);
 		}
+		_editor.showFx(-1);
 		for(const auto page : {Editor::Page::Master, Editor::Page::Kits, Editor::Page::Sound})
 		{
 			_editor.showPage(page);
@@ -996,6 +1003,7 @@ namespace
 			// Ticket 31: a knob dragged up raises it as far as dragged right, down lowers it; Shift a tenth as far; a
 			// drag up that strays sideways moves it as far as a straight one
 			_editor.showPage(Editor::Page::Fx);
+			_editor.showFx(2);
 			_editor.tick();
 			auto* depth = _processor.parameter("chorus_depth");
 			const float was = depth->getValue();
@@ -1019,6 +1027,16 @@ namespace
 		{
 			_editor.showPage(Editor::Page::Fx);
 			_editor.tick();
+			// The rows: a click on the chorus's row opens its detail, its thumbnails another's, "all effects" the rows
+			click(_editor, _editor.fxRowArea(2).getTopLeft() + juce::Point<int>(20, 20));
+			const bool opened = _editor.fxShown() == 2;
+			click(_editor, _editor.fxThumbArea(1).getCentre());
+			const bool other = _editor.fxShown() == 1;
+			click(_editor, _editor.fxBackArea().getCentre());
+			check(opened && other && _editor.fxShown() == -1, "FX: a row opens its effect, a thumbnail another, "
+				"all effects the rows");
+			_editor.showFx(2);
+			_editor.tick();
 			Gestures gestures;
 			_processor.addListener(&gestures);
 			auto* depth = _processor.parameter("chorus_depth");
@@ -1029,13 +1047,27 @@ namespace
 				&& gestures.ended == 1, "FX: a drag on the chorus's DEPTH moves it in one gesture");
 			_processor.removeListener(&gestures);
 			depth->setValueNotifyingHost(before);
+			// The chorus's types in words: a click on BUCKET BRIGADE chooses it and shows its X-OVER
+			auto* chorusType = _processor.parameter("chorus_type");
+			const float typeWas = chorusType->getValue();
+			click(_editor, _editor.fxTypeArea(3).getCentre());
+			_editor.tick();
+			check(plain("chorus_type") == 3 && !_editor.cellArea("chorus_xover").isEmpty(),
+				"FX: BUCKET BRIGADE clicked in the chorus's types shows X-OVER");
+			chorusType->setValueNotifyingHost(typeWas);
+			// The delay's SYNC, after its eight: TIME a note length or the source's own, RATE after the eight, as it
+			// says
+			_editor.showFx(0, 1);
+			_editor.tick();
 			const int sync = plain("delay_sync");
 			click(_editor, _editor.cellArea("delay_sync").getCentre());
 			_editor.tick();
 			const bool synced = plain("delay_sync") != 0;
 			const bool echo = plain("delay_source") == 0;
-			check(plain("delay_sync") != sync && _editor.cellArea("delay_note").isEmpty() != synced
-				&& _editor.cellArea("delay_free").isEmpty() == synced
+			const bool rate = !_editor.cellArea("delay_free").isEmpty();
+			_editor.showFx(0, 0);
+			_editor.tick();
+			check(plain("delay_sync") != sync && _editor.cellArea("delay_note").isEmpty() != synced && rate != synced
 				&& _editor.cellArea(echo ? "echo_time" : "delay_time").isEmpty() == synced
 				&& _editor.cellArea(echo ? "delay_time" : "echo_time").isEmpty(),
 				"FX: SYNC toggles, DURATION or RATE and the source's own TIME shown as it says");
@@ -1043,7 +1075,10 @@ namespace
 			const auto timeId = echo ? "echo_time" : "delay_time";
 			if(synced)
 			{
+				_editor.showFx(0, 1);
+				_editor.tick();
 				click(_editor, _editor.cellArea("delay_sync").getCentre());
+				_editor.showFx(0, 0);
 				_editor.tick();
 			}
 			auto* time = _processor.parameter(timeId);
@@ -1059,9 +1094,12 @@ namespace
 			time->setValueNotifyingHost(timeWas);
 			if(plain("delay_sync") != sync)
 			{
+				_editor.showFx(0, 1);
+				_editor.tick();
 				click(_editor, _editor.cellArea("delay_sync").getCentre());
 				_editor.tick();
 			}
+			_editor.showFx(-1);
 		}
 		{
 			_editor.showMenu(true);
@@ -1115,6 +1153,17 @@ namespace
 			editor.showSoundSection(0);
 		}
 		editor.showPage(Editor::Page::Fx);
+		// Each effect's detail at each of its pages
+		const auto fxViews = [&]
+		{
+			for(int e = 0; e < 4; ++e)
+				for(int page = 0; page < editor.fxPages(e); ++page)
+				{
+					editor.showFx(e, page);
+					collect(true);
+				}
+			editor.showFx(-1);
+		};
 		const char* toggles[]{"delay_source", "reverb_source", "delay_sync", "chorus_sync", "phaser_sync"};
 		for(int s = 0; s < 32; ++s)
 		{
@@ -1123,20 +1172,24 @@ namespace
 				auto* p = processor.parameter(toggles[b]);
 				p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>((s >> b) & 1)));
 			}
-			collect(true);
+			fxViews();
 		}
 		// Dense Verb's seven on it alone
 		auto* reverbSource = processor.parameter("reverb_source");
 		reverbSource->setValueNotifyingHost(reverbSource->convertTo0to1(2.0f));
-		collect(true);
+		fxViews();
 		reverbSource->setValueNotifyingHost(0.0f);
-		// X-Over shows on Bucket Brigade alone, Wide Chorus's seven on it alone
+		// X-Over shows on Bucket Brigade alone, Wide Chorus's seven on it alone, the 90s rack's five on it alone
 		auto* chorusType = processor.parameter("chorus_type");
 		chorusType->setValueNotifyingHost(chorusType->convertTo0to1(3.0f));
-		collect(true);
+		fxViews();
 		chorusType->setValueNotifyingHost(chorusType->convertTo0to1(5.0f));
-		collect(true);
+		fxViews();
 		chorusType->setValueNotifyingHost(0.0f);
+		auto* phaserMode = processor.parameter("phaser_mode");
+		phaserMode->setValueNotifyingHost(phaserMode->convertTo0to1(2.0f));
+		fxViews();
+		phaserMode->setValueNotifyingHost(0.0f);
 		editor.showPage(Editor::Page::Master);
 		collect(true);
 		editor.showPage(Editor::Page::Seq);
@@ -1288,7 +1341,31 @@ namespace
 		machinePages(editor, processor);
 		soundCoverage(editor, processor, 0, "Sound, Track 1 on OD DRUM");
 		editor.showPage(Editor::Page::Fx);
-		coverage(editor, processor.ids(S::Effects), "FX");
+		{
+			// Each effect's detail: its own parameters, hidden ones too, each exactly once; every effect parameter
+			// is one effect's
+			juce::StringArray owned[4];
+			juce::StringArray orphans;
+			for(const auto& id : processor.ids(S::Effects))
+			{
+				const int e = id.startsWith("delay_") || id.startsWith("echo_") ? 0
+					: id.startsWith("reverb_") || id.startsWith("gate_") ? 1 : id.startsWith("chorus_") ? 2
+					: id.startsWith("phaser_") ? 3 : -1;
+				if(e < 0)
+					orphans.add(id);
+				else
+					owned[e].add(id);
+			}
+			check(orphans.isEmpty(), "FX: every effect parameter is an effect's" + (orphans.isEmpty() ? juce::String()
+				: ": " + orphans.joinIntoString(" ")));
+			for(int e = 0; e < 4; ++e)
+			{
+				editor.showFx(e);
+				editor.tick();
+				coverage(editor, owned[e], "FX, effect " + juce::String(e + 1));
+			}
+			editor.showFx(-1);
+		}
 		editor.showPage(Editor::Page::Master);
 		coverage(editor, processor.ids(S::Master), "Master");
 		editor.showPage(Editor::Page::Sound);
@@ -2442,15 +2519,22 @@ namespace
 		}
 		editor.showPage(Editor::Page::Fx);
 		snapshot(editor, _folder.getChildFile("fx.png"));
+		for(int e = 0; e < 4; ++e)
+		{
+			editor.showFx(e);
+			const char* names[]{"delay", "reverb", "chorus", "phaser"};
+			snapshot(editor, _folder.getChildFile(juce::String("fx-") + names[e] + ".png"));
+		}
 		{
 			// Bucket Brigade's X-Over
 			auto* chorusType = processor.parameter("chorus_type");
 			chorusType->setValueNotifyingHost(chorusType->convertTo0to1(3.0f));
-			editor.tick();
+			editor.showFx(2);
 			snapshot(editor, _folder.getChildFile("fx-bucket-brigade.png"));
 			chorusType->setValueNotifyingHost(0.0f);
 			editor.tick();
 		}
+		editor.showFx(-1);
 		editor.showPage(Editor::Page::Kits);
 		snapshot(editor, _folder.getChildFile("kits.png"));
 		editor.showPage(Editor::Page::Browse);
