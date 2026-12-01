@@ -2363,6 +2363,44 @@ namespace
 			snapshot(editor, _folder.getChildFile("seq-overview.png"));
 			editor.showSeqTab(2);
 			snapshot(editor, _folder.getChildFile("seq-patterns.png"));
+			// Ticket 04: a click chooses a pattern, "+" adds it to the chain; a cell dragged onto an entry goes before
+			// it; an entry dragged onto another moves there, dragged out of the chain it leaves; REQUEST asks for the
+			// pattern chosen; EMPTY empties the chain
+			{
+				using PB = Editor::PatternButton;
+				const auto chain = [&]
+				{
+					std::vector<int> c;
+					const auto& s = processor.sequencer();
+					for(int i = 0; i < s.chainLength(); ++i)
+						c.push_back(s.chainEntry(i).pattern);
+					return c;
+				};
+				const auto across = [&](const juce::Rectangle<int> _from, const juce::Rectangle<int> _to)
+				{
+					drag(editor, _from.getCentre(), _to.getCentre() - _from.getCentre());
+					editor.tick();
+				};
+				click(editor, editor.patternCellArea(18).getCentre());
+				check(editor.patternChosen() == 18, "a click on B03 chooses it");
+				click(editor, editor.patternButtonArea(PB::Add).getCentre());
+				check(chain() == std::vector<int>{0, 5, 18}, "+ adds B03 at the chain's end");
+				across(editor.patternCellArea(33), editor.chainEntryArea(1));
+				check(chain() == std::vector<int>{0, 33, 5, 18}, "C02 dragged onto the second entry goes before it");
+				across(editor.chainEntryArea(3), editor.chainEntryArea(0));
+				check(chain() == std::vector<int>{18, 0, 33, 5}, "the fourth entry dragged onto the first moves there");
+				snapshot(editor, _folder.getChildFile("seq-patterns-chain.png"));
+				drag(editor, editor.chainEntryArea(1).getCentre(), {0, -200});
+				editor.tick();
+				check(chain() == std::vector<int>{18, 33, 5}, "an entry dragged out of the chain leaves it");
+				auto* asked = processor.parameter("pattern");
+				const float askedWas = asked->getValue();
+				click(editor, editor.patternButtonArea(PB::Request).getCentre());
+				check(juce::roundToInt(asked->convertFrom0to1(asked->getValue())) == 19, "REQUEST asks for B03");
+				asked->setValueNotifyingHost(askedWas);
+				click(editor, editor.patternButtonArea(PB::Empty).getCentre());
+				check(chain().empty(), "EMPTY empties the chain");
+			}
 			editor.showSeqTab(0);
 		}
 		stepGestures(editor, processor);

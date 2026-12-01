@@ -333,7 +333,7 @@ namespace elektron::drums
 			for(const int l : lockLineList())
 				key << l << ",";
 			key << "/" << m_seqTab << "/" << m_overviewPage << "/" << m_patternSel << "/" << m_chainPage << "/"
-				<< (m_chainAppend ? 1 : 0) << "/" << m_processor.sequencer().chainLength() << "/"
+				<< m_processor.sequencer().chainLength() << "/"
 				<< m_processor.chainSlot() << "/" << pattern().masterLength << "/" << m_processor.currentPattern();
 		}
 		return key;

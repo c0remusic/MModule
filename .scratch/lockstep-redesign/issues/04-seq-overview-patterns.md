@@ -1,7 +1,7 @@
 # Page Seq : patterns
 
 Type: AFK
-Status: ready-for-agent
+Status: done
 Blocked by: 03
 
 ## Quoi
@@ -17,7 +17,15 @@ version de ce ticket qui attendait sa maquette ; la vue Overview est devenue la 
   lâchée hors de la chaîne elle part (gestes du Seq approuvé).
 - Dessous : « chain », ses entrées, celle qui joue en vert, « + » ; « request » à droite.
 
+## Fait (2026-12-01)
+
+- Grille de la maquette ; le pattern choisi cadré de gris, sa place dans la chaîne en vert dans sa case.
+- Chaîne : dix entrées par page (« entries a–b of n » tourne), chacune avec −, + et fill dessous, ×n ou la passe
+  en cours ; « + » ajoute le pattern choisi. À droite : empty, play, midi export (glissable vers l'hôte), request.
+- APPEND ON retiré : « + » le remplace (un clic de plus par entrée). À rouvrir si le mode manque.
+- Sur cet onglet, copy, paste, clear de l'en-tête prennent le pattern choisi ; shift n'y est pas.
+
 ## Critère de fin
 
-- [ ] Capture à côté de la maquette.
-- [ ] Choix, insertion et retrait dans la chaîne testés ; gate vert.
+- [x] Capture à côté de la maquette.
+- [x] Choix, insertion et retrait dans la chaîne testés ; gate vert.

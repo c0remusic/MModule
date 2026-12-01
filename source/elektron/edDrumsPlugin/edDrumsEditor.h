@@ -77,6 +77,13 @@ namespace elektron::drums
 		juce::Rectangle<int> overviewNumberArea(int _track) const;
 		// Seq's tracks: Track _track's step _step on the page shown
 		juce::Rectangle<int> overviewStepArea(int _track, int _step) const;
+		// Seq's patterns: a pattern's cell, a chain entry's box (on the chain's page shown), its buttons; the pattern
+		// chosen, which "+", REQUEST and the header's COPY, PASTE, CLEAR take
+		enum class PatternButton { Add, Empty, Play, MidiExport, Request };
+		juce::Rectangle<int> patternCellArea(int _index) const;
+		juce::Rectangle<int> chainEntryArea(int _entry) const;
+		juce::Rectangle<int> patternButtonArea(PatternButton _button) const;
+		int patternChosen() const { return m_patternSel; }
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
 		// key's area in pixels
@@ -473,7 +480,6 @@ namespace elektron::drums
 		int m_overviewPage = 0;
 		int m_patternSel = 0;
 		int m_chainPage = 0;
-		bool m_chainAppend = false;
 		std::unique_ptr<Pattern> m_patternClipboard;
 		bool m_stepCopied = false;
 		Step m_stepClipboard;

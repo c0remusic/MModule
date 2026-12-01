@@ -2054,11 +2054,30 @@ namespace elektron::drums
 				const bool on = !m_processor.sequencer().fill();
 				m_processor.editSequencer([on](Sequencer& _s) { _s.setFill(on); });
 			}};
+		// On the patterns tab COPY, PASTE and CLEAR take the pattern chosen, and SHIFT is not there
+		const std::array<std::function<void()>, 3> patternActions{
+			[this]
+			{
+				m_patternClipboard = std::make_unique<Pattern>(m_processor.sequencer().pattern(m_patternSel));
+				toast("Pattern " + patternName(m_patternSel) + " copied");
+			},
+			[this]
+			{
+				if(!m_patternClipboard)
+					return;
+				const Pattern from = *m_patternClipboard;
+				m_processor.editSequencer([&](Sequencer& _s) { _s.pattern(m_patternSel) = from; });
+			},
+			[this] { m_processor.editSequencer([this](Sequencer& _s) { _s.clearPattern(m_patternSel); }); }};
+		const bool patterns = m_seqTab == 2;
 		for(int i = 0; i < 6; ++i)
 		{
+			if(patterns && i == 4)
+				continue;
 			Hit b;
 			b.r = seqActionBox(_detail, i);
-			b.click = actions[static_cast<size_t>(i)];
+			b.click = patterns && i >= 1 && i <= 3 ? patternActions[static_cast<size_t>(i - 1)]
+				: actions[static_cast<size_t>(i)];
 			addHit(std::move(b));
 		}
 		// What the header draws but PATTERN, which its cell watches
@@ -2068,7 +2087,7 @@ namespace elektron::drums
 			uint64_t h = mix(mix(static_cast<uint64_t>(p.length()), static_cast<uint64_t>(p.swing)),
 				static_cast<uint64_t>(p.trackScale[static_cast<size_t>(m_track)]));
 			return mix(h, (m_processor.live() ? 1u : 0u) | (m_trackClipboard ? 2u : 0u)
-				| (m_processor.fillPlaying() ? 4u : 0u));
+				| (m_processor.fillPlaying() ? 4u : 0u) | (m_patternClipboard ? 8u : 0u));
 		});
 	}
 
@@ -2611,9 +2630,13 @@ namespace elektron::drums
 		// LIVE's ring, filled while it records; PASTE dim with nothing copied; FILL green while it plays
 		const bool live = m_processor.live();
 		_p.dot(sx(seqActionX(_detail, 0) - 12), sy(26), 5.0f / 3, live ? look::red : look::black, look::red, 0.67f);
+		const bool patterns = m_seqTab == 2;
 		for(int i = 0; i < 6; ++i)
 		{
-			const auto colour = i == 0 ? look::ink : i == 2 && !m_trackClipboard ? look::low
+			if(patterns && i == 4)
+				continue;
+			const bool copied = patterns ? m_patternClipboard != nullptr : m_trackClipboard != nullptr;
+			const auto colour = i == 0 ? look::ink : i == 2 && !copied ? look::low
 				: i == 5 && m_processor.fillPlaying() ? look::green : look::mid;
 			_p.text(sx(seqActionX(_detail, i)), sy(31), SeqActions[i], Px{14}, colour);
 		}
@@ -3220,18 +3243,88 @@ namespace elektron::drums
 			+ juce::String(w0 + 32) + " of " + juce::String(most), Px{12}, look::mid, 500, Align::Right);
 	}
 
-	// ---- Seq, Patterns: the 128 patterns, the one asked for, the chain ----
+	// ---- Seq, patterns: the 128 patterns, the one asked for, the chain ----
+
+	namespace
+	{
+		// The v17 patterns (ticket 04, v17-seq.html): eight banks of sixteen from y 66, 54 apart, each cell 72 x 46, 80
+		// apart and a group of four 6 more, from x 74; under them the chain from x 80, its entries 80 x 34, 90 apart,
+		// ten a page, each its -, + and FILL under it
+		juce::Rectangle<float> patternBox(const int _index)
+		{
+			const int r = _index / 16, k = _index % 16;
+			return {sx(74 + static_cast<float>(k * 80 + k / 4 * 6)), sy(66 + static_cast<float>(r) * 54), 24,
+				46.0f / 3};
+		}
+		constexpr float ChainY = 66 + 8 * 54 + 18;
+		constexpr int ChainShown = 10;
+		juce::Rectangle<float> chainEntryBox(const int _j)
+		{
+			return {sx(80 + static_cast<float>(_j) * 90), sy(ChainY), 80.0f / 3, 34.0f / 3};
+		}
+		std::vector<juce::Rectangle<float>> chainEntryWords(const int _j)
+		{
+			return Painter::wordBoxes(sx(84 + static_cast<float>(_j) * 90), sy(ChainY + 56),
+				{juce::String::fromUTF8("\xe2\x88\x92"), "+", "fill"}, Px{14}, WordGap);
+		}
+		// The chain's row, where a drop falls in the chain: from its first entry to the "+" after its tenth
+		bool inChainRow(const juce::Point<float> _mm)
+		{
+			return _mm.y >= sy(ChainY - 8) && _mm.y < sy(ChainY + 42) && _mm.x >= sx(70)
+				&& _mm.x < sx(80 + static_cast<float>(ChainShown) * 90 + 30);
+		}
+		// "+", after the entries shown, which adds the pattern chosen
+		juce::Rectangle<float> chainPlusBox(const int _shown)
+		{
+			return {sx(80 + static_cast<float>(_shown) * 90 + 4), sy(ChainY + 4), 7, 7};
+		}
+		// EMPTY, PLAY, MIDI EXPORT, REQUEST at the chain's right, from the right edge
+		const char* const PatternWords[]{"empty", "play", "midi export", "request"};
+		std::vector<juce::Rectangle<float>> patternWordBoxes()
+		{
+			std::vector<juce::Rectangle<float>> boxes(4);
+			float right = sx(1398 - 16);
+			for(int i = 3; i >= 0; --i)
+			{
+				const float w = Painter::textWidth(PatternWords[i], Px{14}, 600);
+				boxes[static_cast<size_t>(i)] = {right - w - 0.8f, sy(ChainY + 22) - Painter::capOf(Px{14}) - 1.2f, w
+					+ 1.6f,
+					Painter::capOf(Px{14}) + 2.6f};
+				right -= w + 6;
+			}
+			return boxes;
+		}
+		const juce::Rectangle<float> ChainPagesBox{sx(80), sy(ChainY + 78), 50, 5};
+	}
+
+	juce::Rectangle<int> Editor::patternCellArea(const int _index) const
+	{
+		return toPx(patternBox(juce::jlimit(0, SeqPatterns - 1, _index)));
+	}
+
+	juce::Rectangle<int> Editor::chainEntryArea(const int _entry) const
+	{
+		const int j = _entry - m_chainPage * ChainShown;
+		return j >= 0 && j < ChainShown ? toPx(chainEntryBox(j)) : juce::Rectangle<int>();
+	}
+
+	juce::Rectangle<int> Editor::patternButtonArea(const PatternButton _button) const
+	{
+		if(_button == PatternButton::Add)
+		{
+			const int shown = std::min(ChainShown, m_processor.sequencer().chainLength() - m_chainPage * ChainShown);
+			return toPx(chainPlusBox(std::max(0, shown)));
+		}
+		return toPx(patternWordBoxes()[static_cast<size_t>(static_cast<int>(_button) - 1)]);
+	}
 
 	void Editor::buildPatterns()
 	{
-		constexpr float Rh = 20.4f;
-		const float chainY = 198, sy = chainY + 13;
-		const auto inChain = [sy](const juce::Point<float> _mm) { return _mm.y >= sy - 2 && _mm.y < sy + 29; };
 		// Where a drop falls in the chain: before the entry under it
 		const auto dropIndex = [this](const float _x)
 		{
 			return juce::jlimit(0, m_processor.sequencer().chainLength(),
-				m_chainPage * 6 + juce::roundToInt((_x - 16) / (4 * Col)));
+				m_chainPage * ChainShown + juce::roundToInt((_x - sx(80)) / 30));
 		};
 		const auto setChain = [this](std::vector<ChainEntry> _c, const bool _play)
 		{
@@ -3241,25 +3334,101 @@ namespace elektron::drums
 				m_processor.requestChain();
 		};
 
-		const std::array<std::function<void()>, 5> actions{
-			[this]
+		// The grid: a click chooses, a drag into the chain inserts there
+		for(int index = 0; index < SeqPatterns; ++index)
+		{
+			Hit cell;
+			cell.r = patternBox(index);
+			cell.click = [this, index] { m_patternSel = index; };
+			cell.drag = [this, index](float, float) { m_patternDrag = index; };
+			cell.end = [this, index, dropIndex, setChain]
 			{
-				if(auto* p = m_processor.parameter("pattern"))
-					setNormalised(*p, p->convertTo0to1(static_cast<float>(m_patternSel + 1)));
-			},
-			[this]
-			{
-				m_patternClipboard = std::make_unique<Pattern>(m_processor.sequencer().pattern(m_patternSel));
-				toast("Pattern " + patternName(m_patternSel) + " copied");
-			},
-			[this]
-			{
-				if(!m_patternClipboard)
+				m_patternDrag = -1000;
+				if(!inChainRow(m_press.last))
 					return;
-				const Pattern from = *m_patternClipboard;
-				m_processor.editSequencer([&](Sequencer& _s) { _s.pattern(m_patternSel) = from; });
-			},
-			[this] { m_processor.editSequencer([this](Sequencer& _s) { _s.clearPattern(m_patternSel); }); },
+				auto c = chainOf(m_processor.sequencer());
+				if(static_cast<int>(c.size()) < MaxChain)
+					c.insert(c.begin() + dropIndex(m_press.last.x), {static_cast<uint8_t>(index), 1, false});
+				setChain(c, m_processor.chainSlot() < 0);
+			};
+			addHit(std::move(cell));
+		}
+
+		// The chain: its entries ten a page, "+" the pattern chosen, the page shown; EMPTY, PLAY, MIDI EXPORT, REQUEST
+		const auto& seq = m_processor.sequencer();
+		const int pages = (seq.chainLength() + ChainShown - 1) / ChainShown;
+		m_chainPage = juce::jlimit(0, std::max(0, pages - 1), m_follow && m_processor.chainSlot() >= 0
+			? m_processor.chainSlot() / ChainShown : m_chainPage);
+		int shown = 0;
+		for(int j = 0; j < ChainShown; ++j)
+		{
+			const int e = m_chainPage * ChainShown + j;
+			if(e >= seq.chainLength())
+				break;
+			++shown;
+			// The entry: dragged, it moves where it is dropped in the chain, or leaves it dropped outside
+			Hit entry;
+			entry.r = chainEntryBox(j);
+			entry.drag = [this, e](float, float) { m_patternDrag = -1 - e; };
+			entry.end = [this, e, dropIndex, setChain]
+			{
+				m_patternDrag = -1000;
+				auto c = chainOf(m_processor.sequencer());
+				const ChainEntry moved = c[static_cast<size_t>(e)];
+				const int to = inChainRow(m_press.last) ? dropIndex(m_press.last.x) : -1;
+				c.erase(c.begin() + e);
+				if(to >= 0)
+					c.insert(c.begin() + (to > e ? to - 1 : to), moved);
+				setChain(c, false);
+			};
+			entry.cursor = juce::MouseCursor::DraggingHandCursor;
+			addHit(std::move(entry));
+			const auto change = [this, e, setChain](const std::function<void(ChainEntry&)>& _f)
+			{
+				auto c = chainOf(m_processor.sequencer());
+				_f(c[static_cast<size_t>(e)]);
+				setChain(c, false);
+			};
+			const auto words = chainEntryWords(j);
+			const std::array<std::function<void()>, 3> actions{
+				[change] { change([](ChainEntry& _c) { _c.repeats = static_cast<uint8_t>(std::max(1,
+					_c.repeats - 1)); }); },
+				[change] { change([](ChainEntry& _c) { _c.repeats = static_cast<uint8_t>(std::min(16, _c.repeats
+					+ 1)); }); },
+				[change] { change([](ChainEntry& _c) { _c.fill = !_c.fill; }); }};
+			for(size_t k = 0; k < 3; ++k)
+			{
+				Hit w;
+				w.r = words[k];
+				w.click = actions[k];
+				addHit(std::move(w));
+			}
+		}
+		{
+			Hit add;
+			add.r = chainPlusBox(shown);
+			add.click = [this, setChain]
+			{
+				auto c = chainOf(m_processor.sequencer());
+				if(static_cast<int>(c.size()) >= MaxChain)
+					return;
+				c.push_back({static_cast<uint8_t>(m_patternSel), 1, false});
+				setChain(c, m_processor.chainSlot() < 0);
+				m_chainPage = (static_cast<int>(c.size()) - 1) / ChainShown;
+				m_follow = false;
+			};
+			addHit(std::move(add));
+		}
+		if(pages > 1)
+		{
+			Hit page;
+			page.r = ChainPagesBox;
+			page.click = [this, pages] { m_chainPage = (m_chainPage + 1) % pages; m_follow = false; };
+			addHit(std::move(page));
+		}
+		const std::array<std::function<void()>, 4> actions{
+			[setChain] { setChain({}, false); },
+			[this] { m_processor.requestChain(); },
 			[this]
 			{
 				const auto name = "Pattern " + patternName(m_patternSel) + ".mid";
@@ -3276,15 +3445,21 @@ namespace elektron::drums
 						toast(m_processor.exportPatternMidi(index, mid) ? "Exported " + mid.getFileName()
 							: "Could not write " + mid.getFileName());
 					});
+			},
+			[this]
+			{
+				if(auto* p = m_processor.parameter("pattern"))
+					setNormalised(*p, p->convertTo0to1(static_cast<float>(m_patternSel + 1)));
 			}};
-		for(int i = 0; i < 5; ++i)
+		const auto boxes = patternWordBoxes();
+		for(size_t i = 0; i < 4; ++i)
 		{
 			Hit b;
-			b.r = {SG + static_cast<float>(11 + i) * SC, 24, SC - 1, 7};
-			b.click = actions[static_cast<size_t>(i)];
+			b.r = boxes[i];
+			b.click = actions[i];
 			// MIDI EXPORT dragged: the pattern's MIDI file, written first into the instrument's temporary folder, dragged
 			// to the host (spec 7); the drag starts once per press
-			if(i == 4)
+			if(i == 2)
 			{
 				auto started = std::make_shared<bool>(false);
 				b.press = [started] { *started = false; };
@@ -3306,111 +3481,7 @@ namespace elektron::drums
 			addHit(std::move(b));
 		}
 
-		// The grid: a click chooses (and with APPEND ON adds to the chain), a drag into the chain inserts there
-		for(int r = 0; r < 8; ++r)
-			for(int i = 0; i < 16; ++i)
-			{
-				const int index = r * 16 + i;
-				Hit cell;
-				cell.r = {SG + static_cast<float>(i) * SC, 32 + static_cast<float>(r) * Rh, SC - 0.2f, Rh - 0.4f};
-				cell.click = [this, index, setChain]
-				{
-					m_patternSel = index;
-					if(!m_chainAppend)
-						return;
-					auto c = chainOf(m_processor.sequencer());
-					if(static_cast<int>(c.size()) < MaxChain)
-						c.push_back({static_cast<uint8_t>(index), 1, false});
-					setChain(c, m_processor.chainSlot() < 0);
-				};
-				cell.drag = [this, index](float, float) { m_patternDrag = index; };
-				cell.end = [this, index, inChain, dropIndex, setChain]
-				{
-					m_patternDrag = -1000;
-					if(!inChain(m_press.last))
-						return;
-					auto c = chainOf(m_processor.sequencer());
-					if(static_cast<int>(c.size()) < MaxChain)
-						c.insert(c.begin() + dropIndex(m_press.last.x), {static_cast<uint8_t>(index), 1, false});
-					setChain(c, m_processor.chainSlot() < 0);
-				};
-				addHit(std::move(cell));
-			}
-
-		// CHAIN: APPEND ON, EMPTY, PLAY; its pages; six entries a page
-		{
-			Hit append;
-			append.r = {ScreenX + 26, chainY + 1.6f, 31, 7};
-			append.click = [this] { m_chainAppend = !m_chainAppend; };
-			addHit(std::move(append));
-			Hit empty;
-			empty.r = {ScreenX + 59, chainY + 1.6f, 31, 7};
-			empty.click = [setChain] { setChain({}, false); };
-			addHit(std::move(empty));
-			Hit play;
-			play.r = {ScreenX + 92, chainY + 1.6f, 22, 7};
-			play.click = [this] { m_processor.requestChain(); };
-			addHit(std::move(play));
-		}
-		const auto& seq = m_processor.sequencer();
-		const int pages = (seq.chainLength() + 5) / 6;
-		m_chainPage = juce::jlimit(0, std::max(0, pages - 1), m_follow && m_processor.chainSlot() >= 0
-			? m_processor.chainSlot() / 6 : m_chainPage);
-		if(pages > 1)
-		{
-			const int w1 = juce::jlimit(0, std::max(0, pages - 5), m_chainPage - 2);
-			for(int w = w1; w < std::min(pages, w1 + 5); ++w)
-			{
-				Hit page;
-				page.r = {SG + static_cast<float>(11 + w - w1) * SC, chainY + 1.6f, SC - 1, 7};
-				page.click = [this, w] { m_chainPage = w; m_follow = false; };
-				addHit(std::move(page));
-			}
-		}
-		for(int j = 0; j < 6; ++j)
-		{
-			const int e = m_chainPage * 6 + j;
-			if(e >= seq.chainLength())
-				break;
-			const float x = cx(static_cast<float>(j * 4));
-			// The entry: dragged, it moves where it is dropped in the chain, or leaves it dropped outside
-			Hit entry;
-			entry.r = {x, sy, 4 * Col - 4, 27};
-			entry.drag = [this, e](float, float) { m_patternDrag = -1 - e; };
-			entry.end = [this, e, inChain, dropIndex, setChain]
-			{
-				m_patternDrag = -1000;
-				auto c = chainOf(m_processor.sequencer());
-				const ChainEntry moved = c[static_cast<size_t>(e)];
-				int to = inChain(m_press.last) ? dropIndex(m_press.last.x) : -1;
-				c.erase(c.begin() + e);
-				if(to >= 0)
-					c.insert(c.begin() + (to > e ? to - 1 : to), moved);
-				setChain(c, false);
-			};
-			entry.cursor = juce::MouseCursor::DraggingHandCursor;
-			addHit(std::move(entry));
-			const auto change = [this, e, setChain](const std::function<void(ChainEntry&)>& _f)
-			{
-				auto c = chainOf(m_processor.sequencer());
-				_f(c[static_cast<size_t>(e)]);
-				setChain(c, false);
-			};
-			Hit fill;
-			fill.r = {x + 52, sy + 2, 18, 7};
-			fill.click = [change] { change([](ChainEntry& _c) { _c.fill = !_c.fill; }); };
-			addHit(std::move(fill));
-			Hit minus;
-			minus.r = {x + 24, sy + 13, 13, 9.6f};
-			minus.click = [change] { change([](ChainEntry& _c) { _c.repeats = static_cast<uint8_t>(std::max(1, _c.repeats - 1)); }); };
-			addHit(std::move(minus));
-			Hit plus;
-			plus.r = {x + 39, sy + 13, 13, 9.6f};
-			plus.click = [change] { change([](ChainEntry& _c) { _c.repeats = static_cast<uint8_t>(std::min(16, _c.repeats + 1)); }); };
-			addHit(std::move(plus));
-		}
-
-		watch({ScreenX, 22, ScreenW, ScreenH - 10}, [this]
+		watch({ScreenX, sy(40), ScreenW, ScreenY + ScreenH - sy(40)}, [this]
 		{
 			const auto& s = m_processor.sequencer();
 			uint64_t h = mix(static_cast<uint64_t>(m_processor.currentPattern()), static_cast<uint64_t>(m_processor.chainSlot() + 1));
@@ -3419,110 +3490,109 @@ namespace elektron::drums
 				h = mix(h, static_cast<uint64_t>(s.chainEntry(i).pattern | s.chainEntry(i).repeats << 8 | (s.chainEntry(i).fill ? 1 << 16 : 0)));
 			for(int i = 0; i < SeqPatterns; ++i)
 				h = mix(h, patternUsed(s.pattern(i)) ? 1 : 0);
-			return mix(mix(h, m_chainAppend ? 1 : 0), m_patternClipboard ? 1 : 0);
+			return mix(h, m_patternClipboard ? 1 : 0);
 		});
 	}
 
 	void Editor::drawPatterns(Painter& _p)
 	{
-		constexpr float Rh = 20.4f;
-		const float chainY = 198, sy = chainY + 13;
 		const auto& seq = m_processor.sequencer();
 		const int playing = m_processor.currentPattern();
 		const auto* asked = m_processor.parameter("pattern");
 		const int want = asked ? juce::roundToInt(asked->convertFrom0to1(asked->getValue())) - 1 : playing;
 
-		_p.rect(16, 23, 458, 0.4f, hue::t.c[1]);
-		_p.text(16, 29.2f, "PATTERN " + patternName(m_patternSel), 3.2f, hue::t.c[4], 600);
-		const char* actions[]{"REQUEST", "COPY", "PASTE", "CLEAR", "MIDI EXPORT"};
-		for(int i = 0; i < 5; ++i)
-			drawButton(_p, SG + static_cast<float>(11 + i) * SC, 24, SC - 1, 7, actions[i], false,
-				i != 2 || m_patternClipboard != nullptr);
-
+		// The banks: the pattern playing in ink, the one asked for framed with "next", one holding nothing darker, the
+		// one chosen framed in grey
 		for(int r = 0; r < 8; ++r)
+			_p.text(sx(16), sy(66 + static_cast<float>(r) * 54 + 30), juce::String::charToString(
+				static_cast<juce::juce_wchar>('A' + r)), Px{20}, look::mid, 600);
+		// Each pattern's first place in the chain, 0 for none
+		std::array<int, SeqPatterns> order{};
+		for(int e = seq.chainLength() - 1; e >= 0; --e)
+			order[static_cast<size_t>(seq.chainEntry(e).pattern)] = e + 1;
+		for(int index = 0; index < SeqPatterns; ++index)
 		{
-			const float y = 32 + static_cast<float>(r) * Rh;
-			_p.text(ScreenX + 4, y + 11.6f, juce::String::charToString(static_cast<juce::juce_wchar>('A' + r)), 3.8f,
-				colour::mid, 600);
-			for(int i = 0; i < 16; ++i)
-			{
-				const int index = r * 16 + i;
-				const float x = SG + static_cast<float>(i) * SC;
-				const bool has = patternUsed(seq.pattern(index)), pl = index == playing;
-				_p.rect(x, y + 0.2f, SC - 1.2f, Rh - 1, pl ? hue::t.c[0] : has ? hue::t.c[2] : beat(i), 0.5f);
-				if(has && !pl)
-					_p.rect(x, y + 0.2f, SC - 1.2f, 0.6f, hue::t.c[3]);
-				if(index == want && want != playing)
-					_p.frame(x + 0.2f, y + 0.4f, SC - 1.6f, Rh - 1.4f, hue::t.c[0], 0, 0.35f);
-				else if(index == m_patternSel)
-					_p.frame(x + 0.2f, y + 0.4f, SC - 1.6f, Rh - 1.4f, juce::Colour(0xff6E6E6A), 0, 0.35f);
-				_p.text(x + 2.6f, y + 11.6f, patternName(index), 3.2f, pl ? juce::Colour(0xff101113)
-					: has ? colour::ink : juce::Colour(0xff7A7A75), pl || has ? 600 : 500);
-				int order = 0;
-				for(int e = 0; e < seq.chainLength() && !order; ++e)
-					order = seq.chainEntry(e).pattern == index ? e + 1 : 0;
-				if(order)
-					_p.text(x + SC - 3.2f, y + 11.6f, juce::String(order), 3.4f, pl ? juce::Colour(0xff101113) : hue::t.c[4], 700,
-						Align::Right);
-			}
+			const auto b = patternBox(index);
+			const bool used = patternUsed(seq.pattern(index)), pl = index == playing, next = index == want && !pl;
+			_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), pl ? look::ink : used ? juce::Colour(0xff1A1A1A)
+				: juce::Colour(0xff0A0A0A), 4.0f / 3);
+			if(next)
+				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::ink, 4.0f / 3, 0.67f);
+			else if(index == m_patternSel && !pl)
+				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::mid, 4.0f / 3, 0.4f);
+			_p.text(b.getX() + 8.0f / 3, b.getY() + 18.0f / 3, patternName(index), Px{12}, pl ? look::black : used
+				? look::mid : look::low, pl ? 600 : 500);
+			if(next)
+				_p.text(b.getX() + 8.0f / 3, b.getY() + 36.0f / 3, "next", Px{12}, look::ink);
+			if(const int o = order[static_cast<size_t>(index)])
+				_p.text(b.getRight() - 6.0f / 3, b.getY() + 18.0f / 3, juce::String(o), Px{12}, pl ? look::black
+					: look::green, 600, Align::Right);
 		}
 
-		// CHAIN
-		_p.rect(16, chainY, 458, 0.8f, hue::t.c[0]);
-		_p.text(16, chainY + 6.2f, "CHAIN", 3.2f, hue::t.c[4], 600);
-		drawButton(_p, ScreenX + 26, chainY + 1.6f, 31, 7, "APPEND ON", m_chainAppend);
-		drawButton(_p, ScreenX + 59, chainY + 1.6f, 31, 7, "EMPTY", false, seq.chainLength() > 0);
-		const int slot = m_processor.chainSlot();
-		drawButton(_p, ScreenX + 92, chainY + 1.6f, 22, 7, "PLAY", slot >= 0, seq.chainLength() > 0);
-		const int pages = (seq.chainLength() + 5) / 6;
+		// The chain: its entries, the one playing green; "+"; the page; what it does now; the words at the right
+		_p.text(sx(16), sy(ChainY + 22), "chain", Px{14}, look::mid);
+		const int pages = (seq.chainLength() + ChainShown - 1) / ChainShown;
 		const int page = juce::jlimit(0, std::max(0, pages - 1), m_chainPage);
-		if(pages > 1)
+		const int slot = m_processor.chainSlot();
+		int shown = 0;
+		for(int j = 0; j < ChainShown; ++j)
 		{
-			const int w1 = juce::jlimit(0, std::max(0, pages - 5), page - 2);
-			for(int w = w1; w < std::min(pages, w1 + 5); ++w)
-				drawButton(_p, SG + static_cast<float>(11 + w - w1) * SC, chainY + 1.6f, SC - 1, 7,
-					juce::String(w * 6 + 1) + "-" + juce::String(w * 6 + 6), w == page);
-		}
-		if(!seq.chainLength())
-			_p.text(ScreenX + 4, sy + 14, "DRAG PATTERNS HERE", 3, colour::dim);
-		else
-			_p.text(ScreenX + 117, chainY + 6.6f, slot < 0 ? juce::String("PLAY STARTS IT AT THE PATTERN'S END")
-				: "SLOT " + juce::String(slot + 1) + " OF " + juce::String(seq.chainLength()) + ", PASS "
-					+ juce::String(m_processor.chainPass() + 1) + " OF " + juce::String(seq.chainEntry(slot).repeats),
-				2.8f, hue::t.c[4], 600);
-		for(int j = 0; j < 6; ++j)
-		{
-			const int e = page * 6 + j;
+			const int e = page * ChainShown + j;
 			if(e >= seq.chainLength())
 				break;
+			++shown;
 			const auto& c = seq.chainEntry(e);
-			const float x = cx(static_cast<float>(j * 4)), w = 4 * Col - 4;
+			const auto b = chainEntryBox(j);
 			const bool pl = e == slot;
-			_p.rect(x, sy, w, 27, pl ? juce::Colour(0xff1d1c19) : juce::Colour(0xff141517), 0.8f);
-			_p.rect(x, sy, w, 0.7f, pl ? hue::t.c[0] : juce::Colour(0xff3A3B3D));
-			_p.text(x + 3, sy + 7, juce::String(e + 1), 3.2f, colour::mid, 500);
-			_p.text(x + 11, sy + 9, patternName(c.pattern), 5, pl ? hue::t.c[4] : colour::ink, 600);
-			_p.text(x + 3, sy + 20, "x " + juce::String(c.repeats), 4, colour::ink, 600);
-			drawButton(_p, x + 52, sy + 2, 18, 7, "FILL", c.fill);
-			drawButton(_p, x + 24, sy + 13, 13, 9.6f, "-", false, c.repeats > 1);
-			drawButton(_p, x + 39, sy + 13, 13, 9.6f, "+", false, c.repeats < 16);
-			for(int k = 0; k < c.repeats && k < 8; ++k)
-				_p.rect(x + 3 + static_cast<float>(k) * 5, sy + 23.4f, 4, 1.2f,
-					pl && k <= m_processor.chainPass() ? hue::t.c[0] : juce::Colour(0xff3A3B3D));
+			_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), pl ? look::green : juce::Colour(0xff1A1A1A),
+				4.0f / 3);
+			_p.text(b.getX() + 10.0f / 3, sy(ChainY + 22), patternName(c.pattern), Px{14}, pl ? look::black : look::ink,
+				600);
+			_p.text(b.getRight() - 6.0f / 3, sy(ChainY + 22), pl ? juce::String(m_processor.chainPass() + 1) + "/"
+				+ juce::String(c.repeats) : "x" + juce::String(c.repeats), Px{12}, pl ? look::black : look::mid, 500,
+				Align::Right);
+			_p.words(sx(84 + static_cast<float>(j) * 90), sy(ChainY + 56), {juce::String::fromUTF8("\xe2\x88\x92"), "+",
+				"fill"}, c.fill ? 2 : -1, Px{14}, look::green, WordGap);
 		}
+		const auto plus = chainPlusBox(shown);
+		_p.text(plus.getX() + 0.5f, sy(ChainY + 24), "+", Px{20}, seq.chainLength() < MaxChain ? look::mid : look::low);
+		if(!seq.chainLength())
+			_p.text(plus.getRight() + 4, sy(ChainY + 22), "choose a pattern, then +, or drag patterns here", Px{14},
+				look::low);
+		if(pages > 1)
+			_p.text(ChainPagesBox.getX(), sy(ChainY + 90), "entries " + juce::String(page * ChainShown + 1)
+				+ juce::String::fromUTF8("\xe2\x80\x93") + juce::String(std::min(seq.chainLength(), (page
+					+ 1) * ChainShown))
+				+ " of " + juce::String(seq.chainLength()), Px{12}, look::mid);
+		if(seq.chainLength())
+			_p.text(sx(1398 - 16), sy(ChainY + 90), slot < 0 ? juce::String("play starts it at the pattern's end")
+				: "entry " + juce::String(slot + 1) + " of " + juce::String(seq.chainLength()) + ", pass "
+					+ juce::String(m_processor.chainPass() + 1) + " of " + juce::String(seq.chainEntry(slot).repeats),
+				Px{12}, look::mid, 500, Align::Right);
+		const auto words = patternWordBoxes();
+		for(int i = 0; i < 4; ++i)
+		{
+			const bool live = i == 3 || (i < 2 && seq.chainLength() > 0) || i == 2;
+			_p.text(words[static_cast<size_t>(i)].getX() + 0.8f, sy(ChainY + 22), PatternWords[i], Px{14},
+				i == 1 && slot >= 0 ? look::green : live ? (i == 3 ? look::ink : look::mid) : look::low, 600);
+		}
+
 		// What a drag carries, under the mouse, and where it falls in the chain
 		if(m_patternDrag != -1000 && m_press.hit >= 0)
 		{
 			const auto at = m_press.last;
-			if(at.y >= sy - 2 && at.y < sy + 29)
+			if(inChainRow(at))
 			{
-				const int i = juce::jlimit(0, seq.chainLength(), page * 6 + juce::roundToInt((at.x - 16) / (4 * Col))) - page * 6;
-				_p.rect(cx(static_cast<float>(i * 4)) - 2.4f, sy, 0.8f, 27, hue::t.c[0]);
+				const int i = juce::jlimit(0, seq.chainLength(), page * ChainShown
+					+ juce::roundToInt((at.x - sx(80)) / 30))
+					- page * ChainShown;
+				_p.rect(sx(80 + static_cast<float>(i) * 90) - 2.4f, sy(ChainY), 0.67f, 34.0f / 3, look::green);
 			}
-			const int shown = m_patternDrag >= 0 ? m_patternDrag : seq.chainEntry(-1 - m_patternDrag).pattern;
-			_p.rect(at.x - 9, at.y - 5, 18, 10, juce::Colour(0xff2b2a26), 0.8f);
-			_p.frame(at.x - 9, at.y - 5, 18, 10, hue::t.c[0], 0.8f, 0.3f);
-			_p.text(at.x, at.y + 1.4f, patternName(shown), 3.2f, colour::ink, 600, Align::Centre);
+			const int carried = m_patternDrag >= 0 ? m_patternDrag : seq.chainEntry(-1 - m_patternDrag).pattern;
+			_p.rect(at.x - 9, at.y - 5, 18, 10, juce::Colour(0xff1A1A1A), 4.0f / 3);
+			_p.frame(at.x - 9, at.y - 5, 18, 10, look::ink, 4.0f / 3, 0.4f);
+			_p.text(at.x, at.y + Painter::capOf(Px{14}) / 2, patternName(carried), Px{14}, look::ink, 600,
+				Align::Centre);
 		}
 	}
 
