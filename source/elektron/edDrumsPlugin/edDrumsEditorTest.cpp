@@ -105,23 +105,46 @@ namespace
 			+ " parameters has exactly one control");
 	}
 
-	// Sound: each of the Track's parameters on one of the Machine block's pages, Machine 9-24 its machine does not use
-	// none
+	// Sound: each of the Track's parameters has a cell in one of Sound's views (the rows' two pages, each section's
+	// detail at each of its pages; a hidden cell counts, the value that hides it choosing it), never two in one view;
+	// Machine 9-24 its machine does not use none
 	void soundCoverage(Editor& _editor, Processor& _processor, const int _track, const juce::String& _page)
 	{
 		const auto isMachine = [](const juce::String& _id)
 		{
 			return _id.length() > 5 && _id.substring(3, 5) == "_m" && _id.substring(5).containsOnly("0123456789");
 		};
-		std::map<juce::String, int> count;
-		for(int page = 0; page < _editor.machinePages(); ++page)
+		std::map<juce::String, int> views;
+		int doubled = 0;
+		const auto view = [&](const juce::String& _name)
 		{
-			_editor.showMachinePage(page);
+			_editor.tick();
+			std::map<juce::String, int> count;
 			for(const auto& c : _editor.cells())
-				if(c.parameter && (page == 0 || isMachine(c.parameter->getParameterID())))
+				if(c.parameter)
 					++count[c.parameter->getParameterID()];
+			for(const auto& [id, n] : count)
+			{
+				++views[id];
+				if(n > 1)
+				{
+					std::printf("  %s: %d controls on %s\n", id.toRawUTF8(), n, _name.toRawUTF8());
+					++doubled;
+				}
+			}
+		};
+		for(int r = 0; r < 2; ++r)
+		{
+			_editor.showSoundRows(r);
+			view("rows " + juce::String(r + 1));
 		}
-		_editor.showMachinePage(0);
+		for(int section = 0; section < Editor::SoundSections; ++section)
+			for(int page = 0; page < _editor.soundPages(section); ++page)
+			{
+				_editor.showSoundSection(section, page);
+				view("section " + juce::String(section) + " page " + juce::String(page + 1));
+			}
+		_editor.showSoundSection(0);
 		const auto* choice = dynamic_cast<juce::AudioParameterChoice*>(
 			_processor.parameter(juce::String::formatted("t%02d_machine", _track + 1)));
 		const int used = std::max(8, (machineParameters(_processor.machines()[static_cast<size_t>(choice->getIndex())]) + 7)
@@ -131,18 +154,21 @@ namespace
 		{
 			const bool shown = !isMachine(id) || id.substring(5).getIntValue() <= used;
 			expected += shown;
-			if(count[id] != (shown ? 1 : 0))
+			if((views[id] > 0) != shown)
 			{
-				std::printf("  %s: %d controls\n", id.toRawUTF8(), count[id]);
+				std::printf("  %s: in %d views\n", id.toRawUTF8(), views[id]);
 				++wrong;
 			}
 		}
-		check(wrong == 0, _page + ": each of " + juce::String(expected) + " parameters has exactly one control");
+		check(wrong == 0 && doubled == 0, _page + ": each of " + juce::String(expected) + " parameters has a control, "
+			"one at most in each view");
 	}
 
-	// The Machine block's pages: OD DRUM's three, TRX-BD's one, the others shut
+	// The voice detail's pages: Machine 1-24's that the machine uses (OD DRUM's three, ROUND KICK's one), then the
+	// voice's own; names in capitals, as the machine gives them
 	void machinePages(Editor& _editor, Processor& _processor)
 	{
+		_editor.showSoundSection(0);
 		auto* machine = _processor.parameter("t01_machine");
 		const auto put = [&](const int _choice)
 		{
@@ -152,8 +178,8 @@ namespace
 		const auto nameOf = [&](const juce::String& _id)
 		{
 			for(const auto& c : _editor.cells())
-				if(c.parameter && c.parameter->getParameterID() == _id)
-					return c.off ? juce::String("off") : c.name;
+				if(c.visible && c.parameter && c.parameter->getParameterID() == _id)
+					return c.off ? juce::String("off") : c.name.toUpperCase();
 			return juce::String();
 		};
 		const auto& list = _processor.machines();
@@ -171,10 +197,11 @@ namespace
 		check(_editor.machinePage() == 2 && nameOf("t01_m17") == "CUTOFF" && nameOf("t01_m23") == "off"
 			&& nameOf("t01_m24") == "off", "a click on 3: Machine 17 CUTOFF, 23 and 24 greyed");
 		put(choiceOf({Family::Machinedrum, 16}));
-		check(_editor.machinePages() == 1 && _editor.machinePage() == 0 && nameOf("t01_m1").isNotEmpty(),
-			"ROUND KICK: one page, page 1 shown again");
-		click(_editor, _editor.machinePageArea(1).getCentre());
-		check(_editor.machinePage() == 0 && nameOf("t01_m9").isEmpty(), "ROUND KICK: a click on the greyed 2 opens nothing");
+		check(_editor.machinePages() == 1 && _editor.soundPages(0) == 2 && _editor.machinePage() == 1
+			&& nameOf("t01_note") == "PITCH", "ROUND KICK: its page and the voice's, the last shown, PITCH");
+		click(_editor, _editor.machinePageArea(0).getCentre());
+		check(_editor.machinePage() == 0 && nameOf("t01_m1").isNotEmpty() && nameOf("t01_m9").isEmpty(),
+			"ROUND KICK: a click on 1, Machine 1-8 and no Machine 9");
 		put(choiceOf({Family::Sophie, 0}));
 		check(_editor.machinePages() == 3 && nameOf("t01_m1") == "MODEL", "HYPER FM: three pages, Machine 1 MODEL");
 		click(_editor, _editor.machinePageArea(2).getCentre());
@@ -519,9 +546,13 @@ namespace
 			const auto& m = list[k];
 			machine->setValueNotifyingHost(machine->convertTo0to1(static_cast<float>(k)));
 			_editor.tick();
-			for(int page = 0; page < _editor.machinePages(); ++page)
+			// The voice detail's machine pages, then LFO 1's, which holds its TARGET
+			for(int page = 0; page <= _editor.machinePages(); ++page)
 			{
-				_editor.showMachinePage(page);
+				if(page < _editor.machinePages())
+					_editor.showMachinePage(page);
+				else
+					_editor.showSoundSection(6);
 				for(const auto& c : _editor.cells())
 				{
 					const auto id = c.parameter ? c.parameter->getParameterID() : juce::String();
@@ -549,7 +580,7 @@ namespace
 						continue;
 					const int i = id.substring(5).getIntValue() - 1;
 					const char* expected = names::control(m, i);
-					if(c.name != (expected ? juce::String(expected) : "M" + juce::String(i + 1)))
+					if(c.name.toUpperCase() != (expected ? juce::String(expected) : "M" + juce::String(i + 1)))
 						misnamed.add(juce::String(names::machine(m)) + " " + id + " " + c.name);
 				}
 				fits();
@@ -766,6 +797,8 @@ namespace
 		};
 		drag(_editor, strip(2), strip(5) - strip(2));
 		check(_editor.page() == Editor::Page::Sound, "a strip's press opens Sound");
+		_editor.showSoundSection(0);
+		click(_editor, _editor.soundChainArea(2).getCentre());
 		auto* freq = _processor.parameter("t01_flt_freq");
 		const float freqWas = freq->getValue();
 		drag(_editor, _editor.cellArea("t01_flt_freq").getCentre(), {freqWas < 0.5f ? 50 : -50, 0});
@@ -1040,7 +1073,7 @@ namespace
 	}
 
 	// Ticket 24: every host parameter has a control the mouse reaches, on an editor of its own. Sound shows each
-	// Track's, the Track put on the machine that uses the most of Machine 1-24, its pages turned (a cell an LFO card, a
+	// Track's, the Track put on the machine that uses the most of Machine 1-24, each section's pages (a cell an LFO, a
 	// SYNC or a MODE hides counts: those choose it); FX's in each of the 32 states of its SOURCE and SYNC choices, a
 	// cell counting where it shows; Master's, the Menu's, Seq Detail's PATTERN. None for the relays for Push, which aim
 	// at the Track shown
@@ -1068,12 +1101,13 @@ namespace
 			machine->setValueNotifyingHost(machine->convertTo0to1(static_cast<float>(widest)));
 			editor.showTrack(t);
 			editor.tick();
-			for(int page = 0; page < editor.machinePages(); ++page)
-			{
-				editor.showMachinePage(page);
-				collect(false);
-			}
-			editor.showMachinePage(0);
+			for(int section = 0; section < Editor::SoundSections; ++section)
+				for(int page = 0; page < editor.soundPages(section); ++page)
+				{
+					editor.showSoundSection(section, page);
+					collect(false);
+				}
+			editor.showSoundSection(0);
 		}
 		editor.showPage(Editor::Page::Fx);
 		const char* toggles[]{"delay_source", "reverb_source", "delay_sync", "chorus_sync", "phaser_sync"};
@@ -1259,8 +1293,9 @@ namespace
 			Gestures gestures;
 			processor.addListener(&gestures);
 			auto* p = processor.parameter("t01_flt_freq");
+			click(editor, editor.soundChainArea(2).getCentre());
 			const auto area = editor.cellArea("t01_flt_freq");
-			check(!area.isEmpty(), "Track 1's FREQ has a cell");
+			check(editor.soundSection() == 2 && !area.isEmpty(), "the chain's FILTER opens its detail, FREQ there");
 			// Right from below half, left from above
 			const float before = p->getValue();
 			const int sign = before < 0.5f ? 1 : -1;
@@ -1274,6 +1309,7 @@ namespace
 
 			// A list of two: a click toggles it, one more gesture
 			auto* place = processor.parameter("t01_drv1_post");
+			click(editor, editor.soundChainArea(5).getCentre());
 			const float was = place->getValue();
 			click(editor, editor.cellArea("t01_drv1_post").getCentre());
 			check(place->getValue() != was && gestures.begun == 2 && gestures.ended == 2,
@@ -1284,8 +1320,12 @@ namespace
 		// Sound after the v9 mockup of ticket 33: both LFOs shown, a click on a shape sets WAVE; a drive's TYPE stays live
 		// while the drive is off, its list opening on a click
 		{
-			check(!editor.cellArea("t01_lfo1_depth").isEmpty() && !editor.cellArea("t01_lfo2_depth").isEmpty(),
-				"both LFOs' cells shown");
+			click(editor, editor.soundChainArea(6).getCentre());
+			const bool first = !editor.cellArea("t01_lfo1_depth").isEmpty()
+				&& editor.cellArea("t01_lfo2_depth").isEmpty();
+			click(editor, editor.soundChainArea(7).getCentre());
+			check(first && !editor.cellArea("t01_lfo2_depth").isEmpty() && editor.cellArea("t01_lfo1_depth").isEmpty(),
+				"each LFO's detail shows its own cells");
 			// LFO 2 aimed at LEVEL, its cells live: a click on SAW
 			auto* shape = processor.parameter("t01_lfo2_shape");
 			auto* aim2 = processor.parameter("t01_lfo2_target");
@@ -1303,18 +1343,24 @@ namespace
 			auto* target = processor.parameter("t01_lfo1_target");
 			const float aimed = target->getValue();
 			const auto targetIs = [&] { return juce::roundToInt(target->convertFrom0to1(target->getValue())); };
+			const auto open = [&](const int _section) { click(editor, editor.soundChainArea(_section).getCentre()); };
+			open(6);
 			click(editor, editor.assignArea(0).getCentre());
 			check(editor.assigning() == 0, "ASSIGN arms LFO 1");
 			click(editor, editor.cellArea("t01_lfo1_depth").getCentre());
 			check(editor.assigning() == 0 && target->getValue() == aimed, "a click on DEPTH, no target, leaves ASSIGN "
 				"armed and TARGET as it was");
+			open(3);
+			check(editor.assigning() == 0 && editor.soundSection() == 3, "the chain's AMP keeps ASSIGN armed");
 			click(editor, editor.cellArea("t01_level").getCentre());
 			check(editor.assigning() == -1 && targetIs() == static_cast<int>(elektron::drums::LfoTarget::Level),
 				"a click on LEVEL aims LFO 1 at Level and disarms ASSIGN, TARGET " + juce::String(targetIs()));
+			open(6);
 			click(editor, editor.assignArea(0).getCentre());
 			click(editor, editor.assignArea(0).getCentre());
 			check(editor.assigning() == -1, "a second click on ASSIGN disarms it");
 			click(editor, editor.assignArea(0).getCentre());
+			open(7);
 			click(editor, editor.assignArea(1).getCentre());
 			check(editor.assigning() == 1 && targetIs() == static_cast<int>(elektron::drums::LfoTarget::Level),
 				"LFO 2's ASSIGN arms LFO 2 in LFO 1's place, LFO 1's TARGET unchanged");
@@ -1324,8 +1370,9 @@ namespace
 			auto* band = processor.parameter("t01_band_type");
 			const float bandWas = band->getValue();
 			band->setValueNotifyingHost(band->convertTo0to1(3));
-			editor.tick();
+			open(6);
 			click(editor, editor.assignArea(0).getCentre());
+			open(4);
 			click(editor, editor.cellArea("t01_band_4").getCentre());
 			check(targetIs() == static_cast<int>(elektron::drums::LfoTarget::BandB), "on 3 BAND, the middle band's gain "
 				"is EQ B, TARGET " + juce::String(targetIs()));
@@ -1336,6 +1383,7 @@ namespace
 			// Ticket 34: LFO 1's TARGET lists LFO 2 DEPTH last, which hides ON TRACK; LFO 2's list stops before it
 			{
 				constexpr int depth = static_cast<int>(elektron::drums::LfoTarget::Lfo2Depth);
+				open(6);
 				check(!editor.cellArea("t01_lfo1_track").isEmpty(), "LFO 1 on its own target shows ON TRACK");
 				click(editor, editor.cellArea("t01_lfo1_target").getCentre());
 				click(editor, editor.selectorItemArea(depth).getCentre());
@@ -1345,6 +1393,7 @@ namespace
 				target->setValueNotifyingHost(aimed);
 				editor.tick();
 				// LFO 2's list, read in its cell: it stops before LFO 2 SPEED
+				open(7);
 				int secondCount = -1;
 				for(const auto& c : editor.cells())
 					if(c.parameter && c.parameter->getParameterID() == "t01_lfo2_target")
@@ -1356,7 +1405,7 @@ namespace
 			auto* type = processor.parameter("t01_drv2_type");
 			const float was = type->getValue();
 			type->setValueNotifyingHost(0.0f);
-			editor.tick();
+			open(5);
 			click(editor, editor.cellArea("t01_drv2_type").getCentre());
 			click(editor, editor.selectorItemArea(1).getCentre());
 			check(juce::roundToInt(type->convertFrom0to1(type->getValue())) == 1, "Drive 2 off: a click on its TYPE and one on "
@@ -1382,6 +1431,7 @@ namespace
 			auto* reso = processor.parameter("t01_flt_res");
 			const float base = reso->getValue();
 			const auto strip = editor.stepKeyArea(0).getCentre() + juce::Point<int>(0, 21 * 3);	// 21 mm lower
+			editor.showSoundSection(2);
 			click(editor, strip);
 			drag(editor, editor.cellArea("t01_flt_res").getCentre(), {50, 0});
 			const auto& step = processor.sequencer().pattern(processor.currentPattern()).step(0, 0);
@@ -1559,6 +1609,7 @@ namespace
 				syx.replaceWithData(bytes.data(), bytes.size());
 				editor.showTrack(0);
 				editor.showPage(Editor::Page::Sound);
+				editor.showSoundRows(0);
 				editor.tick();
 				const auto at = editor.layerBlockArea().getCentre();
 				check(editor.isInterestedInFileDrag({syx.getFullPathName()}), "a .syx not taken on Sound");
@@ -1872,6 +1923,7 @@ namespace
 				}
 				check(processor.trackPreview() && !processor.previewPending(), juce::String("the Hit rendered: ") + _what);
 			};
+			editor.showSoundSection(0);
 			editor.tick();
 			waitPicture("Track 1");
 			const auto first = processor.trackPreview();
@@ -2027,26 +2079,41 @@ namespace
 			const auto text = amount->getText(amount->getValue(), 32);
 			check(drive->getText(drive->getValue(), 32) == "Overdrive" && text.endsWith("dB"),
 				"Drive 2 Overdrive, AMOUNT 96 reads " + text);
+			editor.showSoundSection(5);
 			snapshot(editor, _folder.getChildFile("sound-overdrive.png"));
+			editor.showSoundSection(0);
 			amount->setValueNotifyingHost(amountWas);
 			drive->setValueNotifyingHost(driveWas);
 			editor.tick();
 		}
+		editor.showSoundSection(6);
 		click(editor, editor.assignArea(0).getCentre());
 		snapshot(editor, _folder.getChildFile("sound-assign.png"));
 		click(editor, editor.assignArea(0).getCentre());
+		editor.showSoundRows(0);
+		snapshot(editor, _folder.getChildFile("sound-rows.png"));
+		editor.showSoundRows(1);
+		snapshot(editor, _folder.getChildFile("sound-rows-2.png"));
 
 		// REPEAT GAP in note values: Track 1's Sampler shows SYNC on REPEAT GAP's name line; on, the note takes its place
 		{
 			auto* sync = processor.parameter("t01_gap_sync");
-			check(!editor.cellArea("t01_gap_sync").isEmpty() && editor.cellArea("t01_gap_note").isEmpty()
-				&& !editor.cellArea("t01_m8").isEmpty(), "the Sampler: SYNC shown, REPEAT GAP in its own values");
+			// _id shown on the voice's own page, or on Machine 1-8's
+			const auto shown = [&](const char* _id, const bool _own)
+			{
+				editor.showSoundSection(0, _own ? editor.machinePages() : 0);
+				editor.tick();
+				return !editor.cellArea(_id).isEmpty();
+			};
+			check(!shown("t01_gap_note", true) && shown("t01_m8", false) && shown("t01_gap_sync", true),
+				"the Sampler: SYNC shown, REPEAT GAP in its own values");
 			click(editor, editor.cellArea("t01_gap_sync").getCentre());
-			check(sync->getValue() > 0.5f && !editor.cellArea("t01_gap_note").isEmpty() && editor.cellArea("t01_m8").isEmpty(),
+			check(sync->getValue() > 0.5f && shown("t01_gap_note", true) && !shown("t01_m8", false),
 				"a click on SYNC: REPEAT GAP in note values");
+			shown("t01_gap_sync", true);
 			snapshot(editor, _folder.getChildFile("sound-repeat-sync.png"));
 			click(editor, editor.cellArea("t01_gap_sync").getCentre());
-			check(sync->getValue() < 0.5f && !editor.cellArea("t01_m8").isEmpty(), "a second click: its own values again");
+			check(sync->getValue() < 0.5f && shown("t01_m8", false), "a second click: its own values again");
 			// LOFI KICK, a CRUNCH 12 machine: SYNC on its Machine 7
 			auto* machine = processor.parameter("t01_machine");
 			const float was = machine->getValue();
@@ -2056,11 +2123,10 @@ namespace
 				if(list[i] == elektron::drums::Machine{elektron::drums::Family::Machinedrum, 48})
 					lofi = static_cast<int>(i);
 			machine->setValueNotifyingHost(machine->convertTo0to1(static_cast<float>(lofi)));
-			editor.tick();
+			shown("t01_gap_sync", true);
 			click(editor, editor.cellArea("t01_gap_sync").getCentre());
-			check(lofi >= 0 && sync->getValue() > 0.5f && !editor.cellArea("t01_gap_note").isEmpty()
-				&& editor.cellArea("t01_m7").isEmpty() && !editor.cellArea("t01_m8").isEmpty(),
-				"LOFI KICK: SYNC puts the note in REPEAT GAP's place, Machine 7");
+			check(lofi >= 0 && sync->getValue() > 0.5f && shown("t01_gap_note", true) && !shown("t01_m7", false)
+				&& shown("t01_m8", false), "LOFI KICK: SYNC puts the note in REPEAT GAP's place, Machine 7");
 			sync->setValueNotifyingHost(0.0f);
 			machine->setValueNotifyingHost(was);
 			editor.tick();
@@ -2095,7 +2161,10 @@ namespace
 			note->setValueNotifyingHost(note->convertTo0to1(60.0f));
 			editor.showMachinePage(0);
 			editor.tick();
-			check(editor.cellArea("t01_m1").isEmpty() && pitchText() == "C3",
+			const bool tuneHidden = editor.cellArea("t01_m1").isEmpty();
+			editor.showSoundSection(0, editor.machinePages());
+			editor.tick();
+			check(tuneHidden && pitchText() == "C3",
 				"BD MODERN, TUNE 76, NOTE C4: TUNE hidden, PITCH C3 (" + pitchText() + ")");
 			click(editor, editor.cellArea("t01_note").getCentre());
 			editor.tick();
@@ -2104,7 +2173,10 @@ namespace
 				+ juce::String(plain(note)) + ")");
 			machine->setValueNotifyingHost(machine->convertTo0to1(indexOf({Family::Machinedrum, 16})));
 			editor.tick();
-			check(!editor.cellArea("t01_m1").isEmpty() && pitchText() == "C3", "ROUND KICK: TUNE shown, PITCH is NOTE");
+			const auto pitchShown = pitchText();
+			editor.showMachinePage(0);
+			editor.tick();
+			check(!editor.cellArea("t01_m1").isEmpty() && pitchShown == "C3", "ROUND KICK: TUNE shown, PITCH is NOTE");
 			machine->setValueNotifyingHost(machineWas);
 			tune->setValueNotifyingHost(tuneWas);
 			note->setValueNotifyingHost(noteWas);

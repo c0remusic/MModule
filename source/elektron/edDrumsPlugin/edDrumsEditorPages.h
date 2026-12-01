@@ -167,8 +167,10 @@ namespace elektron::drums::ui
 		// Encoder and Words, the redesign's: an encoder in its column's colour over its name, dragged up and down; a
 		// list as words in a row, a word clicked chosen. Level and Thin, the v17 grammar's: a level's tick across a
 		// horizontal meter, dragged sideways; a value's name over its thin numerals (its icon before them where it has
-		// one), dragged like an encoder
-		enum class Look { Cell, Plain, Field, Title, Button, Segments, Fader, Small, Encoder, Words, Level, Thin };
+		// one), dragged like an encoder. Row and Name, Sound's (ticket 02): a value in an overview's row, its drawing,
+		// its name and its value at 16 px; a list's value alone at 16 px, semibold (the Track's machine in the header)
+		enum class Look { Cell, Plain, Field, Title, Button, Segments, Fader, Small, Encoder, Words, Level, Thin, Row,
+			Name };
 		// Pitch: a note name, the value plus shift (ticket 39: PITCH shows NOTE plus TUNE's distance from its reference)
 		enum class Format { Plain, Pan, Pattern, Chokes, Bpm, Pitch };
 		int shift = 0;

@@ -223,8 +223,23 @@ namespace elektron::drums
 	{
 		if(_page < 0 || _page >= machinePages())
 			return;
-		m_machinePage = _page;
+		showSoundSection(0, _page);
+	}
+
+	void Editor::showSoundSection(const int _section, const int _page)
+	{
+		m_soundSection = juce::jlimit(-1, SoundSections - 1, _section);
+		// The voice's page is Machine's (machinePage); another section's too, kept while it shows
+		m_machinePage = m_soundSection < 0 ? 0 : juce::jlimit(0, soundPages(m_soundSection) - 1, _page);
 		m_focus = "m";
+		layout();
+		repaint();
+	}
+
+	void Editor::showSoundRows(const int _page)
+	{
+		m_soundSection = -1;
+		m_soundRows = juce::jlimit(0, 1, _page);
 		layout();
 		repaint();
 	}
@@ -252,11 +267,6 @@ namespace elektron::drums
 		return toPxUnit(stepKeyBox(_key));
 	}
 
-	juce::Rectangle<int> Editor::layerBlockArea() const
-	{
-		// edDrumsEditorScreen.cpp's SrcX, LowY, SrcW
-		return toPx({cx(0) - 2, 185, 9 * Col + 2, 53.5f});
-	}
 
 	void Editor::resized()
 	{
@@ -283,7 +293,7 @@ namespace elektron::drums
 			<< (m_selector.open ? 1 : 0) << "/" << m_seqStep << "/" << m_seqMode << "/" << m_lockScroll << "/"
 			<< m_armedLine << "/" << (m_lockMenu ? 1 : 0) << "/" << m_browseItem << "/" << m_browseScroll << "/" << getWidth() << "/" << m_browseTree << "/"
 			<< m_browseFilter << "/" << m_machineFamily << "/" << m_machineSource << "/" << m_browseSearch << "/"
-			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/"
+			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/" << m_soundSection << "/" << m_soundRows << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
 			<< static_cast<int>(m_processor.trackSounds().generation()) << "/";
 		// The LOCKER: FACTORY, IN THIS SET, the source whose REMOVE asks again, the walks ended
@@ -380,6 +390,7 @@ namespace elektron::drums
 			repaint(toPx(cell.area().expanded(0.5f)));
 		};
 		hit.cursor = c.look == Cell::Look::Fader || c.look == Cell::Look::Encoder || c.look == Cell::Look::Thin
+			|| c.look == Cell::Look::Row
 			? juce::MouseCursor::UpDownResizeCursor
 			: c.isList() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::LeftRightResizeCursor;
 		return hit;
@@ -893,14 +904,16 @@ namespace elektron::drums
 				const auto& cell = m_cells[static_cast<size_t>(hit->cell)];
 				m_press = {};
 				const auto target = lfoTargetOf(cell);
+				// A cell drawn without its name (Sound's rows' large value) is named as the host names it
+				const auto name = cell.name.isNotEmpty() || !cell.parameter ? cell.name : cell.parameter->getName(32);
 				if(target == LfoTarget::None)
 				{
-					toast(cell.name + " IS NO LFO TARGET");
+					toast(name + " IS NO LFO TARGET");
 					return;
 				}
 				auto& p = *trackParameter("lfo" + juce::String(m_assign + 1) + "_target");
 				setNormalised(p, p.convertTo0to1(static_cast<float>(target)));
-				toast("LFO " + juce::String(m_assign + 1) + " TARGET " + cell.name);
+				toast("LFO " + juce::String(m_assign + 1) + " TARGET " + name);
 				m_assign = -1;
 				layout();
 				repaint();
@@ -1096,7 +1109,7 @@ namespace elektron::drums
 		}
 		// The cell's width for the whole range (40 mm for a small one, 60 for an encoder), ten times that with Shift
 		const float width = _cell.look == Cell::Look::Small ? 40
-			: _cell.look == Cell::Look::Encoder || _cell.look == Cell::Look::Thin ? 60
+			: _cell.look == Cell::Look::Encoder || _cell.look == Cell::Look::Thin || _cell.look == Cell::Look::Row ? 60
 			: std::max(_cell.w - 4, 20.0f);
 		m_press.value = juce::jlimit(0.0f, 1.0f, m_press.value + move / width * (_fine ? 0.1f : 1.0f));
 		cellSet(_cell, m_press.value);
@@ -1438,7 +1451,7 @@ namespace elektron::drums
 			if(onLayer)
 				importRytmSound(m_track, juce::File(file));
 			else
-				toast("A RYTM SOUND GOES ON THE SAMPLE LAYER BLOCK");
+				toast("A RYTM SOUND GOES ON THE LAYER'S ROW OR ITS DETAIL");
 			return;
 		}
 		// On a Track's name or PLAY, that Track's
@@ -1448,8 +1461,7 @@ namespace elektron::drums
 			return;
 		}
 		if(m_page == Page::Sound
-			&& juce::Rectangle<float>(cx(0) - 2, 23, 16 * Col + 2, 70).contains(mm - juce::Point<float>(PageDX,
-				PageDY)))
+			&& voiceDropBox().contains(mm - juce::Point<float>(PageDX, PageDY)))
 			loadSample(m_track, juce::File(file));
 		else if(onLayer)
 			loadSample(Processor::layerSlot(m_track), juce::File(file));

@@ -49,14 +49,24 @@ namespace elektron::drums
 		// Master's two views (the v17 grammar): its strips' rows, or the compressor and drive's detail
 		void showMasterDetail(bool _detail);
 		bool masterDetail() const { return m_masterDetail; }
-		// Sound's Machine block: page 0-2 of Machine 1-24, eight a page; one the Track's machine does not use stays shut
+		// Machine 1-24's page 0-2, eight a page, the voice detail's first pages: this opens it there; a page the
+		// Track's machine does not use opens nothing
 		void showMachinePage(int _page);
 		int machinePage() const { return m_machinePage; }
+		// Sound's views (ticket 02 of .scratch/lockstep-redesign): -1 the sections' rows, else a section's detail
+		// (0 voice, 1 layer, 2 filter, 3 amp, 4 EQ, 5 drive, 6 LFO 1, 7 LFO 2, 8 sends) at its page of eight
+		static constexpr int SoundSections = 9;
+		void showSoundSection(int _section, int _page = 0);
+		int soundSection() const { return m_soundSection; }
+		int soundPages(int _section) const;
+		void showSoundRows(int _page);
 		int machinePages() const;
+		// The voice detail's page dot _page; a section's name in a detail's chain, a click on which opens its detail
 		juce::Rectangle<int> machinePageArea(int _page) const;
-		// The Sampler's GRAIN segment _i (0 the ROM player's, 1 VINTAGE) in the Machine block's head
+		juce::Rectangle<int> soundChainArea(int _section) const;
+		// The Sampler's GRAIN word _i (0 12-BIT, 1 VINTAGE, 2 CLEAN) at the voice detail's foot
 		juce::Rectangle<int> grainArea(int _i) const;
-		// MOD's shape _shape (0 TRI to 6 RND) of LFO _lfo, a click on which sets its WAVE
+		// The shown LFO detail's shape _shape (0 TRI to 6 RND) at its foot, a click on which sets its WAVE
 		juce::Rectangle<int> shapeArea(int _lfo, int _shape) const;
 		// LFO _lfo's ASSIGN, and the LFO it armed, -1 for none: the next click on a cell that LFO can aim at sets its
 		// TARGET and disarms; a click on a cell it cannot aim at says so and stays armed; any other click disarms
@@ -74,8 +84,10 @@ namespace elektron::drums
 		// The deck's activity lights (concept B): 0 OUT 1-15, sound on any Out; 1 MAIN, sound on Main; 2 MIDI, a note
 		// from the host lately. USB and ACTIVE stay lit while the plug-in runs
 		bool activityLight(int _light) const;
-		// The SAMPLE LAYER block, where a sample or a Rytm sound dropped goes to the layer
+		// Where a sample or a Rytm sound dropped goes to the layer: the layer's row, or its detail's drawing
 		juce::Rectangle<int> layerBlockArea() const;
+		// Where a sample dropped goes to the Track's Sampler on Sound: the voice's row, or its detail's drawing
+		juce::Rectangle<float> voiceDropBox() const;
 		// Kits: a Slot's row, and an action's button (LOAD, SAVE HERE, RENAME, DELETE, IMPORT, EXPORT)
 		juce::Rectangle<int> kitSlotArea(int _slot) const;
 		juce::Rectangle<int> kitActionArea(int _action) const;
@@ -270,7 +282,26 @@ namespace elektron::drums
 		std::vector<juce::Rectangle<float>> m_repaintedAreas;	// the watched areas the last tick repainted, in mm
 		void drawCell(ui::Painter& _p, const ui::Cell& _cell);
 		void drawBlockTitle(ui::Painter& _p, const Block& _block);
-		void drawSoundPictures(ui::Painter& _p);
+		void drawSound(ui::Painter& _p);
+		// A section's drawing in _r: the Hit or a sample, a curve, bars; filled under it in a row
+		void drawSoundSection(ui::Painter& _p, int _section, juce::Rectangle<float> _r, bool _row);
+		// A section's values in their order, each its parameter, its name, its drawing, whether shown and greyed;
+		// what Sound's two views lay out
+		struct SoundItem
+		{
+			juce::RangedAudioParameter* parameter = nullptr;
+			juce::String name;
+			ui::Icon icon = ui::Icon::Level;
+			juce::String section;		// the cell's section: what greys it
+			bool visible = true, off = false;
+			bool foot = false;			// a list in words at a detail's foot, not in its grid
+			juce::StringArray labels;
+			ui::Cell::Format format = ui::Cell::Format::Plain;
+			int shift = 0;
+		};
+		std::vector<SoundItem> soundItems(int _section) const;
+		int addSoundCell(const SoundItem& _item, ui::Cell::Look _look, juce::Rectangle<float> _r, juce::Colour _accent,
+			int _px = 64);
 		void drawSeq(ui::Painter& _p);
 		void drawOverview(ui::Painter& _p);
 		void drawPatterns(ui::Painter& _p);
@@ -398,6 +429,7 @@ namespace elektron::drums
 		bool m_menu = false;
 		int m_assign = -1;
 		int m_machinePage = 0;
+		int m_soundSection = -1, m_soundRows = 0;
 		juce::String m_focus = "f";
 		int m_stepPage = 0;
 		bool m_follow = false;
