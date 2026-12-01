@@ -880,10 +880,12 @@ namespace elektron::drums
 			return;
 		// A click beside RENAME's field keeps its name: the editor takes no focus from it
 		endRename(true);
-		// A double-click is one where both presses fall on the same page: a click that shows another (the SAMPLE lane's
-		// shows Browse) leaves the next press a single one
+		// A double-click is one where both presses fall on the same page: where the first shows another (the SAMPLE
+		// lane's shows Browse), the second does nothing there, wherever it falls (Browse's LIBRARY, under Seq's lanes)
 		const bool samePage = m_pressPage == m_page;
 		m_pressPage = m_page;
+		if(!samePage && _e.getNumberOfClicks() >= 2)
+			return;
 		// The point in each frame: a hit of the hardware takes the unit's mm, a page's the pages'
 		const auto unit = toMm(_e.position), page = unit - juce::Point<float>(PageDX, PageDY);
 		const auto in = [&](const Hit& _h) { return _h.r.contains(_h.unit ? unit : page); };

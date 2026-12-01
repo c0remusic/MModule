@@ -44,7 +44,7 @@ namespace elektron::drums
 		void showTrack(int _track);
 		int track() const { return m_track; }
 		void showMenu(bool _open);
-		// Seq's tabs: 0 Detail, 1 Overview, 2 Patterns
+		// Seq's views: 0 a Track's detail, 1 the tracks (the first shown), 2 the patterns
 		void showSeqTab(int _tab);
 		// Master's two views (the v17 grammar): its strips' rows, or the compressor and drive's detail
 		void showMasterDetail(bool _detail);
@@ -75,6 +75,8 @@ namespace elektron::drums
 		// Sound's COLOR, and Overview's number of Track _track: a click opens the colours
 		juce::Rectangle<int> colourArea() const;
 		juce::Rectangle<int> overviewNumberArea(int _track) const;
+		// Seq's tracks: Track _track's step _step on the page shown
+		juce::Rectangle<int> overviewStepArea(int _track, int _step) const;
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
 		// key's area in pixels
@@ -241,6 +243,8 @@ namespace elektron::drums
 		void buildHardware();
 		void buildSound();
 		void buildSeq();
+		// Seq's header: the tabs, or the way back on a Track's detail; the pattern's values; the actions
+		void buildSeqTop(bool _detail);
 		void buildOverview();
 		void buildPatterns();
 		void buildMaster();
@@ -303,6 +307,7 @@ namespace elektron::drums
 		int addSoundCell(const SoundItem& _item, ui::Cell::Look _look, juce::Rectangle<float> _r, juce::Colour _accent,
 			int _px = 64);
 		void drawSeq(ui::Painter& _p);
+		void drawSeqTop(ui::Painter& _p, bool _detail);
 		void drawOverview(ui::Painter& _p);
 		void drawPatterns(ui::Painter& _p);
 		void drawMaster(ui::Painter& _p);
@@ -463,7 +468,7 @@ namespace elektron::drums
 		// Seq's Overview and Patterns: the tab, Overview's page of 32 steps, the pattern chosen, the chain's page and
 		// APPEND ON; the clipboards of a pattern and of a step with its Locks; what a Patterns drag carries (a pattern,
 		// or a chain entry as -1 - its index)
-		int m_seqTab = 0;
+		int m_seqTab = 1;
 		bool m_masterDetail = false;
 		int m_overviewPage = 0;
 		int m_patternSel = 0;

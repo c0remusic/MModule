@@ -609,13 +609,15 @@ namespace
 					_processor.parameter("t01_m" + juce::String(i + 1))->getParameterIndex()), 30.0f);
 		});
 		_editor.showPage(Editor::Page::Seq);
+		_editor.showSeqTab(0);
 		const int before = drawn.size();
 		draw();
 		juce::StringArray seq;
 		for(int i = before; i < drawn.size(); ++i)
 			seq.add(drawn[i]);
-		check(seq.contains("TUNE") && seq.contains("DECAY") && seq.contains("SWEEP"), "Seq: ROUND KICK's lock lines read "
-			"TUNE, DECAY, SWEEP");
+		check(seq.contains("tune") && seq.contains("decay") && seq.contains("sweep"),
+			"Seq: ROUND KICK's lock lines read "
+			"tune, decay, sweep");
 
 		// FX: each delay and reverb, each chorus and phaser type, each rate synced and free
 		_editor.showPage(Editor::Page::Fx);
@@ -691,9 +693,11 @@ namespace
 		const float mm = static_cast<float>(_editor.getWidth()) / ui::UnitWidth;
 		const auto row = _editor.trigRowArea();
 		const float pitch = static_cast<float>(row.getWidth()) / 16;
+		// Step _s's middle in a row of 16: the steps' row (in groups, near enough) or a lane
 		const auto at = [&](const juce::Rectangle<int> _r, const int _s)
 		{
-			return juce::Point<int>(_r.getX() + juce::roundToInt((static_cast<float>(_s) + 0.5f) * pitch), _r.getCentreY());
+			return juce::Point<int>(_r.getX() + juce::roundToInt((static_cast<float>(_s) + 0.5f)
+				* static_cast<float>(_r.getWidth()) / 16), _r.getCentreY());
 		};
 		const auto steps = [&](const int _n) { return juce::Point<int>(juce::roundToInt(static_cast<float>(_n) * pitch), 0); };
 		const auto down = [&](const float _mm) { return juce::Point<int>(0, juce::roundToInt(_mm * mm)); };
@@ -761,7 +765,8 @@ namespace
 		};
 		click(_editor, height(1, 0.75f));
 		click(_editor, height(7, 0.2f));
-		check(std::abs(lockValue(1) - 0.75f) < 0.03f && std::abs(lockValue(7) - 0.2f) < 0.03f && !st(7).trig
+		// A lane draws 12 mm, a pixel 1/32 of it: within 0.05
+		check(std::abs(lockValue(1) - 0.75f) < 0.05f && std::abs(lockValue(7) - 0.2f) < 0.05f && !st(7).trig
 			&& reso->getValue() == resoWas, "a lane: a click at three quarters of step 2 (a trig) locks it at "
 			+ juce::String(lockValue(1), 3) + ", at a fifth of step 8 (no trig) at " + juce::String(lockValue(7), 3)
 			+ ", RESO left as it was");
@@ -1723,8 +1728,14 @@ namespace
 				check(!editor.lockMenuArea(SampleLayerLock).isEmpty(), "+ LOCK lists LAYER SAMPLE");
 				click(editor, editor.lockMenuArea(SampleLayerLock).getCentre());
 				editor.tick();
+				// Lane _row's step _step, LANES turned to the lane's page (three a page)
 				const auto laneOf = [&](const int _row, const int _step)
 				{
+					for(int g = 0; g < 8 && (_row < editor.lockScroll() || _row >= editor.lockScroll() + 3); ++g)
+					{
+						click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
+						editor.tick();
+					}
 					const auto lane = editor.laneArea(_row - editor.lockScroll());
 					return juce::Point<int>(lane.getX() + lane.getWidth() * (2 * _step + 1) / 32, lane.getCentreY());
 				};
@@ -2292,9 +2303,9 @@ namespace
 				click(editor, editor.seqButtonArea(SB::AddLock).getCentre());
 				click(editor, editor.lockMenuArea(index(id)).getCentre());
 			}
-			check(editor.lockLanes() == 7 && editor.lockScroll() == 5, "seven lanes, the page of the last added shown");
+			check(editor.lockLanes() == 7 && editor.lockScroll() == 6, "seven lanes, the page of the last added shown");
 			click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
-			check(editor.lockScroll() == 0, "LANES turns back to lanes 1-5");
+			check(editor.lockScroll() == 0, "LANES turns back to lanes 1-3");
 
 			// Locks to draw: RESO on trigs 5 and 9, 5 sliding to 9; the filter's TYPE on 9
 			processor.editSequencer([&](Sequencer& _s)
@@ -2312,6 +2323,7 @@ namespace
 			snapshot(editor, _folder.getChildFile("seq-lanes.png"));
 			click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
 			snapshot(editor, _folder.getChildFile("seq-lanes-p2.png"));
+			click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
 			click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
 
 			// RESO's lane, first: its X asks again; another press disarms; the X twice takes its two Locks off
@@ -2332,12 +2344,6 @@ namespace
 		}
 		// Ticket 17: Overview's rows take a click as a trig; Patterns shows the chain
 		{
-			const auto px = [&](const float _x, const float _y)
-			{
-				const float s = static_cast<float>(editor.getWidth()) / ui::UnitWidth;
-				return juce::Point<int>(juce::roundToInt((_x + ui::PageDX) * s),
-					juce::roundToInt((_y + ui::PageDY) * s));
-			};
 			processor.editSequencer([](Sequencer& _s)
 			{
 				for(int t = 0; t < 6; ++t)
@@ -2351,8 +2357,9 @@ namespace
 			editor.showSeqTab(1);
 			const int pattern = processor.currentPattern();
 			const bool before = processor.sequencer().pattern(pattern).step(7, 3).trig;
-			click(editor, px(474.7f - 32 * 12.65f + 3.5f * 12.65f, 36 + 7.5f * 12.65f));
-			check(processor.sequencer().pattern(pattern).step(7, 3).trig != before, "a click on Overview's row 8 toggles step 4");
+			click(editor, editor.overviewStepArea(7, 3).getCentre());
+			check(processor.sequencer().pattern(pattern).step(7, 3).trig != before,
+				"a click on tracks' row 8 toggles step 4");
 			snapshot(editor, _folder.getChildFile("seq-overview.png"));
 			editor.showSeqTab(2);
 			snapshot(editor, _folder.getChildFile("seq-patterns.png"));
