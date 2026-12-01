@@ -31,6 +31,10 @@ namespace elektron::drums
 			juce::Time written;
 			int64_t size = -1;		// the file's, -1 for none: an empty Slot
 			bool valid = false;		// the file holds a Kit: one that does not is shown empty, and written over
+			// Each Track's Machine as the file stores it, -1 where it names none, and the file's version, which says
+			// what a stored choice is (Processor::kitMachine)
+			std::array<int, 16> machines{};
+			int version = 0;
 			bool empty() const { return size < 0 || !valid; }
 		};
 

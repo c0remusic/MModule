@@ -109,9 +109,17 @@ namespace elektron::drums
 		juce::Rectangle<int> layerBlockArea() const;
 		// Where a sample dropped goes to the Track's Sampler on Sound: the voice's row, or its detail's drawing
 		juce::Rectangle<float> voiceDropBox() const;
-		// Kits: a Slot's row, and an action's button (LOAD, SAVE HERE, RENAME, DELETE, IMPORT, EXPORT)
+		// Kits' views (ticket 06 of .scratch/lockstep-redesign): -1 the Slots' rows at their page, else Slot _slot's
+		// detail. A Slot's row on the page shown, a word of the detail (empty where not shown), "all Kits", a page dot
+		enum KitAction { KitLoad, KitSave, KitRename, KitDelete, KitImport, KitExport, KitPatternLoad, KitPatternKeep,
+			KitPatternImport, KitPatternExport, KitSoundSave, KitSoundLoad };
+		void showKits(int _slot);
+		void showKitPage(int _page);
+		int kitShown() const { return m_kitDetail ? m_kitSel : -1; }
 		juce::Rectangle<int> kitSlotArea(int _slot) const;
 		juce::Rectangle<int> kitActionArea(int _action) const;
+		juce::Rectangle<int> kitBackArea() const;
+		juce::Rectangle<int> kitPageArea(int _page) const;
 		int kitSelected() const { return m_kitSel; }
 		// For tests: where set, a Kit's or a pattern's IMPORT and EXPORT take the file it gives for the chooser's title,
 		// no dialog opened; an empty File cancels
@@ -442,6 +450,15 @@ namespace elektron::drums
 		void startRename(const juce::String& _text, std::function<void(const juce::String&)> _done);
 		void endRename(bool _keep);
 		void renameKit(int _slot);
+		// Kits' detail: its words, each its action, its label, its box and its baseline
+		struct KitWord
+		{
+			int action;
+			juce::String label;
+			juce::Rectangle<float> box;
+			float baseline;
+		};
+		std::vector<KitWord> kitWords() const;
 		// Ticket 19: a Track sound's name asked, then saved from the Track shown; one loaded on a Track; one auditioned;
 		// a file chosen for a Kit's or a pattern's import (_save false) or export
 		void saveTrackSound();
@@ -486,8 +503,10 @@ namespace elektron::drums
 		int m_removeArmed = AllSegment;		// the LOCKER segment whose REMOVE SOURCE asks again
 		juce::TextEditor m_search, m_rename;
 		std::function<void(const juce::String&)> m_renameDone;
-		int m_kitSel = 0;					// Kits' Slot selected
-		int m_kitDelete = -1;				// the Slot whose DELETE asks again
+		int m_kitSel = 0;					// Kits' Slot shown, or last shown
+		int m_kitPage = 0;					// the rows' page
+		bool m_kitDetail = false;
+		int m_kitArmed = -1;				// the word of the Slot shown that asks again
 		juce::String m_toast;
 		double m_toastUntil = 0;
 		std::unique_ptr<Pattern> m_trackClipboard;

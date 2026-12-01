@@ -2826,6 +2826,19 @@ namespace elektron::drums
 		}
 	}
 
+	int Processor::kitMachine(const int _slot, const int _track) const
+	{
+		const auto& s = kitSlot(_slot);
+		if(s.empty())
+			return -1;
+		const int stored = s.machines[static_cast<size_t>(_track)];
+		if(stored < 0)
+			return defaultMachine(m_machines, _track);
+		const auto m = storedMachine(stored, s.version, false);
+		const auto it = std::find(m_machines.begin(), m_machines.end(), m);
+		return it == m_machines.end() ? -1 : static_cast<int>(it - m_machines.begin());
+	}
+
 	// The machine _xml (a state's if _state, else a Kit's) puts Track _track on, as readSound reads it: one it lacks the
 	// parameter's default
 	Machine Processor::machineIn(const juce::XmlElement& _xml, const int _track, const bool _state) const

@@ -162,6 +162,8 @@ namespace elektron::drums
 		{
 			m_masterDetail = false;
 			m_fxDetail = false;
+			m_kitDetail = false;
+			m_kitArmed = -1;
 		}
 		m_page = _page;
 		m_menu = false;
@@ -308,6 +310,8 @@ namespace elektron::drums
 			<< m_browseFilter << "/" << m_machineFamily << "/" << m_machineSource << "/" << m_browseSearch << "/"
 			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/" << m_soundSection << "/" << m_soundRows << "/"
 			<< m_fx << "," << (m_fxDetail ? 1 : 0) << "," << m_fxPage << "/"
+			<< m_kitSel << "," << (m_kitDetail ? 1 : 0) << "," << m_kitPage << ","
+			<< (m_processor.kitSlot(m_kitSel).empty() ? 1 : 0) << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
 			<< static_cast<int>(m_processor.trackSounds().generation()) << "/";
 		// The LOCKER: FACTORY, IN THIS SET, the source whose REMOVE asks again, the walks ended
@@ -1752,6 +1756,7 @@ namespace elektron::drums
 			return;
 		const auto text = m_rename.getText().trim();
 		m_rename.setVisible(false);
+		resized();		// the field back where Browse's RENAME opens it (Kits' moves it over the Kit's name)
 		if(_keep && text.isNotEmpty())
 			done(text);
 		repaint();

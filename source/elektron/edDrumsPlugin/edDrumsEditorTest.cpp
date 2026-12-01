@@ -1523,30 +1523,47 @@ namespace
 			click(editor, {10, 10});	// outside: leaves the lock edit
 		}
 
-		// Kits: a Kit saved in Slot 3, the sound changed, a click on Slot 3 and one on LOAD give it back; a click on
-		// Slot 6 and one on SAVE HERE fill it
+		// Kits (ticket 06 of .scratch/lockstep-redesign): a Kit saved in Slot 3, the sound changed; Slot 3's row opens
+		// it, LOAD asks again over the edits, a second click gives the Kit back; "all Kits", then empty Slot 6's SAVE
+		// HERE fills it
 		{
+			using K = Editor::KitAction;
+			const auto word = [&](const int _action) { return editor.kitActionArea(_action).getCentre(); };
 			auto* freq = processor.parameter("t02_flt_freq");
 			freq->setValueNotifyingHost(0.25f);
 			const float saved = freq->getValue();
 			check(processor.saveKit(2), "a Kit saved in Slot 3");
 			freq->setValueNotifyingHost(0.75f);
 			editor.showPage(Editor::Page::Kits);
+			editor.tick();
 			click(editor, editor.kitSlotArea(2).getCentre());
-			check(editor.kitSelected() == 2, "a click on Slot 3 selects it");
-			click(editor, editor.kitActionArea(0).getCentre());
+			check(editor.kitSelected() == 2 && editor.kitShown() == 2, "a click on Slot 3's row opens it");
+			click(editor, word(K::KitLoad));
+			check(freq->getValue() != saved && processor.kitDiffers(), "LOAD over a Kit edited asks again");
+			editor.tick();
+			click(editor, word(K::KitLoad));
 			check(freq->getValue() == saved && processor.currentKit() == 2 && !processor.kitDiffers(),
-				"LOAD gives Slot 3's Kit back");
+				"LOAD's second click gives Slot 3's Kit back");
+			click(editor, editor.kitBackArea().getCentre());
+			check(editor.kitShown() == -1, "all Kits: the rows");
+			processor.clearKit(5);
+			editor.tick();
 			click(editor, editor.kitSlotArea(5).getCentre());
-			click(editor, editor.kitActionArea(1).getCentre());
+			check(editor.kitShown() == 5 && editor.kitActionArea(K::KitLoad).isEmpty()
+				&& editor.kitActionArea(K::KitDelete).isEmpty() && !editor.kitActionArea(K::KitImport).isEmpty(),
+				"an empty Slot offers SAVE HERE and IMPORT, no LOAD, no DELETE");
+			snapshot(editor, _folder.getChildFile("kits-empty.png"));
+			click(editor, word(K::KitSave));
 			check(!processor.kitSlot(5).empty() && processor.currentKit() == 5, "SAVE HERE fills Slot 6");
 			processor.renameKit(5, "Dusty");
-			click(editor, editor.kitActionArea(3).getCentre());
+			editor.tick();
+			click(editor, word(K::KitDelete));
 			check(!processor.kitSlot(5).empty(), "a first click on DELETE keeps the Kit");
 
-			// Ticket 24: RENAME in place over the Slot's title; EXPORT, then IMPORT into Slot 10 (the chooser given by the
-			// test); a second click on DELETE in a row empties the Slot
-			click(editor, editor.kitActionArea(2).getCentre());
+			// RENAME in place over the Kit's name; EXPORT, then IMPORT into empty Slot 10 (the chooser given by the
+			// test); SAVE over another Slot's Kit asks again; a second click on DELETE empties the Slot
+			editor.tick();
+			click(editor, word(K::KitRename));
 			check(editor.renameField().isVisible() && editor.renameField().getText() == "Dusty",
 				"RENAME opens its field on the Kit's name");
 			editor.renameField().setText("Dusty Room", false);
@@ -1557,18 +1574,28 @@ namespace
 				.getChildFile("edDrumsEditorKit.edkit");
 			kitFile.deleteFile();
 			Editor::chooseFileForTests = [kitFile](const juce::String&) { return kitFile; };
-			click(editor, editor.kitActionArea(5).getCentre());
+			editor.tick();
+			click(editor, word(K::KitExport));
 			check(kitFile.existsAsFile(), "EXPORT writes Slot 6 to " + kitFile.getFileName());
+			click(editor, editor.kitBackArea().getCentre());
+			processor.clearKit(9);
+			editor.tick();
 			click(editor, editor.kitSlotArea(9).getCentre());
-			click(editor, editor.kitActionArea(4).getCentre());
+			click(editor, word(K::KitImport));
 			check(processor.kitSlot(9).name == "Dusty Room", "IMPORT reads it into Slot 10: " + processor.kitSlot(9).name);
 			Editor::chooseFileForTests = nullptr;
-			click(editor, editor.kitActionArea(3).getCentre());
+			editor.tick();
+			click(editor, word(K::KitSave));
+			check(processor.currentKit() == 5, "SAVE over Slot 10's Kit asks again");
+			editor.tick();
+			click(editor, word(K::KitDelete));
 			check(!processor.kitSlot(9).empty(), "DELETE on Slot 10 asks again");
-			click(editor, editor.kitActionArea(3).getCentre());
+			editor.tick();
+			snapshot(editor, _folder.getChildFile("kits-delete.png"));
+			click(editor, word(K::KitDelete));
 			check(processor.kitSlot(9).empty(), "the second click empties Slot 10");
 			kitFile.deleteFile();
-			click(editor, editor.kitSlotArea(2).getCentre());
+			editor.showKits(2);
 			freq->setValueNotifyingHost(0.5f);
 		}
 
@@ -1964,11 +1991,12 @@ namespace
 		// double-click loads; TRACK SOUNDS lists the Library, a double-click loads on the Track shown, a drag onto Track 4
 		{
 			editor.showPage(Editor::Page::Kits);
+			editor.tick();
 			click(editor, editor.kitSlotArea(2).getCentre());
-			click(editor, editor.kitActionArea(6).getCentre());
+			click(editor, editor.kitActionArea(Editor::KitPatternLoad).getCentre());
 			check(processor.patternKit(processor.currentPattern()) == 2, "LOAD AT ITS START: pattern's Kit Slot 3");
 			snapshot(editor, _folder.getChildFile("kits-pattern.png"));
-			click(editor, editor.kitActionArea(7).getCentre());
+			click(editor, editor.kitActionArea(Editor::KitPatternKeep).getCentre());
 			check(processor.patternKit(processor.currentPattern()) == -1, "KEEP THE KIT");
 
 			auto* level = processor.parameter("t01_level");
@@ -2537,6 +2565,9 @@ namespace
 		editor.showFx(-1);
 		editor.showPage(Editor::Page::Kits);
 		snapshot(editor, _folder.getChildFile("kits.png"));
+		editor.showKits(2);
+		snapshot(editor, _folder.getChildFile("kits-slot.png"));
+		editor.showKits(-1);
 		editor.showPage(Editor::Page::Browse);
 		snapshot(editor, _folder.getChildFile("browse.png"));
 		// Ticket 27's names: nothing drawn on Browse's five lists, the LOCKER's segments and the Menu names a brand, and

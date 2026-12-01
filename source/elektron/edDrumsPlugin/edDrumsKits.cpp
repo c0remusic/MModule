@@ -28,6 +28,7 @@ namespace elektron::drums
 			s.written = written;
 			s.name.clear();
 			s.valid = false;
+			s.machines.fill(-1);
 			if(size < 0)
 				continue;
 			// Its size stays the file's, so that a file that is not a Kit is read once, not at every look
@@ -35,6 +36,10 @@ namespace elektron::drums
 			{
 				s.name = kit->getStringAttribute("name");
 				s.valid = true;
+				s.version = kit->getIntAttribute("version");
+				for(int t = 0; t < 16; ++t)
+					s.machines[static_cast<size_t>(t)] = kit->getIntAttribute(juce::String::formatted("t%02d_machine",
+						t + 1), -1);
 			}
 		}
 		return changed;

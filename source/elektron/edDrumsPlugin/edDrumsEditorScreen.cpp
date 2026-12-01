@@ -822,7 +822,8 @@ namespace elektron::drums
 	bool Editor::redesigned() const
 	{
 		// The pages moved to the redesign (.scratch/lockstep-redesign), drawn on a black screen
-		return m_page == Page::Master || m_page == Page::Sound || m_page == Page::Seq || m_page == Page::Fx;
+		return m_page == Page::Master || m_page == Page::Sound || m_page == Page::Seq || m_page == Page::Fx
+			|| m_page == Page::Kits;
 	}
 
 	void Editor::drawPage(Painter& _p)
@@ -4485,124 +4486,275 @@ namespace elektron::drums
 
 	// ---- Kits and Browse ----
 
-	// The Bank's 64 Slots in four columns of 16 rows, a click selects one; the Slot selected's panel: LOAD, SAVE HERE,
-	// RENAME, DELETE, a second click on DELETE empties it. IMPORT and EXPORT read and write an .edkit file through a
-	// file chooser
+	// Kits in the v17 grammar (ticket 06 of .scratch/lockstep-redesign, mockup concepts/v17-kits.html, in its pixels).
+	// The rows: the Bank's 64 Slots sixteen a page, each its number, its name, PLAYING and EDITED for the Kit played,
+	// its sixteen machines drawn small. A Slot's detail: its name large, its sixteen Tracks on four rows of four, and
+	// at the right in words what can be done: the Kit's LOAD, SAVE, RENAME; the pattern playing's LOAD KIT, KEEP KIT,
+	// its IMPORT and EXPORT; the Kit's file; the Track shown's sound; DELETE. What loses something asks a second click
 	namespace
 	{
-		constexpr float KitRowH = 12.9f, KitPanelX = cx(16), KitButtonW = (8 * Col - 4 - 2) / 2;
+		constexpr int KitRows = 16, KitPages = Processor::KitSlots / KitRows;
+		constexpr float KitRowH = 37, KitRowY0 = 46, KitSideX = 1190;
 
-		juce::Rectangle<float> kitRow(const int _slot)
+		juce::Rectangle<float> kitRowBox(const int _row)
 		{
-			return {cx(static_cast<float>((_slot / 16) * 4)), 32 + static_cast<float>(_slot % 16) * KitRowH, 4 * Col - 4,
-				KitRowH - 0.7f};
+			return {sx(8), sy(KitRowY0 + static_cast<float>(_row) * KitRowH), (1398.0f - 16) / 3, (KitRowH - 4) / 3};
 		}
-
-		// LOAD, SAVE HERE; RENAME, DELETE; the FILE's IMPORT, EXPORT; then ticket 19's: the pattern's LOAD AT START, KEEP
-		// THE KIT; its IMPORT, EXPORT; the Track's SAVE SOUND, LOAD SOUND
-		constexpr int KitButtons = 12;
-		juce::Rectangle<float> kitButton(const int _i)
+		const juce::Rectangle<float> KitBack{sx(160), sy(17), 22, 7};
+		const juce::Rectangle<float> KitName{sx(16), sy(56), 160, 22};
+		juce::Rectangle<float> kitTrackBox(const int _track)
 		{
-			constexpr float rows[]{47, 61.5f, 222, 97, 111.5f, 146};
-			return {KitPanelX + static_cast<float>(_i % 2) * (KitButtonW + 2), rows[_i / 2], KitButtonW, 12.5f};
+			return {sx(16 + static_cast<float>(_track % 4) * 290), sy(176 + static_cast<float>(_track / 4) * 92),
+				240.0f / 3, 76.0f / 3};
 		}
 
 		juce::String slotNumber(const int _slot)
 		{
 			return juce::String(_slot + 1).paddedLeft('0', 2);
 		}
+
+		// A machine drawn by its type, small: a kick's falling sine, a snare's noise over a tone, a hat's short noise,
+		// a clap's bursts, a tom's sine, a cymbal's long noise, a perc's ping, a synth's wave; nothing for none
+		void drawMachine(const Painter& _p, const names::Type _type, const juce::Rectangle<float> _r,
+			const juce::Colour _colour, const float _width)
+		{
+			const float x = _r.getX(), w = _r.getWidth(), c = _r.getCentreY(), a = _r.getHeight() / 2;
+			const int n = std::max(24, juce::roundToInt(w * 4));
+			const auto noise = [](const int _k)
+			{
+				const float s = std::sin(static_cast<float>(_k) * 12.9898f) * 43758.5453f;
+				return (s - std::floor(s)) * 2 - 1;
+			};
+			const float tau = juce::MathConstants<float>::twoPi;
+			std::vector<juce::Point<float>> pts;
+			for(int k = 0; k <= n; ++k)
+			{
+				const float u = static_cast<float>(k) / static_cast<float>(n);
+				float y = 0;
+				switch(_type)
+				{
+				case names::Type::Kick: y = std::sin(tau * (6 * u - 4 * u * u)) * std::exp(-3 * u); break;
+				case names::Type::Snare: y = (0.4f * std::sin(tau * 8 * u) + 0.6f * noise(k)) * std::exp(-5 * u); break;
+				case names::Type::Hat: y = noise(k) * std::exp(-12 * u); break;
+				case names::Type::Clap:
+					y = noise(k) * (u < 0.3f ? std::exp(-30 * std::fmod(u, 0.1f)) : std::exp(-6 * (u - 0.3f)));
+					break;
+				case names::Type::Tom: y = std::sin(tau * 5 * u) * std::exp(-3 * u); break;
+				case names::Type::Cymbal: y = noise(k) * std::exp(-1.5f * u); break;
+				case names::Type::Perc: y = std::sin(tau * 10 * u) * std::exp(-8 * u); break;
+				case names::Type::Synth:
+				{
+					const float p = std::fmod(u * 3, 1.0f);
+					y = p < 0.5f ? p * 4 - 1 : 3 - p * 4;
+					break;
+				}
+				case names::Type::Other: break;
+				}
+				pts.push_back({x + u * w, c - y * a * 0.9f});
+			}
+			_p.poly(pts, _colour, _width);
+		}
 	}
 
 	juce::Rectangle<int> Editor::kitSlotArea(const int _slot) const
 	{
-		return toPx(kitRow(_slot));
+		if(m_kitDetail || _slot / KitRows != m_kitPage || _slot < 0)
+			return {};
+		return toPx(kitRowBox(_slot % KitRows));
 	}
 
 	juce::Rectangle<int> Editor::kitActionArea(const int _action) const
 	{
-		return toPx(kitButton(_action));
+		if(m_kitDetail)
+			for(const auto& w : kitWords())
+				if(w.action == _action)
+					return toPx(w.box);
+		return {};
+	}
+
+	juce::Rectangle<int> Editor::kitBackArea() const
+	{
+		return m_kitDetail ? toPx(KitBack) : juce::Rectangle<int>();
+	}
+
+	juce::Rectangle<int> Editor::kitPageArea(const int _page) const
+	{
+		return !m_kitDetail && _page >= 0 && _page < KitPages ? toPx(pageDot(_page, KitPages).expanded(1))
+			: juce::Rectangle<int>();
+	}
+
+	void Editor::showKits(const int _slot)
+	{
+		m_kitDetail = _slot >= 0;
+		if(m_kitDetail)
+		{
+			m_kitSel = juce::jlimit(0, Processor::KitSlots - 1, _slot);
+			m_kitPage = m_kitSel / KitRows;
+		}
+		m_kitArmed = -1;
+		layout();
+		repaint();
+	}
+
+	void Editor::showKitPage(const int _page)
+	{
+		m_kitDetail = false;
+		m_kitPage = juce::jlimit(0, KitPages - 1, _page);
+		m_kitArmed = -1;
+		layout();
+		repaint();
+	}
+
+	std::vector<Editor::KitWord> Editor::kitWords() const
+	{
+		// An empty Slot: SAVE HERE and IMPORT, the pattern's and the Track's
+		const bool empty = m_processor.kitSlot(m_kitSel).empty();
+		std::vector<KitWord> words;
+		const auto line = [&](const float _baseline, const std::vector<std::pair<int, juce::String>>& _words)
+		{
+			juce::StringArray labels;
+			std::vector<int> actions;
+			for(const auto& [a, label] : _words)
+			{
+				if(empty && (a == KitLoad || a == KitRename || a == KitDelete || a == KitExport || a == KitPatternLoad))
+					continue;
+				actions.push_back(a);
+				labels.add(label);
+			}
+			const auto boxes = Painter::wordBoxes(sx(KitSideX), sy(_baseline), labels, Px{16}, WordGap);
+			for(size_t i = 0; i < boxes.size(); ++i)
+				words.push_back({actions[i], labels[static_cast<int>(i)], boxes[i], sy(_baseline)});
+		};
+		line(222, {{KitLoad, "load"}, {KitSave, empty ? "save here" : "save"}, {KitRename, "rename"}});
+		line(302, {{KitPatternLoad, "load kit"}, {KitPatternKeep, "keep kit"}});
+		line(328, {{KitPatternImport, "import"}, {KitPatternExport, "export"}});
+		line(408, {{KitImport, "import"}, {KitExport, "export"}});
+		line(488, {{KitSoundSave, "save"}, {KitSoundLoad, "load"}});
+		line(560, {{KitDelete, "delete"}});
+		return words;
 	}
 
 	void Editor::buildKits()
 	{
-		for(int i = 0; i < Processor::KitSlots; ++i)
+		// Another instance's write, the sound changed, a Slot chosen, a word armed: the page again
+		watch({ScreenX, ScreenY, ScreenW, ScreenH}, [this]
 		{
-			Hit row;
-			row.r = kitRow(i).withHeight(KitRowH);
-			row.click = [this, i]
+			uint64_t h = mix(0, static_cast<uint64_t>(m_processor.currentKit() + 1));
+			h = mix(h, m_processor.kitDiffers() ? 1 : 0);
+			h = mix(mix(h, static_cast<uint64_t>(m_kitSel)), static_cast<uint64_t>(m_kitArmed + 1));
+			const int pattern = m_processor.currentPattern();
+			h = mix(mix(h, static_cast<uint64_t>(pattern)), static_cast<uint64_t>(m_processor.patternKit(pattern) + 1));
+			h = mix(mix(h, static_cast<uint64_t>(m_track)), m_processor.trackSounds().generation());
+			for(int i = 0; i < Processor::KitSlots; ++i)
 			{
-				m_kitSel = i;
-				m_kitDelete = -1;
-			};
-			addHit(std::move(row));
+				const auto& s = m_processor.kitSlot(i);
+				h = mix(mix(h, static_cast<uint64_t>(s.size)), static_cast<uint64_t>(s.written.toMilliseconds()));
+			}
+			return h;
+		});
+		if(!m_kitDetail)
+		{
+			// The rows: a click opens the Slot, empty or not; the pages as dots
+			for(int r = 0; r < KitRows; ++r)
+			{
+				Hit row;
+				row.r = kitRowBox(r);
+				row.click = [this, slot = m_kitPage * KitRows + r] { showKits(slot); };
+				addHit(std::move(row));
+			}
+			for(int p = 0; p < KitPages; ++p)
+			{
+				Hit dot;
+				dot.r = pageDot(p, KitPages).expanded(1);
+				dot.click = [this, p] { showKitPage(p); };
+				addHit(std::move(dot));
+			}
+			return;
 		}
-		const std::array<std::function<void()>, KitButtons> actions{
-			[this]
+		{
+			Hit back;
+			back.r = KitBack;
+			back.click = [this] { showKitPage(m_kitPage); };
+			addHit(std::move(back));
+		}
+		// A word that loses something asks again: LOAD over a Kit played and edited, SAVE over another Slot's Kit,
+		// IMPORT over a Kit, DELETE
+		const auto again = [this](const int _action, const juce::String& _what)
+		{
+			if(m_kitArmed == _action)
 			{
-				if(m_processor.loadKit(m_kitSel))
-					toast("Loaded " + m_processor.kitSlot(m_kitSel).name);
-			},
-			[this]
+				m_kitArmed = -1;
+				return false;
+			}
+			m_kitArmed = _action;
+			toast("Click again to " + _what);
+			return true;
+		};
+		const auto act = [this, again](const int _action)
+		{
+			const int slot = m_kitSel;
+			const auto& kit = m_processor.kitSlot(slot);
+			if(m_kitArmed != _action)
+				m_kitArmed = -1;
+			switch(_action)
 			{
-				toast(m_processor.saveKit(m_kitSel) ? "Saved in slot " + slotNumber(m_kitSel)
-					: "Slot " + slotNumber(m_kitSel) + " could not be written");
-			},
-			[this]
-			{
-				if(!m_processor.kitSlot(m_kitSel).empty())
-					renameKit(m_kitSel);
-			},
-			[this]
-			{
-				if(m_processor.kitSlot(m_kitSel).empty())
+			case KitLoad:
+				if(m_processor.currentKit() >= 0 && m_processor.kitDiffers()
+					&& again(_action, "load " + kit.name + " over the edits"))
 					return;
-				// What loses a Kit takes a second click
-				if(m_kitDelete != m_kitSel)
-				{
-					m_kitDelete = m_kitSel;
-					toast("Click DELETE again to empty slot " + slotNumber(m_kitSel));
+				m_kitArmed = -1;
+				if(m_processor.loadKit(slot))
+					toast("Loaded " + m_processor.kitSlot(slot).name);
+				return;
+			case KitSave:
+				if(!kit.empty() && slot != m_processor.currentKit() && again(_action, "save over " + kit.name))
 					return;
-				}
-				m_kitDelete = -1;
-				if(m_processor.clearKit(m_kitSel))
-					toast("Slot " + slotNumber(m_kitSel) + " emptied");
-			},
-			[this]
-			{
-				const int slot = m_kitSel;
+				m_kitArmed = -1;
+				toast(m_processor.saveKit(slot) ? "Saved in slot " + slotNumber(slot)
+					: "Slot " + slotNumber(slot) + " could not be written");
+				return;
+			case KitRename:
+				renameKit(slot);
+				return;
+			case KitDelete:
+				if(again(_action, "empty slot " + slotNumber(slot)))
+					return;
+				if(m_processor.clearKit(slot))
+					toast("Slot " + slotNumber(slot) + " emptied");
+				return;
+			case KitImport:
+				if(!kit.empty() && again(_action, "import over " + kit.name))
+					return;
+				m_kitArmed = -1;
 				chooseFile("Import a kit into slot " + slotNumber(slot), "*.edkit", false, [this, slot](const juce::File& _f)
 				{
 					toast(m_processor.importKit(slot, _f) ? "Imported " + m_processor.kitSlot(slot).name + " in slot "
 						+ slotNumber(slot) : _f.getFileName() + " is not a kit");
 				});
-			},
-			[this]
-			{
-				const int slot = m_kitSel;
-				if(m_processor.kitSlot(slot).empty())
-					return;
+				return;
+			case KitExport:
 				chooseFile("Export kit " + slotNumber(slot), "*.edkit", true, [this, slot](const juce::File& _f)
 				{
 					const auto file = _f.withFileExtension(".edkit");
 					toast(m_processor.exportKit(slot, file) ? "Exported to " + file.getFileName()
 						: file.getFileName() + " could not be written");
 				});
-			},
-			[this]
+				return;
+			case KitPatternLoad:
 			{
-				if(m_processor.kitSlot(m_kitSel).empty())
-					return;
 				const int pattern = m_processor.currentPattern();
-				m_processor.setPatternKit(pattern, m_kitSel);
-				toast("Pattern " + juce::String(pattern + 1) + " loads slot " + slotNumber(m_kitSel) + " at its start");
-			},
-			[this]
+				m_processor.setPatternKit(pattern, slot);
+				toast("Pattern " + juce::String(pattern + 1) + " loads slot " + slotNumber(slot) + " at its start");
+				return;
+			}
+			case KitPatternKeep:
 			{
 				const int pattern = m_processor.currentPattern();
 				m_processor.setPatternKit(pattern, -1);
 				toast("Pattern " + juce::String(pattern + 1) + " keeps the kit playing");
-			},
-			[this]
+				return;
+			}
+			case KitPatternImport:
 			{
 				const int pattern = m_processor.currentPattern();
 				chooseFile("Import into pattern " + juce::String(pattern + 1), "*.edpattern", false,
@@ -4611,8 +4763,9 @@ namespace elektron::drums
 						toast(m_processor.importPattern(pattern, _f) ? "Imported " + _f.getFileNameWithoutExtension()
 							+ " in pattern " + juce::String(pattern + 1) : _f.getFileName() + " is not a pattern");
 					});
-			},
-			[this]
+				return;
+			}
+			case KitPatternExport:
 			{
 				const int pattern = m_processor.currentPattern();
 				chooseFile("Export pattern " + juce::String(pattern + 1), "*.edpattern", true,
@@ -4622,9 +4775,12 @@ namespace elektron::drums
 						toast(m_processor.exportPattern(pattern, file) ? "Exported to " + file.getFileName()
 							: file.getFileName() + " could not be written");
 					});
-			},
-			[this] { saveTrackSound(); },
-			[this]
+				return;
+			}
+			case KitSoundSave:
+				saveTrackSound();
+				return;
+			case KitSoundLoad:
 			{
 				// The first 32 of the Library, eight a column; Browse lists them all
 				juce::StringArray names;
@@ -4641,40 +4797,34 @@ namespace elektron::drums
 					toast("No track sound saved yet");
 					return;
 				}
-				const auto b = kitButton(11);
-				openSelector(b.getX(), b.getY(), names, {}, [this, files](const int _i)
-				{
-					loadTrackSound(m_track, files[static_cast<size_t>(_i)]);
-				});
-			}};
-		for(size_t i = 0; i < actions.size(); ++i)
-		{
-			Hit button;
-			button.r = kitButton(static_cast<int>(i));
-			button.click = actions[i];
-			addHit(std::move(button));
-		}
-		// Another instance's write, the sound changed, a Slot selected: the page again
-		watch({ScreenX, 20, ScreenW, 220}, [this]
-		{
-			uint64_t h = mix(0, static_cast<uint64_t>(m_processor.currentKit() + 1));
-			h = mix(h, m_processor.kitDiffers() ? 1 : 0);
-			h = mix(mix(h, static_cast<uint64_t>(m_kitSel)), static_cast<uint64_t>(m_kitDelete + 1));
-			const int pattern = m_processor.currentPattern();
-			h = mix(mix(h, static_cast<uint64_t>(pattern)), static_cast<uint64_t>(m_processor.patternKit(pattern) + 1));
-			h = mix(mix(h, static_cast<uint64_t>(m_track)), m_processor.trackSounds().generation());
-			for(int i = 0; i < Processor::KitSlots; ++i)
-			{
-				const auto& s = m_processor.kitSlot(i);
-				h = mix(mix(h, static_cast<uint64_t>(s.size)), static_cast<uint64_t>(s.written.toMilliseconds()));
+				for(const auto& w : kitWords())
+					if(w.action == KitSoundLoad)
+						openSelector(w.box.getX(), w.box.getY(), names, {}, [this, files](const int _i)
+						{
+							loadTrackSound(m_track, files[static_cast<size_t>(_i)]);
+						});
+				return;
 			}
-			return h;
-		});
+			default:
+				return;
+			}
+		};
+		for(const auto& w : kitWords())
+		{
+			Hit word;
+			word.r = w.box;
+			word.click = [act, a = w.action] { act(a); };
+			addHit(std::move(word));
+		}
 	}
 
 	void Editor::renameKit(const int _slot)
 	{
-		// In place, the field over the Slot's title line, as Browse's RENAME; a Kit's name keeps 16 characters
+		// In place, over the Kit's name; a Kit's name keeps 16 characters
+		m_rename.setBounds(toPx(KitName));
+		auto font = Painter::fontPx(Px{40}, 500);
+		font.setHeight(font.getHeight() * scale());
+		m_rename.applyFontToAllText(font, true);
 		startRename(m_processor.kitSlot(_slot).name, [this, _slot](const juce::String& _name)
 		{
 			if(!m_processor.renameKit(_slot, _name.substring(0, 16)))
@@ -4684,59 +4834,101 @@ namespace elektron::drums
 
 	void Editor::drawKits(Painter& _p)
 	{
-		drawHeader(_p, "KITS", {});
-		int used = 0;
-		for(int i = 0; i < Processor::KitSlots; ++i)
-			used += m_processor.kitSlot(i).empty() ? 0 : 1;
+		drawTop(_p, "Kits");
 		const int played = m_processor.currentKit();
-		const Block bank{cx(0) - 2, 23, 16 * Col + 2, "BANK", "kb", &hue::t};
-		drawBlockTitle(_p, bank);
-		_p.text(cx(16) - 6, 29.2f, juce::String(used) + " OF 64", 2.8f, hue::t.c[4], 500, Align::Right);
-		for(int i = 0; i < Processor::KitSlots; ++i)
+		const bool edited = played >= 0 && m_processor.kitDiffers();
+		const auto* machine = dynamic_cast<const juce::AudioParameterChoice*>(trackParameter("machine", 0));
+		const auto& machines = m_processor.machines();
+		const auto typeOf = [&](const int _choice)
 		{
-			const auto r = kitRow(i);
-			const bool on = i == played, selected = i == m_kitSel;
-			_p.rect(r.getX(), r.getY(), r.getWidth(), r.getHeight(), selected ? colour::faint : beat(i % 16), 0.5f);
-			if(on)
-				_p.rect(r.getX(), r.getY() + 0.6f, 0.7f, KitRowH - 1.9f, hue::t.c[0], 0.3f);
-			_p.text(r.getX() + 2.4f, r.getY() + 8, slotNumber(i), 2.8f, juce::Colour(0xff5E5E5A));
-			const auto& slot = m_processor.kitSlot(i);
-			if(!slot.empty())
-				_p.text(r.getX() + 10, r.getY() + 8, slot.name, 3.2f, on ? hue::t.c[4] : selected ? colour::ink
-					: colour::mid, on || selected ? 600 : 500);
+			return _choice >= 0 && _choice < static_cast<int>(machines.size())
+				? names::type(machines[static_cast<size_t>(_choice)]) : names::Type::Other;
+		};
+		if(!m_kitDetail)
+		{
+			int used = 0;
+			for(int i = 0; i < Processor::KitSlots; ++i)
+				used += m_processor.kitSlot(i).empty() ? 0 : 1;
+			_p.text(sx(70), sy(31), "Bank, 64 Slots, " + juce::String(used) + (used == 1 ? " Kit" : " Kits"), Px{14},
+				look::mid);
+			for(int r = 0; r < KitRows; ++r)
+			{
+				const int slot = m_kitPage * KitRows + r;
+				const auto& kit = m_processor.kitSlot(slot);
+				const float y = KitRowY0 + static_cast<float>(r) * KitRowH;
+				const bool sel = slot == m_kitSel;
+				if(sel)
+					_p.rect(sx(8), sy(y), (1398.0f - 16) / 3, (KitRowH - 4) / 3, juce::Colour(0xff0F0F10), 2);
+				_p.text(sx(16), sy(y + 22), slotNumber(slot), Px{14}, kit.empty() ? look::low : look::mid);
+				_p.text(sx(60), sy(y + 22), kit.empty() ? juce::String("empty") : kit.name, Px{16}, kit.empty()
+					? look::low : look::ink);
+				if(slot == played)
+				{
+					_p.text(sx(250), sy(y + 22), "playing", Px{12}, look::orange);
+					if(edited)
+						_p.text(sx(310), sy(y + 22), "edited", Px{12}, look::mid);
+				}
+				if(kit.empty())
+					continue;
+				for(int t = 0; t < 16; ++t)
+					drawMachine(_p, typeOf(m_processor.kitMachine(slot, t)), {sx(420 + static_cast<float>(t) * 58),
+						sy(y + 6), 46.0f / 3, 20.0f / 3}, sel ? look::ink : look::mid.withMultipliedAlpha(0.6f), 0.47f);
+			}
+			for(int p = 0; p < KitPages; ++p)
+			{
+				const auto d = pageDot(p, KitPages);
+				_p.dot(d.getCentreX(), d.getCentreY(), 1.3f, p == m_kitPage ? look::mid : look::black, look::mid, 0.4f);
+			}
+			return;
 		}
 
-		// The Slot selected
-		const float x = KitPanelX;
-		const auto& slot = m_processor.kitSlot(m_kitSel);
-		const bool playing = m_kitSel == played, edited = playing && m_processor.kitDiffers();
-		drawBlockTitle(_p, {x - 2, 23, 8 * Col + 2, "KIT " + slotNumber(m_kitSel), "kk", &hue::t});
-		if(playing)
-			_p.text(x + 8 * Col - 4, 29.2f, edited ? "PLAYING, EDITED" : "PLAYING", 2.8f, hue::t.c[4], 500, Align::Right);
-		_p.text(x, 40, slot.empty() ? juce::String("Empty") : slot.name, 5, slot.empty() ? colour::dim : colour::ink, 600);
-		drawBlockTitle(_p, {x - 2, 213, 8 * Col + 2, "FILE", "kf", &hue::t});
-
-		// The pattern playing's Kit at its start, and its file; the Track shown's sound
-		const int pattern = m_processor.currentPattern(), loads = m_processor.patternKit(pattern);
-		drawBlockTitle(_p, {x - 2, 79, 8 * Col + 2, "PATTERN " + juce::String(pattern + 1), "kp", &hue::t});
-		_p.text(x, 92, loads < 0 ? juce::String("AT ITS START: KEEPS THE KIT PLAYING")
-			: "AT ITS START: LOADS SLOT " + slotNumber(loads) + ", " + m_processor.kitSlot(loads).name.toUpperCase(), 2.8f,
-			loads < 0 ? colour::dim : hue::t.c[4], 500);
-		drawBlockTitle(_p, {x - 2, 128, 8 * Col + 2, "TRACK " + juce::String(m_track + 1) + " SOUND", "ks", &hue::t});
-		_p.text(x, 141, machineName(m_track).toUpperCase() + ", " + juce::String(static_cast<int>(
-			m_processor.trackSounds().entries().size())) + " SOUNDS IN THE LIBRARY", 2.8f, colour::mid, 500);
-
-		const juce::String names[]{"LOAD", "SAVE HERE", "RENAME", m_kitDelete == m_kitSel ? "DELETE: AGAIN" : "DELETE",
-			"IMPORT", "EXPORT", "LOAD AT ITS START", "KEEP THE KIT", "IMPORT PATTERN", "EXPORT PATTERN", "SAVE SOUND",
-			"LOAD SOUND"};
-		for(int i = 0; i < KitButtons; ++i)
+		const int slot = m_kitSel;
+		const auto& kit = m_processor.kitSlot(slot);
+		_p.text(sx(70), sy(31), "Slot " + slotNumber(slot), Px{14}, look::mid);
+		_p.text(KitBack.getX(), sy(31), juce::String::fromUTF8("\xe2\x80\xb9 all Kits"), Px{14}, look::mid);
+		if(!m_rename.isVisible())
+			_p.thin(sx(16), sy(110), kit.empty() ? juce::String("empty") : kit.name, Px{64}, kit.empty() ? look::low
+				: look::ink);
+		if(kit.empty())
+			_p.text(sx(16), sy(140), "An empty Slot: save the Kit playing here, or import a Kit's file.", Px{14},
+				look::mid);
+		else
 		{
-			const auto b = kitButton(i);
-			// LOAD lit where it changes the sound, SAVE HERE where the Kit played was changed since; the pattern's choice
-			const bool enabled = i == 1 || i == 4 || i >= 7 || !slot.empty();
-			const bool lit = (i == 0 && !slot.empty() && (!playing || edited)) || (i == 1 && edited)
-				|| (i == 3 && m_kitDelete == m_kitSel) || (i == 6 && loads == m_kitSel) || (i == 7 && loads < 0);
-			drawButton(_p, b.getX(), b.getY(), b.getWidth(), b.getHeight(), names[i], lit, enabled);
+			const auto state = slot != played ? juce::String("not playing")
+				: edited ? juce::String::fromUTF8("playing \xc2\xb7 edited") : juce::String("playing");
+			_p.text(sx(16), sy(140), state, Px{14}, slot == played ? look::orange : look::mid);
+		}
+		// The sixteen Tracks: box, machine, its drawing
+		if(!kit.empty())
+			for(int t = 0; t < 16; ++t)
+			{
+				const auto b = kitTrackBox(t);
+				const int choice = m_processor.kitMachine(slot, t);
+				_p.box(b.getX(), b.getY() + 14.0f / 6, juce::String(t + 1), look::ink);
+				const auto name = machine && choice >= 0 && choice < machine->choices.size()
+					? sentence(machine->choices[choice]) : juce::String();
+				_p.text(b.getX() + 34.0f / 3, b.getY() + 14.0f / 3, name, Px{16}, look::ink);
+				drawMachine(_p, typeOf(choice), {b.getX(), b.getY() + 30.0f / 3, b.getWidth(), 44.0f / 3}, look::mid,
+					0.53f);
+			}
+		// The words, their groups' names over them; a pattern's Kit chosen underlined
+		const int pattern = m_processor.currentPattern(), loads = m_processor.patternKit(pattern);
+		_p.text(sx(KitSideX), sy(196), "kit", Px{12}, look::mid);
+		// Another Slot the pattern loads, named: neither word is its
+		_p.text(sx(KitSideX), sy(276), "pattern " + juce::String(pattern + 1) + (loads >= 0 && loads != slot
+			? juce::String::fromUTF8(" \xc2\xb7 loads ") + slotNumber(loads) : juce::String()), Px{12}, look::mid);
+		_p.text(sx(KitSideX), sy(382), "kit file", Px{12}, look::mid);
+		_p.text(sx(KitSideX), sy(462), "track " + juce::String(m_track + 1) + " sound", Px{12}, look::mid);
+		for(const auto& w : kitWords())
+		{
+			const bool armed = m_kitArmed == w.action;
+			const bool chosen = (w.action == KitPatternLoad && loads == slot)
+				|| (w.action == KitPatternKeep && loads < 0);
+			const auto c = armed || w.action == KitDelete ? look::red : chosen ? look::ink : look::mid;
+			// An armed word's "?" after its box, which keeps its place
+			_p.text(w.box.getX(), w.baseline, armed ? w.label + "?" : w.label, Px{16}, c, chosen ? 600 : 500);
+			if(chosen)
+				_p.rect(w.box.getX(), w.baseline + 1, w.box.getWidth(), 2.5f / 3, look::ink);
 		}
 	}
 

@@ -306,6 +306,9 @@ namespace elektron::drums
 		// which the timer does twice a second and each call here does first
 		static constexpr int KitSlots = KitBank::Slots;
 		const KitBank::Slot& kitSlot(const int _slot) const { return m_kits->slot(_slot); }
+		// The machine Slot _slot's Kit puts on Track _track, as loading it would (machineIn): its index in machines(),
+		// -1 for an empty Slot
+		int kitMachine(int _slot, int _track) const;
 		void followKits();
 		bool loadKit(int _slot);
 		bool saveKit(int _slot);
