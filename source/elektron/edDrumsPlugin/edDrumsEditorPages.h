@@ -153,6 +153,9 @@ namespace elektron::drums::ui
 		// _colour
 		void icon(Icon _icon, float _x, float _y, float _s, float _v, juce::Colour _colour) const;
 	private:
+		// Whether a line of text at _baseline, its capitals _cap high, falls wholly outside what this paint redraws:
+		// not laid out then (but for a test that collects the texts drawn)
+		bool hidden(float _baseline, float _cap) const;
 		void draw(juce::GlyphArrangement& _ga, float _x, const juce::String& _text,
 			juce::Colour _colour, Align _align) const;
 	};

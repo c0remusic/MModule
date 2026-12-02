@@ -19,11 +19,41 @@ namespace elektron::drums
 		// is
 		// drawn from the second over the first (deck_manifest.json names them)
 		enum Plate { Rest, Lit };
+	}
 
-		juce::Image load(const char* _data, const int _size)
+	// The plates decoded, each when first drawn: the 2x pair (23 MB each) only on a display that draws it. One set for
+	// every editor open in the process, freed with the last; the message thread's alone
+	struct Editor::Plates
+	{
+		std::array<std::array<juce::Image, 2>, 2> images;	// [Rest, Lit][1x, 2x]
+
+		const juce::Image& get(const Plate _plate, const size_t _scale)
 		{
-			return juce::ImageFileFormat::loadFrom(_data, static_cast<size_t>(_size));
+			auto& image = images[static_cast<size_t>(_plate)][_scale];
+			if(image.isNull())
+			{
+				using namespace LockstepAssets;
+				const char* const data[2][2]{{deck_off_1x_jpg, deck_off_2x_jpg}, {deck_on_1x_jpg, deck_on_2x_jpg}};
+				const int size[2][2]{{deck_off_1x_jpgSize, deck_off_2x_jpgSize}, {deck_on_1x_jpgSize,
+					deck_on_2x_jpgSize}};
+				image = juce::ImageFileFormat::loadFrom(data[_plate][_scale],
+					static_cast<size_t>(size[_plate][_scale]));
+			}
+			return image;
 		}
+
+		static std::shared_ptr<Plates> shared()
+		{
+			static std::weak_ptr<Plates> open;
+			auto plates = open.lock();
+			if(!plates)
+				open = plates = std::make_shared<Plates>();
+			return plates;
+		}
+	};
+
+	namespace
+	{
 
 		// Track _k's column under the screen, its step key and its name's pane, in the unit's mm
 		float trackX(const int _k) { return TrackX + TrackPitch * static_cast<float>(_k); }
@@ -102,8 +132,7 @@ namespace elektron::drums
 				trackParameter("note", t), trackParameter("gap_sync", t), trackParameter("lfo1_target", t),
 				trackParameter("m1", t)};
 		using namespace LockstepAssets;
-		m_plates[Rest] = {load(deck_off_1x_jpg, deck_off_1x_jpgSize), load(deck_off_2x_jpg, deck_off_2x_jpgSize)};
-		m_plates[Lit] = {load(deck_on_1x_jpg, deck_on_1x_jpgSize), load(deck_on_2x_jpg, deck_on_2x_jpgSize)};
+		m_plates = Plates::shared();
 		// The lit parts by name, each a rectangle of mm on the unit
 		const auto manifest = juce::JSON::parse(juce::String::fromUTF8(deck_manifest_json, deck_manifest_jsonSize));
 		if(const auto* parts = manifest["parts"].getArray())
@@ -372,6 +401,7 @@ namespace elektron::drums
 
 	void Editor::layout()
 	{
+		++m_layouts;
 		m_cells.clear();
 		m_hits.clear();
 		m_regions.clear();
@@ -765,10 +795,10 @@ namespace elektron::drums
 	{
 		const float physical = scale() * _g.getInternalContext().getPhysicalPixelScaleFactor();
 		const size_t q = physical > 3.01f ? 1 : 0;
-		const auto& rest = m_plates[Rest][q];
+		const auto& rest = m_plates->get(Rest, q);
 		_g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
 		_g.drawImage(rest, 0, 0, getWidth(), getHeight(), 0, 0, rest.getWidth(), rest.getHeight());
-		const auto& lit = m_plates[Lit][q];
+		const auto& lit = m_plates->get(Lit, q);
 
 		// The plug-in runs: ACTIVE, and USB, the link with the host
 		sprite(_g, lit, part("active"));
@@ -1096,10 +1126,18 @@ namespace elektron::drums
 			return;
 		if(m_browseDetail)
 			return;
+		// Only the scroll moves where nothing else waits for the next frame's layout: the rows as they were, and only
+		// they drawn again
+		const bool scrollOnly = layoutKey() == m_key;
 		const int n = browseCount(), rows = browseRowsShown();
 		m_browseScroll = juce::jlimit(0, std::max(0, n - rows), m_browseScroll + (_wheel.deltaY < 0 ? 4 : -4));
+		m_scrolling = scrollOnly;
 		layout();
-		repaint();
+		m_scrolling = false;
+		if(scrollOnly)
+			repaint(browseRowsArea());
+		else
+			repaint();
 	}
 
 	// ---- a cell's gestures: a horizontal drag, a click, a double-click ----

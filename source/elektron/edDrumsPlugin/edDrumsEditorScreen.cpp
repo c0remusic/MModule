@@ -5031,6 +5031,11 @@ namespace elektron::drums
 			(BrowseRowH - 4) / 3};
 	}
 
+	juce::Rectangle<int> Editor::browseRowsArea() const
+	{
+		return toPx(browseRowBox(0).getUnion(browseRowBox(browseRowsShown() - 1)));
+	}
+
 	juce::Rectangle<int> Editor::browseTreeArea(const int _tree) const
 	{
 		return toPx(libraryBox(juce::jlimit(0, 4, _tree)));
@@ -5864,8 +5869,9 @@ namespace elektron::drums
 		// The rows: a click opens the entry (and plays it while LISTEN WHILE CHOOSING is on), a double-click puts it on
 		// the Track shown, a drag onto a Track there. Choosing a step's sample (pickStep): the pointer over a row
 		// plays it. The play triangle plays it without leaving the list
-		// The rows, built once a layout: a frame draws them as they are
-		m_rows = browseRows();
+		// The rows, built once a layout (but the wheel's, which keeps them): a frame draws them as they are
+		if(!m_scrolling)
+			m_rows = browseRows();
 		const auto& rows = m_rows;
 		const bool picking = m_pickStep >= 0 && browseSamples();
 		watch({sx(250), sy(browseTitleY() + 14), 140.0f / 3, static_cast<float>(browseRowsShown()) * BrowseRowH / 3},

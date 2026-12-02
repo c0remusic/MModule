@@ -130,6 +130,7 @@ namespace elektron::drums
 		// detail's name. A library shown on its rows; an entry's detail (-1: the Locker's source chosen, its card)
 		juce::Rectangle<int> browseTreeArea(int _tree) const;
 		juce::Rectangle<int> browseRowArea(int _row) const;
+		juce::Rectangle<int> browseRowsArea() const;	// every row shown, which the wheel repaints
 		juce::Rectangle<int> browsePlayArea(int _row) const;
 		juce::Rectangle<int> browseSortArea(int _column) const;
 		juce::Rectangle<int> browseListenArea() const;
@@ -191,6 +192,8 @@ namespace elektron::drums
 		void tick();
 		// The areas the last tick repainted, the whole window counting one
 		int repainted() const { return m_repainted; }
+		// The layouts built since the editor opened (a bench's)
+		int layouts() const { return m_layouts; }
 		// Whether the last tick repainted a watched area holding the point _mm, in mm (a test's)
 		bool repaintedAt(const juce::Point<float> _mm) const
 		{
@@ -328,7 +331,7 @@ namespace elektron::drums
 		void drawTop(ui::Painter& _p, const juce::String& _title);
 		bool redesigned() const;
 		float meterPeak(int _strip) const;	// Master's strip _strip: a Track's, a return's or Main's peak
-		int m_repainted = 0;
+		int m_repainted = 0, m_layouts = 0;
 		std::vector<juce::Rectangle<float>> m_repaintedAreas;	// the watched areas the last tick repainted, in mm
 		void drawCell(ui::Painter& _p, const ui::Cell& _cell);
 		void drawBlockTitle(ui::Painter& _p, const Block& _block);
@@ -464,6 +467,7 @@ namespace elektron::drums
 		};
 		std::vector<BrowseRow> browseRows() const;
 		std::vector<BrowseRow> m_rows;		// the rows shown, as the last layout built them
+		bool m_scrolling = false;			// a layout for the wheel alone, which keeps m_rows
 		float browseTitleY() const;
 		int browseRowsShown() const;
 		juce::Rectangle<float> browseRowBox(int _row) const;
@@ -630,7 +634,8 @@ namespace elektron::drums
 		// line shown, which falls 20 dB a second from the peak once a second has passed
 		struct Hold { float level = 0; uint32_t at = 0; float shown = 0; };
 		std::array<Hold, 21> m_meterHold{};
-		std::array<std::array<juce::Image, 2>, 2> m_plates;	// the deck at rest and lit, at 1x and 2x
+		struct Plates;
+		std::shared_ptr<Plates> m_plates;	// the deck at rest and lit, shared by the editors open
 		std::map<juce::String, juce::Rectangle<float>> m_parts;	// its lit parts (deck_manifest.json)
 		bool m_buildingUnit = false;	// buildHardware's hits and regions are in the unit's frame
 		uint32_t m_hostNotes = 0;		// the Processor's count of the host's notes, as the timer last read it

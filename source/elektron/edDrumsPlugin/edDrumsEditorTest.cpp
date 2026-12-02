@@ -2866,6 +2866,41 @@ namespace
 			std::printf("frame cost, %s: %.2f ms a full repaint\n", page == Editor::Page::Sound ? "Sound" : "Seq",
 				(juce::Time::getMillisecondCounterHiRes() - start) / frames);
 		}
+		// Browse's wheel repaints its rows alone: nothing outside them changes, and the rows drawn alone are what the
+		// whole window draws there (the texts outside a paint's clip are skipped)
+		{
+			editor.showPage(Editor::Page::Browse);
+			editor.showBrowseLibrary(3);
+			editor.tick();
+			const auto whole = [&editor] { return editor.createComponentSnapshot(editor.getLocalBounds(), true,
+				1.0f); };
+			const auto before = whole();
+			juce::MouseWheelDetails wheel{};
+			wheel.deltaY = -1.0f;
+			editor.mouseWheelMove(mouse(editor, {900, 500}, {900, 500}), wheel);
+			editor.tick();
+			const auto after = whole();
+			const auto rows = editor.browseRowsArea();
+			const auto alone = editor.createComponentSnapshot(rows, true, 1.0f);
+			int outside = 0, differs = 0, inside = 0;
+			for(int y = 0; y < after.getHeight(); ++y)
+				for(int x = 0; x < after.getWidth(); ++x)
+				{
+					if(rows.contains(x, y))
+					{
+						if(after.getPixelAt(x, y) != alone.getPixelAt(x - rows.getX(), y - rows.getY()))
+							++differs;
+						inside += before.getPixelAt(x, y) != after.getPixelAt(x, y) ? 1 : 0;
+					}
+					else if(before.getPixelAt(x, y) != after.getPixelAt(x, y))
+						++outside;
+				}
+			check(inside > 0 && outside == 0 && differs == 0, "Browse: a wheel's step changes the rows ("
+				+ juce::String(inside) + " pixels) and nothing outside them (" + juce::String(outside)
+				+ "); the rows drawn alone as the whole window draws them (" + juce::String(differs) + " differ)");
+			wheel.deltaY = 1.0f;
+			editor.mouseWheelMove(mouse(editor, {900, 500}, {900, 500}), wheel);
+		}
 		editor.showPage(Editor::Page::Sound);
 		editor.setSize(Editor::SmallWidth, Editor::SmallHeight);
 		snapshot(editor, _folder.getChildFile("sound-1280.png"));

@@ -178,7 +178,7 @@ namespace elektron::drums::ui
 	void Painter::text(float _x, const float _baseline, const juce::String& _text, const float _cap,
 		const juce::Colour _colour, const int _weight, const Align _align) const
 	{
-		if(_text.isEmpty())
+		if(_text.isEmpty() || hidden(_baseline, _cap))
 			return;
 		auto ga = arrange(font(_cap, _weight), _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
@@ -187,7 +187,7 @@ namespace elektron::drums::ui
 	void Painter::text(const float _x, const float _baseline, const juce::String& _text, const Px _size,
 		const juce::Colour _colour, const int _weight, const Align _align) const
 	{
-		if(_text.isEmpty())
+		if(_text.isEmpty() || hidden(_baseline, capOf(_size)))
 			return;
 		auto ga = arrange(fontPx(_size, _weight), _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
@@ -197,6 +197,17 @@ namespace elektron::drums::ui
 	{
 		auto ga = arrange(fontPx(_size, _weight), _text, 0, 0);
 		return widthOf(ga, 0);
+	}
+
+	bool Painter::hidden(const float _baseline, const float _cap) const
+	{
+		if(drawnTexts)
+			return false;
+		// The clip in this Graphics' frame (mm), rounded out to whole units: a margin of one over the ascent and
+		// descent
+		const auto clip = g.getClipBounds();
+		return _baseline + _cap + 1 < static_cast<float>(clip.getY())
+			|| _baseline - 2 * _cap - 1 > static_cast<float>(clip.getBottom());
 	}
 
 	void Painter::draw(juce::GlyphArrangement& _ga, const float _x, const juce::String& _text,
@@ -305,7 +316,7 @@ namespace elektron::drums::ui
 	void Painter::thin(const float _x, const float _baseline, const juce::String& _text, const Px _size,
 		const juce::Colour _colour, const Align _align) const
 	{
-		if(_text.isEmpty())
+		if(_text.isEmpty() || hidden(_baseline, capOf(_size)))
 			return;
 		auto ga = arrange(thinFont(_size), _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
