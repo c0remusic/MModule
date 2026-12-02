@@ -329,7 +329,7 @@ int main()
 			p.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
 			require(p.sampleFingerprint(2) == "factory:5" && p.sampleName(2) == "Factory 05, not in the Locker"
 				&& p.factorySamples().empty(), "factory slot 5 without the image: " + p.sampleName(2).toStdString());
-			// The editor says it on Track 3's Sound page, and Browse's LOCKER names no brand
+			// The editor says it on Track 3's Sound page, and Browse's Locker names no brand
 			{
 				Editor editor(p);
 				editor.showTrack(2);
@@ -357,8 +357,8 @@ int main()
 				for(const auto& t : drawn)
 					if(t.containsIgnoreCase("ELEKTRON") || t.containsIgnoreCase("MACHINEDRUM") || t.containsIgnoreCase("FLASH IMAGE"))
 						branded.addIfNotAlreadyThere(t);
-				require(said && drawn.contains("LOCKER") && branded.isEmpty(), std::string("the editor without the image: ")
-					+ (said ? "" : "the Track's silence not said; ") + (drawn.contains("LOCKER") ? "" : "no LOCKER; ")
+				require(said && drawn.contains("Locker") && branded.isEmpty(), std::string("the editor without the image: ")
+					+ (said ? "" : "the Track's silence not said; ") + (drawn.contains("Locker") ? "" : "no Locker; ")
 					+ branded.joinIntoString(" | ").toStdString());
 			}
 			juce::MemoryBlock saved;

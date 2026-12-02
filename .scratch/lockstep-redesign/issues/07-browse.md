@@ -1,7 +1,7 @@
 # Page Browse
 
 Type: AFK
-Status: ready-for-agent
+Status: done
 Blocked by: 12
 
 ## Quoi
@@ -24,7 +24,25 @@ là sa place reste vide.
   en grand ; length, peak, pitch, rate, type, machine, plays on, engine en chiffres fins ; « put on Track » et la
   case de la piste montrée, Entrée fait de même.
 
+## Fait (2026-12-02)
+
+Décidé avec l'utilisateur le 2026-12-02 :
+- Colonnes par bibliothèque : Kits name, slot, saved, state ; Track sounds name, machine, saved ; Locker et Samples
+  by type name, type, source, length, rate, channels, on Track ; Machines name, type, family, plays, on Track. La
+  colonne engine de la maquette nommerait une marque : remplacée par family et plays (synthesis ou samples).
+- Locker : ses sources en mots sur la ligne des catégories, puis add folder et import pack ; une source choisie une
+  seconde fois ouvre sa fiche (samples, space, types, path ; rename, remove source avec second clic rouge quand il
+  efface une copie).
+- Machines : trois lignes de mots, les types, les familles, all / synthesis / samples.
+- Gestes : ▶ écoute sans quitter la liste (❚❚ et tête de lecture sur le dessin), un clic ouvre le détail (et
+  l'écoute si listen while choosing est on), un double-clic met sur la piste montrée, glisser vers un pad ou une
+  bande de pas garde son rôle ; en choisissant le sample d'un pas, le survol écoute.
+
+Ouvert : Entrée ne met pas sur la piste (pas de focus clavier, comme Échap) ; le dessin d'une machine attend le
+ticket 08 ; le total du Locker (copié, sources) n'est plus affiché ; une audition arrêtée par l'hôte en plein jeu
+reste affichée comme jouant jusqu'au bloc suivant.
+
 ## Critère de fin
 
-- [ ] Captures de Machines (rangées triées par machine, détail) et de Locker à côté de la maquette.
-- [ ] Tri, écoute et « put on Track » testés ; gate vert.
+- [x] Captures de Machines (rangées triées, détail) et de Locker.
+- [x] Tri, écoute et « put on Track » testés ; gate vert.

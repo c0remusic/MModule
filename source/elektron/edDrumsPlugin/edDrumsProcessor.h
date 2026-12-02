@@ -255,6 +255,9 @@ namespace elektron::drums
 		// Track, from the next block; false and why when it cannot be read. What it played last, nullptr for none
 		bool auditionSample(const juce::File& _file, juce::String& _error);
 		const Sample* auditioned() const { return m_auditioned.get(); }
+		// Where the audition stands, 0 to 1, -1 when none plays; one stopped from the next block
+		float auditionProgress() const { return m_auditionProgress.load(std::memory_order_relaxed); }
+		void stopAudition();
 		// The sample a Track (or its layer, at layerSlot) holds, nullptr for none
 		const Sample* trackSample(const int _slot) const { return m_samples[static_cast<size_t>(_slot)].get(); }
 
@@ -623,6 +626,7 @@ namespace elektron::drums
 		std::vector<std::unique_ptr<SampleMail>> m_auditionFlight;
 		const Sample* m_auditionPlaying = nullptr;
 		double m_auditionAt = 0;
+		std::atomic<float> m_auditionProgress{-1};
 
 		// The sequencer: the message thread's copy, and three that change hands without a lock, a triple buffer: the
 		// audio thread plays m_playing, the message thread fills m_spare, m_middle holds the third, Fresh when published

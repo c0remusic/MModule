@@ -1746,6 +1746,20 @@ namespace elektron::drums
 		return true;
 	}
 
+	void Processor::stopAudition()
+	{
+		// An empty sample's mail: the audio thread plays none
+		auto mail = std::make_unique<SampleMail>();
+		mail->serial = ++m_sampleSerial;
+		auto* sent = mail.get();
+		m_auditionFlight.push_back(std::move(mail));
+		if(const auto* old = m_auditionMail.exchange(sent, std::memory_order_acq_rel))
+			m_auditionFlight.erase(std::find_if(m_auditionFlight.begin(), m_auditionFlight.end(),
+				[old](const auto& _m) { return _m.get() == old; }));
+		m_auditionProgress.store(-1, std::memory_order_relaxed);
+		pruneSamples();
+	}
+
 	// m_auditioned to the audio thread, which plays it from its next block
 	void Processor::sendAudition()
 	{
@@ -2522,6 +2536,8 @@ namespace elektron::drums
 				outputs[1][n] += x;
 			}
 		}
+		m_auditionProgress.store(m_auditionPlaying ? static_cast<float>(m_auditionAt
+			/ static_cast<double>(m_auditionPlaying->pcm.size())) : -1.0f, std::memory_order_relaxed);
 
 		// What the editor shows: the peaks fall 20 dB a second, 10^-1 of the gain
 		const float fall = static_cast<float>(std::pow(10.0, -count / m_rate));

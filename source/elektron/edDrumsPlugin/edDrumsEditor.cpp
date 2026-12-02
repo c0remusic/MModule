@@ -121,12 +121,13 @@ namespace elektron::drums
 		m_search.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
 		m_search.setColour(juce::TextEditor::focusedOutlineColourId, hue::t.c[1]);
 		m_search.setColour(juce::CaretComponent::caretColourId, colour::ink);
-		m_search.setTextToShowWhenEmpty("SEARCH", colour::dim);
+		m_search.setTextToShowWhenEmpty("search", colour::dim);
 		m_search.setSelectAllWhenFocused(true);
 		m_search.onTextChange = [this]
 		{
 			m_browseSearch = m_search.getText().trim();
-			m_browseItem = m_browseScroll = 0;
+			m_browseItem = -1;
+			m_browseScroll = 0;
 			layout();
 			repaint();
 		};
@@ -164,6 +165,7 @@ namespace elektron::drums
 			m_fxDetail = false;
 			m_kitDetail = false;
 			m_kitArmed = -1;
+			m_browseDetail = false;
 		}
 		m_page = _page;
 		m_menu = false;
@@ -285,12 +287,14 @@ namespace elektron::drums
 
 	void Editor::resized()
 	{
-		// SEARCH, in the list's title line (t.js browse(): x + 52, the list's width less 64)
-		const juce::Rectangle<float> search{cx(6) + 52, 24.6f, 10 * Col - 4 - 64, 6.4f};
+		// SEARCH, in Browse's header after its libraries (ticket 07 of .scratch/lockstep-redesign)
+		const juce::Rectangle<float> search{ui::sx(640), ui::sy(15), 240.0f / 3, 24.0f / 3};
 		m_search.setBounds(toPx(search));
+		auto searchFont = Painter::fontPx(ui::Px{14}, 500);
+		searchFont.setHeight(searchFont.getHeight() * scale());
+		m_search.applyFontToAllText(searchFont, true);
 		auto font = Painter::font(3.2f, 500);
 		font.setHeight(font.getHeight() * scale());
-		m_search.applyFontToAllText(font, true);
 		m_search.setIndents(juce::roundToInt(2.4f * scale()), juce::roundToInt(0.6f * scale()));
 		m_rename.setBounds(toPx({cx(16), 24.6f, 8 * Col - 4, 6.4f}));
 		m_rename.applyFontToAllText(font, true);
@@ -308,6 +312,7 @@ namespace elektron::drums
 			<< (m_selector.open ? 1 : 0) << "/" << m_seqStep << "/" << m_seqMode << "/" << m_lockScroll << "/"
 			<< m_armedLine << "/" << (m_lockMenu ? 1 : 0) << "/" << m_browseItem << "/" << m_browseScroll << "/" << getWidth() << "/" << m_browseTree << "/"
 			<< m_browseFilter << "/" << m_machineFamily << "/" << m_machineSource << "/" << m_browseSearch << "/"
+			<< (m_browseDetail ? 1 : 0) << "," << m_browseSort << "," << (m_browseSortUp ? 1 : 0) << "/"
 			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/" << m_soundSection << "/" << m_soundRows << "/"
 			<< m_fx << "," << (m_fxDetail ? 1 : 0) << "," << m_fxPage << "/"
 			<< m_kitSel << "," << (m_kitDetail ? 1 : 0) << "," << m_kitPage << ","
@@ -318,10 +323,17 @@ namespace elektron::drums
 		if(m_page == Page::Browse && browseSamples())
 			key << m_processor.factorySamples().size() << "," << m_processor.setSamples().size() << "," << m_removeArmed
 				<< "," << static_cast<int>(m_processor.imports()) << "/";
-		// Browse's KITS: a row each Slot that holds a Kit
+		// Browse's rows (built by the layout): what each Track plays, their ON TRACK; KITS' a row each Slot that holds
+		// a Kit, the one played and whether it was edited
+		if(m_page == Page::Browse)
+			for(int t = 0; t < 16; ++t)
+				key << m_processor.sampleFingerprint(t) << "," << choiceOf(*trackParameter("machine", t)) << ",";
 		if(m_page == Page::Browse && m_browseTree == 0)
+		{
 			for(int i = 0; i < Processor::KitSlots; ++i)
 				key << (m_processor.kitSlot(i).empty() ? "0" : "1");
+			key << m_processor.currentKit() << (m_processor.kitDiffers() ? "e" : "");
+		}
 		for(const int s : m_lockSteps)
 			key << s << ",";
 		const auto& shown = m_keyChoices[static_cast<size_t>(m_track)];
@@ -381,8 +393,9 @@ namespace elektron::drums
 			buildMenu();
 		if(m_selector.open)
 			buildSelector();
-		m_search.setVisible(m_page == Page::Browse && (browseSamples() || m_browseTree == 1) && !m_menu);
-		if(m_rename.isVisible() && (m_menu || !(m_page == Page::Kits || (m_page == Page::Browse && m_browseTree == 2))))
+		m_search.setVisible(m_page == Page::Browse && (browseSamples() || m_browseTree == 1) && !m_menu
+			&& !m_browseDetail);
+		if(m_rename.isVisible() && (m_menu || !(m_page == Page::Kits || (m_page == Page::Browse && browseSamples()))))
 			endRename(false);
 		for(auto& r : m_regions)
 			r.last = r.state();
@@ -905,6 +918,18 @@ namespace elektron::drums
 		m_pressPage = m_page;
 		if(!samePage && _e.getNumberOfClicks() >= 2)
 			return;
+		// A Browse row's click opened its detail: the second press of the double-click puts its entry on the Track
+		// shown, as a double-click on the row does, and shows the rows again
+		const int opener = m_browseOpener;
+		m_browseOpener = -1;
+		if(opener >= 0 && _e.getNumberOfClicks() >= 2 && m_page == Page::Browse && m_browseDetail)
+		{
+			m_browseDetail = false;
+			browsePut(opener);
+			layout();
+			repaint();
+			return;
+		}
 		// The point in each frame: a hit of the hardware takes the unit's mm, a page's the pages'
 		const auto unit = toMm(_e.position), page = unit - juce::Point<float>(PageDX, PageDY);
 		const auto in = [&](const Hit& _h) { return _h.r.contains(_h.unit ? unit : page); };
@@ -1066,8 +1091,9 @@ namespace elektron::drums
 	{
 		if(m_page != Page::Browse)
 			return;
-		const int n = m_browseTree != 3 ? browseCount() : static_cast<int>(machineList().size());
-		const int rows = browseSegmented() ? 15 : 16;
+		if(m_browseDetail)
+			return;
+		const int n = browseCount(), rows = browseRowsShown();
 		m_browseScroll = juce::jlimit(0, std::max(0, n - rows), m_browseScroll + (_wheel.deltaY < 0 ? 4 : -4));
 		layout();
 		repaint();
@@ -1161,6 +1187,8 @@ namespace elektron::drums
 				m_browseFilter = 0;
 				m_machineFamily = -1;
 				m_machineSource = 0;
+				m_browseDetail = false;
+				m_browseSort = -1;
 				m_browseItem = _cell.index();
 				m_browseScroll = juce::jlimit(0, std::max(0, static_cast<int>(m_processor.machines().size()) - 15),
 					m_browseItem - 8);
@@ -1524,8 +1552,10 @@ namespace elektron::drums
 			m_browseTree = 2;
 			m_browseFilter = 0;
 			m_browseScroll = 0;
+			m_browseSort = -1;
 		}
 		m_browseItem = -1;
+		m_browseDetail = false;
 		// Before showPage, which keeps it on Browse: one layout
 		m_pickStep = _step;
 		m_pickLine = _line;
@@ -1594,8 +1624,10 @@ namespace elektron::drums
 			m_browseTree = 2;
 			m_browseFilter = 0;
 			m_browseScroll = 0;
+			m_browseSort = -1;
 		}
 		m_browseItem = -1;
+		m_browseDetail = false;
 		showTrack(_track);
 		showPage(Page::Browse);
 		m_pickLayer = true;
@@ -1705,7 +1737,10 @@ namespace elektron::drums
 		}
 		m_browseTree = 2;
 		m_browseFilter = 0;
-		m_browseItem = m_browseScroll = 0;
+		m_browseItem = -1;
+		m_browseScroll = 0;
+		m_browseDetail = false;
+		m_browseSort = -1;
 		toast((_copy ? "Importing " : "Reading ") + _folder.getFileName());
 		layout();
 		repaint();

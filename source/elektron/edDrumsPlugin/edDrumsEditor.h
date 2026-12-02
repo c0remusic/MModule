@@ -124,22 +124,41 @@ namespace elektron::drums
 		// For tests: where set, a Kit's or a pattern's IMPORT and EXPORT take the file it gives for the chooser's title,
 		// no dialog opened; an empty File cancels
 		static inline std::function<juce::File(const juce::String&)> chooseFileForTests;
-		// Browse: a LIBRARY entry's row (MACHINES 3, LOCKER 2, SAMPLES BY TYPE 4), a list row, the list's length, the
-		// search field, the field RENAME opens over the card's title line
+		// Browse (ticket 07 of .scratch/lockstep-redesign): a library's word (0 Kits, 1 Track sounds, 2 Locker,
+		// 3 Machines, 4 Samples by type), a row of the list shown and its play triangle (the large play in a detail), a
+		// column's title, LISTEN WHILE CHOOSING; the list's length, the search field, the field RENAME opens over a
+		// detail's name. A library shown on its rows; an entry's detail (-1: the Locker's source chosen, its card)
 		juce::Rectangle<int> browseTreeArea(int _tree) const;
 		juce::Rectangle<int> browseRowArea(int _row) const;
+		juce::Rectangle<int> browsePlayArea(int _row) const;
+		juce::Rectangle<int> browseSortArea(int _column) const;
+		juce::Rectangle<int> browseListenArea() const;
+		juce::Rectangle<int> browseBackArea() const;
+		void showBrowseLibrary(int _tree);
+		void showBrowseEntry(int _entry);
+		bool browseDetail() const { return m_browseDetail; }
+		int browseItem() const { return m_browseItem; }
+		bool listenWhileChoosing() const { return m_listenChoosing; }
+		// The entries of the rows, in the order shown
+		std::vector<int> browseOrder() const
+		{
+			std::vector<int> order;
+			for(const auto& r : browseRows())
+				order.push_back(r.entry);
+			return order;
+		}
 		int browseCount() const { return static_cast<int>(browseList().size()); }
 		juce::TextEditor& searchField() { return m_search; }
 		juce::TextEditor& renameField() { return m_rename; }
-		// Ticket 20: ADD FOLDER, the sample's TYPE row, IMPORT PACK, the card's RENAME, the card's REMOVE SOURCE or KEEP
-		// IN LOCKER, LOAD ON TRACK; a segment of the list (0 ALL, then LOCKER's sources, FACTORY, IN THIS SET, + last); an entry of the
-		// selector open
+		// Ticket 20: ADD FOLDER, a sample's TYPE, IMPORT PACK, a detail's RENAME, its REMOVE SOURCE or KEEP IN LOCKER,
+		// its PUT ON TRACK; a category of the list (0 all, then the Locker's sources, factory, in this set); an entry
+		// of the selector open
 		enum class BrowseButton { AddFolder, Type, ImportPack, Rename, Remove, Load };
 		juce::Rectangle<int> browseButtonArea(BrowseButton _button) const;
 		juce::Rectangle<int> browseSegmentArea(int _segment) const;
 		int browseSegments() const { return browseFilters().size(); }
-		// MACHINES' filters in the LIBRARY column (ticket 35): a family chip (0 ALL, then machineFamilies), a source chip
-		// (0 ALL, 1 SYNTHESIS, 2 SAMPLES); the machines listed, indices in machines()
+		// Machines' filters (ticket 35), words on their lines: a family (0 all, then machineFamilies), a source (0 all,
+		// 1 synthesis, 2 samples); the machines listed, indices in machines()
 		juce::Rectangle<int> machineFamilyArea(int _chip) const;
 		juce::Rectangle<int> machineSourceArea(int _chip) const;
 		std::vector<int> machinesListed() const { return machineList(); }
@@ -425,11 +444,55 @@ namespace elektron::drums
 		// those in IN THIS SET's (browseEntry), filtered by the segment and the search; for KITS the Slots that hold
 		// one, for TRACK SOUNDS indices in their Library's entries, filtered by the search. LOCKER's segments: what
 		// each stands for, ALL, a source's index, FACTORY, IN THIS SET, or + (ADD FOLDER)
-		static constexpr int AllSegment = -1, FactorySegment = -2, SetSegment = -3, AddSegment = -4;
+		static constexpr int AllSegment = -1, FactorySegment = -2, SetSegment = -3;
 		bool browseSamples() const { return m_browseTree == 2 || m_browseTree == 4; }
-		// A list under segments: the samples', and MACHINES' by type (ticket 35)
-		bool browseSegmented() const { return m_browseTree >= 2; }
 		std::vector<int> browseList() const;
+		// The list's columns, each its title and its x in the mockup's pixels; its rows in the order shown, each its
+		// entry, its texts, what it sorts by (NaN: its text) and the Track that plays it
+		struct BrowseColumn
+		{
+			juce::String title;
+			float x;
+		};
+		std::vector<BrowseColumn> browseColumns() const;
+		struct BrowseRow
+		{
+			int entry = 0;
+			juce::StringArray cells;
+			std::vector<double> keys;
+			int track = -1;
+		};
+		std::vector<BrowseRow> browseRows() const;
+		std::vector<BrowseRow> m_rows;		// the rows shown, as the last layout built them
+		float browseTitleY() const;
+		int browseRowsShown() const;
+		juce::Rectangle<float> browseRowBox(int _row) const;
+		juce::Rectangle<float> listenBox() const;
+		std::vector<juce::Rectangle<float>> categoryBoxes() const;
+		std::vector<juce::Rectangle<float>> gestureBoxes() const;
+		std::vector<juce::Rectangle<float>> familyBoxes() const;
+		// What an entry does: plays (Track sounds and samples), and stops when it plays; whether it plays, whether the
+		// audition holds its sound; goes on the Track shown; goes where a drag of it ended
+		bool browsePlayable() const;
+		// Whether _entry is one of the library shown's: a detail of one gone (a Slot emptied, a source removed) shows
+		// the rows again
+		bool browseValid(int _entry) const;
+		bool browsePlaying(int _entry) const;
+		bool browseHeard(int _entry) const;
+		void browsePlay(int _entry);
+		void browsePut(int _entry);
+		void browseDropped(int _entry);
+		// A detail's words at its foot: 0 RENAME, 1 REMOVE SOURCE or KEEP IN LOCKER, 2 PUT ON TRACK
+		struct BrowseWord
+		{
+			int action;
+			juce::String label;
+			juce::Rectangle<float> box;
+		};
+		std::vector<BrowseWord> browseWords() const;
+		void drawBrowseDetail(ui::Painter& _p);
+		// RENAME's field over a detail's large name
+		void placeRename(juce::Rectangle<float> _mm);
 		// Ticket 35: MACHINES' list, indices in machines(), by the type segment, the family and the source chosen; the
 		// families in the list's order
 		std::vector<int> machineList() const;
@@ -440,13 +503,11 @@ namespace elektron::drums
 		const SampleLibrary::Entry& browseEntry(int _index) const;
 		void audition(const juce::File& _file);
 		void audition(const SampleLibrary::Entry& _entry);
-		void drawBrowseSample(ui::Painter& _p, float _x, const ui::Hue& _hue);
 		// Ticket 20, the LOCKER: ADD FOLDER (_copy false) or IMPORT PACK of a folder chosen, or dropped on Browse; the
 		// toast of a walk ended; the card of the source chosen; RENAME's field opened on _text, _done given its text
 		void chooseFolder(bool _copy);
 		void startLocker(const juce::File& _folder, bool _copy);
 		juce::String lockerSummary() const;
-		void drawLockerSource(ui::Painter& _p, float _x, const ui::Hue& _hue);
 		void startRename(const juce::String& _text, std::function<void(const juce::String&)> _done);
 		void endRename(bool _keep);
 		void renameKit(int _slot);
@@ -466,8 +527,6 @@ namespace elektron::drums
 		void auditionSound(const juce::File& _file);
 		void chooseFile(const juce::String& _title, const juce::String& _pattern, bool _save,
 			std::function<void(const juce::File&)> _then);
-		void drawBrowseSound(ui::Painter& _p, float _x, const ui::Hue& _hue);
-		void drawBrowseKit(ui::Painter& _p, float _x, const ui::Hue& _hue);
 
 		Processor& m_processor;
 		Page m_page = Page::Sound;
@@ -492,7 +551,12 @@ namespace elektron::drums
 		int m_pickLine = SampleLock;		// ... and its lane
 		bool m_pickLayer = false;			// Browse chosen for the sample of the Track shown's layer
 		Page m_pressPage = Page::Sound;		// the page the last press fell on
-		int m_browseItem = 0, m_browseScroll = 0;	// in the list shown
+		int m_browseItem = 0, m_browseScroll = 0;	// the entry chosen (an index of the library's), the rows' scroll
+		bool m_browseDetail = false;
+		int m_browseSort = -1;				// the column the rows sort by, -1 the library's order
+		bool m_browseSortUp = true;
+		bool m_listenChoosing = true;		// LISTEN WHILE CHOOSING: a row opened plays
+		int m_browseOpener = -1;			// the entry whose row's click opened its detail, until the next press
 		int m_browseTree = 3, m_browseFilter = 0;	// LIBRARY's entry, the list's segment
 		int m_machineFamily = -1, m_machineSource = 0;	// MACHINES': a family of machineFamilies or all; all, synthesis, samples
 		juce::String m_browseSearch;
