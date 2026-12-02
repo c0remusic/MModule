@@ -308,22 +308,46 @@ namespace elektron::drums
 		m_chainLength = _from.m_chainLength;
 	}
 
+	Sequencer::Playback Sequencer::playback() const
+	{
+		Playback p;
+		p.last = m_last;
+		p.playing = m_playing;
+		p.current = m_current;
+		p.requested = m_requested.load();
+		p.chainOn = m_chainOn;
+		p.chainSlot = m_chainSlot;
+		p.expected = m_expected;
+		p.patternStart = m_patternStart;
+		p.pass = m_pass;
+		p.retrigs = m_retrigs;
+		p.retrigCount = m_retrigCount;
+		p.offs = m_offs;
+		p.offCount = m_offCount;
+		return p;
+	}
+
+	void Sequencer::takePlayback(const Playback& _from)
+	{
+		m_last = _from.last;
+		m_playing = _from.playing;
+		m_current = _from.current;
+		m_requested.store(_from.requested);
+		m_chainOn = _from.chainOn;
+		// A chain made shorter: its entry is found again at the pattern's end
+		m_chainSlot = std::min(_from.chainSlot, std::max(0, m_chainLength - 1));
+		m_expected = _from.expected;
+		m_patternStart = _from.patternStart;
+		m_pass = _from.pass;
+		m_retrigs = _from.retrigs;
+		m_retrigCount = _from.retrigCount;
+		m_offs = _from.offs;
+		m_offCount = _from.offCount;
+	}
+
 	void Sequencer::takePlayback(const Sequencer& _from)
 	{
-		m_last = _from.m_last;
-		m_playing = _from.m_playing;
-		m_current = _from.m_current;
-		m_requested.store(_from.m_requested.load());
-		m_chainOn = _from.m_chainOn;
-		// A chain made shorter: its entry is found again at the pattern's end
-		m_chainSlot = std::min(_from.m_chainSlot, std::max(0, m_chainLength - 1));
-		m_expected = _from.m_expected;
-		m_patternStart = _from.m_patternStart;
-		m_pass = _from.m_pass;
-		m_retrigs = _from.m_retrigs;
-		m_retrigCount = _from.m_retrigCount;
-		m_offs = _from.m_offs;
-		m_offCount = _from.m_offCount;
+		takePlayback(_from.playback());
 	}
 
 	// The transport starts, or jumps: the pattern restarts on its own grid under the position, or the chain where the

@@ -752,8 +752,8 @@ namespace elektron::drums
 		shared(m_masterModel, masterModelSpec, 0, Section::Master);
 
 		m_edited = std::make_unique<Sequencer>();
-		for(auto& s : m_sequencers)
-			s = std::make_unique<Sequencer>();
+		m_sequencers = std::make_unique<handoff::TripleBuffer<Sequencer>>(std::array<std::unique_ptr<Sequencer>, 3>{
+			std::make_unique<Sequencer>(), std::make_unique<Sequencer>(), std::make_unique<Sequencer>()});
 		for(auto& step : m_playingStep)
 			step = -1;
 		for(auto& step : m_playingRowStep)
@@ -1088,11 +1088,11 @@ namespace elektron::drums
 		publishSequencer();
 	}
 
-	// The triple buffer's writer: the spare takes the edits, then changes places with the middle, marked Fresh
+	// The triple buffer's writer: the spare takes the edits, then is published
 	void Processor::publishSequencer()
 	{
-		m_sequencers[static_cast<size_t>(m_spare)]->copyEdits(*m_edited);
-		m_spare = m_middle.exchange(m_spare | Fresh, std::memory_order_acq_rel) & 3;
+		m_sequencers->spare().copyEdits(*m_edited);
+		m_sequencers->publish();
 		m_lockSamplesDue = true;
 	}
 
@@ -1749,13 +1749,7 @@ namespace elektron::drums
 	void Processor::stopAudition()
 	{
 		// An empty sample's mail: the audio thread plays none
-		auto mail = std::make_unique<SampleMail>();
-		mail->serial = ++m_sampleSerial;
-		auto* sent = mail.get();
-		m_auditionFlight.push_back(std::move(mail));
-		if(const auto* old = m_auditionMail.exchange(sent, std::memory_order_acq_rel))
-			m_auditionFlight.erase(std::find_if(m_auditionFlight.begin(), m_auditionFlight.end(),
-				[old](const auto& _m) { return _m.get() == old; }));
+		m_auditionBox.post(SampleMail{});
 		m_auditionProgress.store(-1, std::memory_order_relaxed);
 		pruneSamples();
 	}
@@ -1763,14 +1757,9 @@ namespace elektron::drums
 	// m_auditioned to the audio thread, which plays it from its next block
 	void Processor::sendAudition()
 	{
-		auto mail = std::make_unique<SampleMail>();
-		mail->sample = *m_auditioned;
-		mail->serial = ++m_sampleSerial;
-		auto* sent = mail.get();
-		m_auditionFlight.push_back(std::move(mail));
-		if(const auto* old = m_auditionMail.exchange(sent, std::memory_order_acq_rel))
-			m_auditionFlight.erase(std::find_if(m_auditionFlight.begin(), m_auditionFlight.end(),
-				[old](const auto& _m) { return _m.get() == old; }));
+		SampleMail mail;
+		mail.sample = *m_auditioned;
+		m_auditionBox.post(std::move(mail));
 		pruneSamples();
 	}
 
@@ -1837,17 +1826,7 @@ namespace elektron::drums
 	void Processor::publishSlices(const int _track)
 	{
 		const auto t = static_cast<size_t>(_track);
-		auto mail = std::make_unique<SliceMail>();
-		mail->slices = m_slices[t];
-		mail->serial = ++m_sliceSerial;
-		auto* sent = mail.get();
-		auto& flight = m_sliceFlight[t];
-		flight.push_back(std::move(mail));
-		if(const auto* old = m_sliceMail[t].exchange(sent, std::memory_order_acq_rel))
-			flight.erase(std::find_if(flight.begin(), flight.end(), [old](const auto& _m) { return _m.get() == old; }));
-		const uint32_t done = m_sliceDone[t].load(std::memory_order_acquire);
-		flight.erase(std::remove_if(flight.begin(), flight.end(),
-			[done, sent](const auto& _m) { return _m->serial <= done && _m.get() != sent; }), flight.end());
+		m_sliceBox[t].post(m_slices[t]);
 	}
 
 	Slices Processor::slicesIn(const juce::XmlElement& _xml, const int _track)
@@ -1865,21 +1844,16 @@ namespace elektron::drums
 	}
 
 	// A copy of the Track's sample, an empty one for none, in its mailbox. One the audio thread had not taken yet goes at
-	// once; one it took, once it has given the engine that one or a later one
+	// once; one it took, once it has given the engine that one
 	void Processor::publishSample(const int _track)
 	{
 		const auto t = static_cast<size_t>(_track);
-		auto mail = std::make_unique<SampleMail>();
+		SampleMail mail;
 		if(m_samples[t])
-			mail->sample = *m_samples[t];
-		mail->serial = ++m_sampleSerial;
-		mail->hash = sampleHash(m_samples[t].get());
-		holdSource(&mail->sample);
-		auto* sent = mail.get();
-		auto& flight = m_sampleFlight[t];
-		flight.push_back(std::move(mail));
-		if(const auto* old = m_sampleMail[t].exchange(sent, std::memory_order_acq_rel))
-			flight.erase(std::find_if(flight.begin(), flight.end(), [old](const auto& _m) { return _m.get() == old; }));
+			mail.sample = *m_samples[t];
+		mail.hash = sampleHash(m_samples[t].get());
+		holdSource(&mail.sample);
+		m_sampleBox[t].post(std::move(mail));
 		pruneSamples();
 	}
 
@@ -1906,17 +1880,9 @@ namespace elektron::drums
 		// A source only this list holds: no Sample, mail, Kit or engine has it
 		m_heldSources.erase(std::remove_if(m_heldSources.begin(), m_heldSources.end(),
 			[](const auto& _s) { return _s.use_count() == 1; }), m_heldSources.end());
-		for(size_t t = 0; t < m_sampleFlight.size(); ++t)
-		{
-			const uint32_t done = m_sampleDone[t].load(std::memory_order_acquire);
-			auto& flight = m_sampleFlight[t];
-			flight.erase(std::remove_if(flight.begin(), flight.end(), [done](const auto& _m) { return _m->serial <= done; }),
-				flight.end());
-		}
-		// The auditions before the one playing: the audio thread took them all in order, and holds the last alone
-		const uint32_t held = m_auditionHeld.load(std::memory_order_acquire);
-		m_auditionFlight.erase(std::remove_if(m_auditionFlight.begin(), m_auditionFlight.end(),
-			[held](const auto& _m) { return _m->serial < held; }), m_auditionFlight.end());
+		for(auto& box : m_sampleBox)
+			box.prune();
+		m_auditionBox.prune();
 	}
 
 	juce::File Processor::dataFolder()
@@ -2339,50 +2305,39 @@ namespace elektron::drums
 		if(!m_engine)
 		{
 			_buffer.clear();
-			m_blocksDone.fetch_add(1, std::memory_order_acq_rel);
+			m_preparedRetired.blockDone();
 			return;
 		}
 		const uint32_t serial = m_stateSerial.load(std::memory_order_acquire);
 		sync(serial != m_stateSeen);
 		m_stateSeen = serial;
 
-		// The sequencer published last, which carries on from where the one it replaces stands: the triple buffer's reader
-		if(m_middle.load(std::memory_order_acquire) & Fresh)
+		// The sequencer published last, which carries on from where the one it replaces stands, copied out before that
+		// one goes back to the message thread
+		if(m_sequencers->fresh())
 		{
-			const int old = m_playingIndex;
-			m_playingIndex = m_middle.exchange(old, std::memory_order_acq_rel) & 3;
-			m_sequencers[static_cast<size_t>(m_playingIndex)]->takePlayback(*m_sequencers[static_cast<size_t>(old)]);
+			const auto playback = m_sequencers->reading().playback();
+			m_sequencers->move();
+			m_sequencers->reading().takePlayback(playback);
 		}
-		auto& sequencer = *m_sequencers[static_cast<size_t>(m_playingIndex)];
+		auto& sequencer = m_sequencers->reading();
 
 		// The samples published since the last block
-		for(size_t t = 0; t < m_sampleMail.size(); ++t)
-		{
-			if(!m_sampleMail[t].load(std::memory_order_acquire))
-				continue;
-			if(auto* mail = m_sampleMail[t].exchange(nullptr, std::memory_order_acq_rel))
+		for(size_t t = 0; t < m_sampleBox.size(); ++t)
+			m_sampleBox[t].take([this, t](SampleMail& _mail)
 			{
-				giveSample(static_cast<int>(t), mail->sample.pcm.empty() ? nullptr : &mail->sample);
-				m_engineSampleHash[t] = mail->hash;
-				m_sampleDone[t].store(mail->serial, std::memory_order_release);
-			}
-		}
+				giveSample(static_cast<int>(t), _mail.sample.pcm.empty() ? nullptr : &_mail.sample);
+				m_engineSampleHash[t] = _mail.hash;
+			});
 		for(int t = 0; t < Tracks; ++t)
 			m_engine->setLayerRytmEnd(t, m_rytmEnds[static_cast<size_t>(t)].load(std::memory_order_relaxed));
-		for(size_t t = 0; t < m_sliceMail.size(); ++t)
-			if(m_sliceMail[t].load(std::memory_order_acquire))
-				if(auto* mail = m_sliceMail[t].exchange(nullptr, std::memory_order_acq_rel))
-				{
-					m_engine->setSlices(static_cast<int>(t), mail->slices);
-					m_sliceDone[t].store(mail->serial, std::memory_order_release);
-				}
-		if(m_auditionMail.load(std::memory_order_acquire))
-			if(auto* mail = m_auditionMail.exchange(nullptr, std::memory_order_acq_rel))
-			{
-				m_auditionPlaying = mail->sample.pcm.empty() ? nullptr : &mail->sample;
-				m_auditionAt = 0;
-				m_auditionHeld.store(mail->serial, std::memory_order_release);
-			}
+		for(size_t t = 0; t < m_sliceBox.size(); ++t)
+			m_sliceBox[t].take([this, t](const Slices& _slices) { m_engine->setSlices(static_cast<int>(t), _slices); });
+		m_auditionBox.take([this](SampleMail& _mail)
+		{
+			m_auditionPlaying = _mail.sample.pcm.empty() ? nullptr : &_mail.sample;
+			m_auditionAt = 0;
+		});
 
 		// A pattern asked for by the parameter or a program change
 		if(const int asked = m_pattern->get() - 1; asked != m_patternAsked)
@@ -2570,7 +2525,7 @@ namespace elektron::drums
 		m_fillPlaying.store(sequencer.fillPlaying(), std::memory_order_relaxed);
 		m_liveTracks.store(m_engine->liveTracks(), std::memory_order_relaxed);
 		// After the Kit read ahead it may have loaded: the message thread frees a replaced one once it sees this
-		m_blocksDone.fetch_add(1, std::memory_order_acq_rel);
+		m_preparedRetired.blockDone();
 	}
 
 	// The parameters by ID, all but the relays or a Kit's, and the Tracks' samples, in elements of their own
@@ -3235,17 +3190,15 @@ namespace elektron::drums
 					kit->xml = std::move(xml);
 				}
 			m_prepared[static_cast<size_t>(s)].store(kit.get(), std::memory_order_release);
-			// The blocks done counted after the store: a block that still reads the old one ends past this count
-			if(owned)
-				m_preparedRetired.emplace_back(std::move(owned), m_blocksDone.load(std::memory_order_acquire));
+			// Retired after the store: a block that still reads the old one ends past the count it takes
+			m_preparedRetired.retire(std::move(owned));
 			owned = std::move(kit);
 		}
 		// A block that read a replaced one has ended once one more is done than when it was replaced; the one it may have
-		// loaded taken first
-		const uint64_t done = m_blocksDone.load(std::memory_order_acquire);
+		// loaded taken first, with the count read before
+		const uint64_t done = m_preparedRetired.blocks();
 		takeKitSwitch();
-		m_preparedRetired.erase(std::remove_if(m_preparedRetired.begin(), m_preparedRetired.end(),
-			[done](const auto& _r) { return done > _r.second; }), m_preparedRetired.end());
+		m_preparedRetired.prune(done);
 	}
 
 	// The audio thread loaded a pattern's Kit: it is the Kit played, its samples the Tracks'

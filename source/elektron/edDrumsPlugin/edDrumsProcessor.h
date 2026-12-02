@@ -11,6 +11,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "edDrumsEngine.h"
+#include "edDrumsHandoff.h"
 #include "edDrumsHitPreview.h"
 #include "edDrumsKits.h"
 #include "edDrumsLockerImport.h"
@@ -420,11 +421,10 @@ namespace elektron::drums
 			std::array<Watched, parameters::LayerValues> layer{};	// the sample layer's
 		};
 
-		// A sample on its way to the audio thread, numbered in the order published
+		// A sample on its way to the audio thread (a Track's, or the audition)
 		struct SampleMail
 		{
 			Sample sample;
-			uint32_t serial = 0;
 			uint64_t hash = 0;		// sampleHash's
 		};
 
@@ -445,12 +445,6 @@ namespace elektron::drums
 			std::unique_ptr<juce::XmlElement> xml;
 		};
 
-		// A Track's slices on their way to the audio thread, as a SampleMail
-		struct SliceMail
-		{
-			Slices slices;
-			uint32_t serial = 0;
-		};
 		void publishSlices(int _track);
 		// The slices a state or a Kit holds for _track, as writeSound writes them: none where it has none
 		static Slices slicesIn(const juce::XmlElement& _xml, int _track);
@@ -578,20 +572,14 @@ namespace elektron::drums
 		std::atomic<bool> m_reread{false};	// the audio thread changed parameters: the host reads them again
 		juce::AudioParameterInt* m_pattern = nullptr;
 
-		// Each Track's sample, the message thread's; the mail the audio thread takes at its next block, and the serial of
-		// the last it gave the engine; what the message thread published that the audio thread may still read
+		// Each Track's sample and slices, the message thread's; their mailboxes to the audio thread, which gives the
+		// engine what it takes at its next block (the engine copies them: a mail goes once taken)
 		std::array<std::unique_ptr<Sample>, SampleSlots> m_samples;
-		std::array<std::atomic<SampleMail*>, SampleSlots> m_sampleMail{};
-		std::array<std::atomic<uint32_t>, SampleSlots> m_sampleDone{};
-		std::array<std::vector<std::unique_ptr<SampleMail>>, SampleSlots> m_sampleFlight;
+		std::array<handoff::Mailbox<SampleMail, handoff::Hold::WhileTaking>, SampleSlots> m_sampleBox;
 		std::array<Slices, Tracks> m_slices{};
-		std::array<std::atomic<SliceMail*>, Tracks> m_sliceMail{};
-		std::array<std::atomic<uint32_t>, Tracks> m_sliceDone{};
-		std::array<std::vector<std::unique_ptr<SliceMail>>, Tracks> m_sliceFlight;
+		std::array<handoff::Mailbox<Slices, handoff::Hold::WhileTaking>, Tracks> m_sliceBox;
 		// setRytmEnd; the audio thread gives the engine each block, and a pattern's Kit switched there sets them
 		std::array<std::atomic<bool>, Tracks> m_rytmEnds{};
-		uint32_t m_sliceSerial = 0;
-		uint32_t m_sampleSerial = 0;
 		std::array<juce::String, SampleSlots> m_sampleRefs;	// the fingerprints
 		// The values the engine's VINTAGE grain reads where they lie (Sample::source): the message thread holds every one it
 		// may be given (a mail's, a prepared Kit's, the Tracks') and drops one once nothing else holds it; the audio thread
@@ -625,23 +613,18 @@ namespace elektron::drums
 		uint32_t m_imports = 0;
 		bool m_libraryFromWords = false;
 
-		// The audition, the same way: the message thread's copy, the mail; the serial of the one the audio thread plays,
-		// whose mail stays until a later one is taken; where it stands, nullptr when it has ended
+		// The audition: the message thread's copy, its mailbox (the audio thread plays the mail in place, which stays
+		// until a later one is taken); where it stands, nullptr when it has ended
 		std::unique_ptr<Sample> m_auditioned;
-		std::atomic<SampleMail*> m_auditionMail{nullptr};
-		std::atomic<uint32_t> m_auditionHeld{0};
-		std::vector<std::unique_ptr<SampleMail>> m_auditionFlight;
+		handoff::Mailbox<SampleMail, handoff::Hold::UntilReplaced> m_auditionBox;
 		const Sample* m_auditionPlaying = nullptr;
 		double m_auditionAt = 0;
 		std::atomic<float> m_auditionProgress{-1};
 
-		// The sequencer: the message thread's copy, and three that change hands without a lock, a triple buffer: the
-		// audio thread plays m_playing, the message thread fills m_spare, m_middle holds the third, Fresh when published
-		static constexpr int Fresh = 4;
+		// The sequencer: the message thread's copy, and three that change hands without a lock: the audio thread plays
+		// the triple buffer's reading one, the message thread fills its spare
 		std::unique_ptr<Sequencer> m_edited;
-		std::array<std::unique_ptr<Sequencer>, 3> m_sequencers;
-		int m_playingIndex = 0, m_spare = 1;
-		std::atomic<int> m_middle{2};
+		std::unique_ptr<handoff::TripleBuffer<Sequencer>> m_sequencers;
 		Events m_events;
 		int m_patternAsked = 0;
 
@@ -712,13 +695,12 @@ namespace elektron::drums
 		int m_kitFollow = 0;		// the timer's ticks since it last followed the Bank
 
 		// The Kits read ahead for the patterns' starts: the message thread's, by Slot; the pointers the audio thread
-		// reads; the ones replaced, each with the blocks done when it was, freed once a block has ended since; the one
-		// the audio thread loaded last, which the message thread takes; the blocks processed
+		// reads; the ones replaced, freed once a block has ended since (the audio thread counts its blocks there); the
+		// one the audio thread loaded last, which the message thread takes
 		std::array<std::unique_ptr<PreparedKit>, KitSlots> m_preparedKits;
 		std::array<std::atomic<PreparedKit*>, KitSlots> m_prepared{};
-		std::vector<std::pair<std::unique_ptr<PreparedKit>, uint64_t>> m_preparedRetired;
+		handoff::Retirement<PreparedKit> m_preparedRetired;
 		std::atomic<PreparedKit*> m_kitSwitched{nullptr};
-		std::atomic<uint64_t> m_blocksDone{0};
 		std::array<uint64_t, SampleSlots> m_engineSampleHash{};	// the audio thread's: the samples it gave the engine
 
 		std::unique_ptr<TrackSounds> m_trackSounds;

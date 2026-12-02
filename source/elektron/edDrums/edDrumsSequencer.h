@@ -240,8 +240,12 @@ namespace elektron::drums
 		static std::vector<uint8_t> patternMidi(const Pattern& _pattern, uint32_t _seed);
 
 		// For a plug-in that edits one copy and plays another: the patterns, mutes, seed and fill of _from (allocates),
-		// and where _from's playback stands (allocates nothing), which a copy that takes over from it carries on from
+		// and where _from's playback stands (allocates nothing), which a copy that takes over from it carries on from;
+		// copied out first where _from may be written once given back (handoff::TripleBuffer)
 		void copyEdits(const Sequencer& _from);
+		struct Playback;
+		Playback playback() const;
+		void takePlayback(const Playback& _from);
 		void takePlayback(const Sequencer& _from);
 
 	private:
@@ -308,5 +312,21 @@ namespace elektron::drums
 		int m_retrigCount = 0;
 		std::array<Off, MaxOffs> m_offs;
 		int m_offCount = 0;
+
+	public:
+		struct Playback
+		{
+			std::array<bool, SeqTracks> last{};
+			bool playing = false;
+			int current = 0, requested = -1;
+			bool chainOn = false;
+			int chainSlot = 0;
+			double expected = 0, patternStart = 0;
+			int64_t pass = 0;
+			std::array<Retrig, MaxRetrigs> retrigs{};
+			int retrigCount = 0;
+			std::array<Off, MaxOffs> offs{};
+			int offCount = 0;
+		};
 	};
 }

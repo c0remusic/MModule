@@ -146,6 +146,13 @@ if(BUILD_TESTING)
 	add_test(NAME edDrumsSampleLockTest COMMAND edDrumsSampleLockTest)
 	set_tests_properties(edDrumsSampleLockTest PROPERTIES TIMEOUT 120)
 
+	# The hand-offs between the message thread and the audio thread (ticket 30 of the v1 map), each under stress on two
+	# threads; header-only
+	add_executable(edDrumsHandoffTest edDrumsHandoffTest.cpp)
+	set_property(TARGET edDrumsHandoffTest PROPERTY FOLDER "Elektron/test")
+	add_test(NAME edDrumsHandoffTest COMMAND edDrumsHandoffTest)
+	set_tests_properties(edDrumsHandoffTest PROPERTIES TIMEOUT 60)
+
 	# The Hit preview (ticket 37 of the v2 map): the engine's Hit, the latest request alone, its cost; no flash image
 	add_executable(edDrumsHitPreviewTest edDrumsHitPreviewTest.cpp)
 	target_link_libraries(edDrumsHitPreviewTest PRIVATE edDrums)
