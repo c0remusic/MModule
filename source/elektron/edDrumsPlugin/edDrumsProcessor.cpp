@@ -157,6 +157,35 @@ namespace elektron::drums
 			return static_cast<int>(std::find(_list.begin(), _list.end(), machine) - _list.begin());
 		}
 
+		// A parameter that sets its bit of a dirty word as its value is set, notified or not, on whatever thread sets
+		// it: what reads it knows to read it again (Processor::syncSound)
+		struct Marking
+		{
+			virtual ~Marking() = default;
+		};
+
+		template<typename Parameter, typename Value>
+		class Marked final : public Parameter, public Marking
+		{
+		public:
+			template<typename... Args>
+			Marked(std::atomic<uint32_t>& _dirty, const uint32_t _bit, Args&&... _args)
+				: Parameter(std::forward<Args>(_args)...), m_dirty(_dirty), m_bit(_bit)
+			{
+			}
+
+		private:
+			void valueChanged(Value) override { m_dirty.fetch_or(m_bit, std::memory_order_release); }
+			std::atomic<uint32_t>& m_dirty;
+			const uint32_t m_bit;
+		};
+		using MarkedInt = Marked<juce::AudioParameterInt, int>;
+		using MarkedChoice = Marked<juce::AudioParameterChoice, int>;
+		using MarkedFloat = Marked<juce::AudioParameterFloat, float>;
+		using MarkedBool = Marked<juce::AudioParameterBool, bool>;
+
+		bool marks(const juce::AudioProcessorParameter* _p) { return dynamic_cast<const Marking*>(_p) != nullptr; }
+
 		void setQuietly(juce::RangedAudioParameter& _parameter, const float _value)
 		{
 			static_cast<juce::AudioProcessorParameter&>(_parameter).setValue(_parameter.convertTo0to1(_value));
@@ -361,11 +390,13 @@ namespace elektron::drums
 			return _xml && _xml->getIntAttribute("chainOn") != 0 && !chain.empty();
 		}
 
-		juce::AudioParameterInt* intParameter(const juce::String& _id, const juce::String& _name, const int _max,
-			const int _default, const bool _automatable = true,
+		juce::AudioParameterInt* intParameter(std::atomic<uint32_t>& _dirty, const uint32_t _bit,
+			const juce::String& _id,
+			const juce::String& _name, const int _max, const int _default, const bool _automatable = true,
 			const juce::AudioParameterIntAttributes& _attributes = juce::AudioParameterIntAttributes())
 		{
-			return new juce::AudioParameterInt({_id, 1}, _name, 0, _max, _default, _attributes.withAutomatable(_automatable));
+			return new MarkedInt(_dirty, _bit, juce::ParameterID{_id, 1}, _name, 0, _max, _default,
+				_attributes.withAutomatable(_automatable));
 		}
 
 		// The value's text in its unit, parameters::valueText's, for the parameter _prefix + _id, the others it depends on
@@ -473,42 +504,7 @@ namespace elektron::drums
 		// The host makes the instrument on its message thread: the old data folder's files come over before anything
 		// reads the new one
 		migrateData(legacyDataFolder(), dataFolder());
-		// Nothing leaves the constructor: the words the Locker keeps (ticket 20), else an image found, else the
-		// sampled words are the house's, or silence
-		try
-		{
-			ImageWords words;
-			LockerImport::takeOldWords(dataFolder());
-			if(LockerImport::readWords(LockerImport::wordsFile(dataFolder()), words))
-			{
-				m_library = std::make_unique<Library>(words);
-				m_libraryFromWords = true;
-			}
-		}
-		catch(const std::exception&)
-		{
-		}
-		try
-		{
-			if(!m_library)
-			{
-				const auto image = Library::findFlashImage(dataFolder().getChildFile("roms").getFullPathName().toStdString());
-				m_library = image.empty() ? std::make_unique<Library>() : std::make_unique<Library>(image);
-			}
-		}
-		catch(const std::exception&)
-		{
-			m_library = std::make_unique<Library>();
-		}
-		// FMD CHORD's waves from the user's Model:Cycles OS in the roms folder, else it plays silence
-		try
-		{
-			const auto file = dataFolder().getChildFile("roms").getChildFile(Library::ChordSection3Name);
-			m_library->chord = Library::loadChordWaves(std::filesystem::path(file.getFullPathName().toWideCharPointer()));
-		}
-		catch(const std::exception&)
-		{
-		}
+		m_library = sharedLibrary(m_libraryFromWords);
 		// The Locker's FACTORY: the factory bank's slots that hold a sample, by what their directory entries say
 		for(int slot = 1; slot <= FactorySlots && !m_library->directory.empty(); ++slot)
 		{
@@ -535,26 +531,28 @@ namespace elektron::drums
 			const auto name = juce::String::formatted("T%02d ", t + 1);
 			auto& p = m_tracks[static_cast<size_t>(t)];
 			const int machine = defaultMachine(m_machines, t);
-			p.machine = new juce::AudioParameterChoice({id + "machine", 1}, name + "Machine", names, machine,
-				juce::AudioParameterChoiceAttributes().withAutomatable(false));
+			const uint32_t bit = trackDirty(t);
+			p.machine = new MarkedChoice(m_dirty, bit, juce::ParameterID{id + "machine", 1}, name + "Machine", names,
+				machine, juce::AudioParameterChoiceAttributes().withAutomatable(false));
 			add(p.machine, Section::Machine, t);
 			m_machineSeen[static_cast<size_t>(t)] = machine;
 			const auto machineDefaults = allDefaults(m_machines[static_cast<size_t>(machine)]);
 			for(int i = 0; i < 8; ++i)
 			{
-				p.values[static_cast<size_t>(i)] = intParameter(id + "m" + juce::String(i + 1),
+				p.values[static_cast<size_t>(i)] = intParameter(m_dirty, bit, id + "m" + juce::String(i + 1),
 					name + "Machine " + juce::String(i + 1), 127, machineDefaults[static_cast<size_t>(i)], true,
 					machineUnits(t, i));
 				add(p.values[static_cast<size_t>(i)], Section::Machine, t);
 			}
-			add(p.note = intParameter(id + "note", name + "Note", 127, DefaultNote, true, unitsOf(this, id, "note", 0, 127)),
-				Section::Machine, t);
-			add(p.level = intParameter(id + "level", name + "Level", 127, DefaultLevel, true,
+			add(p.note = intParameter(m_dirty, bit, id + "note", name + "Note", 127, DefaultNote, true,
+				unitsOf(this, id, "note", 0, 127)), Section::Machine, t);
+			add(p.level = intParameter(m_dirty, bit, id + "level", name + "Level", 127, DefaultLevel, true,
 				unitsOf(this, id, "level", 0, 127)), Section::Amp, t);
-			add(p.pan = intParameter(id + "pan", name + "Pan", 127, Centre, true, unitsOf(this, id, "pan", 0, 127)),
-				Section::Amp, t);
-			add(p.output = intParameter(id + "output", name + "Out", Outputs - 1, 0), Section::Sends, t);
-			add(p.chokes = intParameter(id + "chokes", name + "Chokes", 0xffff, 0, false), Section::Machine, t);
+			add(p.pan = intParameter(m_dirty, bit, id + "pan", name + "Pan", 127, Centre, true,
+				unitsOf(this, id, "pan", 0, 127)), Section::Amp, t);
+			add(p.output = intParameter(m_dirty, bit, id + "output", name + "Out", Outputs - 1, 0), Section::Sends, t);
+			add(p.chokes = intParameter(m_dirty, bit, id + "chokes", name + "Chokes", 0xffff, 0, false),
+				Section::Machine, t);
 		}
 		// The host's tempo where its playhead gives one, else this
 		m_tempo = new juce::AudioParameterFloat({"tempo", 1}, "Tempo", juce::NormalisableRange<float>(30.0f, 300.0f),
@@ -595,8 +593,9 @@ namespace elektron::drums
 					// HZ, an LFO free of the tempo: the Syntakt's go from 1/256 Hz to 504 Hz
 					juce::NormalisableRange<float> range(0.01f, 500.0f);
 					range.setSkewForCentre(2.0f);
-					p.lfo[l][i].parameter = add(new juce::AudioParameterFloat({lfoId + lfoSpecs[i].id, 1},
-						lfoName + lfoSpecs[i].name, range, static_cast<float>(lfo[i]), rateUnits()), section, t);
+					p.lfo[l][i].parameter = add(new MarkedFloat(m_dirty, trackDirty(t),
+						juce::ParameterID{lfoId + lfoSpecs[i].id, 1}, lfoName + lfoSpecs[i].name, range,
+						static_cast<float>(lfo[i]), rateUnits()), section, t);
 					m_watched.push_back(&p.lfo[l][i]);
 				}
 			}
@@ -625,8 +624,8 @@ namespace elektron::drums
 			// A delay time of 1 / Hz in place of TIME's, 0 TIME's (Sends::setDelayFree)
 			juce::NormalisableRange<float> range(0.0f, 1378.125f);
 			range.setSkewForCentre(4.0f);
-			m_delayFree.parameter = add(new juce::AudioParameterFloat({"delay_free", 1}, "Delay Free Rate", range, 0.0f,
-				rateUnits()), Section::Effects);
+			m_delayFree.parameter = add(new MarkedFloat(m_dirty, SharedDirty, juce::ParameterID{"delay_free", 1},
+				"Delay Free Rate", range, 0.0f, rateUnits()), Section::Effects);
 			m_watched.push_back(&m_delayFree);
 		}
 		for(size_t i = 0; i < m_chorus.size(); ++i)
@@ -650,7 +649,7 @@ namespace elektron::drums
 			const auto machineDefaults = allDefaults(m_machines[static_cast<size_t>(defaultMachine(m_machines, t))]);
 			for(int i = 8; i < MachineParameters; ++i)
 			{
-				p.values[static_cast<size_t>(i)] = intParameter(id + "m" + juce::String(i + 1),
+				p.values[static_cast<size_t>(i)] = intParameter(m_dirty, trackDirty(t), id + "m" + juce::String(i + 1),
 					name + "Machine " + juce::String(i + 1), 127, machineDefaults[static_cast<size_t>(i)], true,
 					machineUnits(t, i));
 				add(p.values[static_cast<size_t>(i)], Section::Machine, t);
@@ -763,6 +762,19 @@ namespace elektron::drums
 		m_gestures.assign(static_cast<size_t>(getParameters().size()), 0);
 		m_liveLocks.reserve(LiveNotes);
 		addListener(&m_liveListener);
+		// Every parameter syncSound reads sets its bit as it changes, or syncSound reads them all at each block
+		m_allMarked = std::all_of(m_watched.begin(), m_watched.end(), [](const Watched* _w)
+		{
+			return marks(_w->parameter);
+		});
+		for(const auto& p : m_tracks)
+		{
+			m_allMarked = m_allMarked && marks(p.machine) && marks(p.note) && marks(p.level) && marks(p.pan)
+				&& marks(p.output) && marks(p.chokes);
+			for(const auto* v : p.values)
+				m_allMarked = m_allMarked && marks(v);
+		}
+		jassert(m_allMarked);
 
 		// A Kit holds every parameter but the Global ones and the relays
 		const auto& global = ids(Section::Global);
@@ -818,16 +830,18 @@ namespace elektron::drums
 		const juce::String& _name, const int _default, const Section _section, const int _track)
 	{
 		juce::RangedAudioParameter* p;
+		const uint32_t bit = trackDirty(_track);
+		const juce::ParameterID id{_id, 1};
 		if(_spec.toggle)
-			p = new juce::AudioParameterBool({_id, 1}, _name, _default != 0);
+			p = new MarkedBool(m_dirty, bit, id, _name, _default != 0);
 		else if(_spec.choices)
-			p = new juce::AudioParameterChoice({_id, 1}, _name, juce::StringArray::fromTokens(_spec.choices, "|", ""),
+			p = new MarkedChoice(m_dirty, bit, id, _name, juce::StringArray::fromTokens(_spec.choices, "|", ""),
 				_default);
 		else
 		{
 			// A Track's ID after its "tNN_"
 			const auto prefix = _track >= 0 ? _id.substring(0, 4) : juce::String();
-			p = new juce::AudioParameterInt({_id, 1}, _name, _spec.min, _spec.max, _default,
+			p = new MarkedInt(m_dirty, bit, id, _name, _spec.min, _spec.max, _default,
 				unitsOf(this, prefix, _id.substring(prefix.length()).toStdString(), _spec.min, _spec.max));
 		}
 		_watched.parameter = add(p, _section, _track);
@@ -1885,6 +1899,90 @@ namespace elektron::drums
 		m_auditionBox.prune();
 	}
 
+	std::shared_ptr<Library> Processor::readLibrary(bool& _fromWords)
+	{
+		// Nothing leaves the constructor: the words the Locker keeps (ticket 20), else an image found, else the
+		// sampled words are the house's, or silence
+		std::shared_ptr<Library> library;
+		_fromWords = false;
+		try
+		{
+			ImageWords words;
+			if(LockerImport::readWords(LockerImport::wordsFile(dataFolder()), words))
+			{
+				library = std::make_shared<Library>(words);
+				_fromWords = true;
+			}
+		}
+		catch(const std::exception&)
+		{
+		}
+		try
+		{
+			if(!library)
+			{
+				const auto image = Library::findFlashImage(
+					dataFolder().getChildFile("roms").getFullPathName().toStdString());
+				library = image.empty() ? std::make_shared<Library>() : std::make_shared<Library>(image);
+			}
+		}
+		catch(const std::exception&)
+		{
+			library = std::make_shared<Library>();
+		}
+		// FMD CHORD's waves from the user's Model:Cycles OS in the roms folder, else it plays silence
+		try
+		{
+			const auto file = dataFolder().getChildFile("roms").getChildFile(Library::ChordSection3Name);
+			library->chord = Library::loadChordWaves(std::filesystem::path(file.getFullPathName().toWideCharPointer()));
+		}
+		catch(const std::exception&)
+		{
+		}
+		return library;
+	}
+
+	std::shared_ptr<Library> Processor::sharedLibrary(bool& _fromWords)
+	{
+		try
+		{
+			LockerImport::takeOldWords(dataFolder());
+		}
+		catch(const std::exception&)
+		{
+		}
+		// What it is read from: the data folder, the Locker's words, the roms folder's files, each by its size and
+		// time (where md::fw::findFlashImage looks besides, a process does not see change)
+		const auto data = dataFolder();
+		juce::String source = data.getFullPathName();
+		const auto stamp = [&source](const juce::File& _file)
+		{
+			source << "|" << _file.getFileName() << "," << _file.getSize() << ","
+				<< _file.getLastModificationTime().toMilliseconds();
+		};
+		stamp(LockerImport::wordsFile(data));
+		auto roms = data.getChildFile("roms").findChildFiles(juce::File::findFiles, false);
+		roms.sort();
+		for(const auto& file : roms)
+			stamp(file);
+
+		static std::mutex mutex;
+		static juce::String readFrom;
+		static std::weak_ptr<Library> read;
+		static bool readFromWords = false;
+		const std::lock_guard lock(mutex);
+		if(auto library = read.lock(); library && readFrom == source)
+		{
+			_fromWords = readFromWords;
+			return library;
+		}
+		auto library = readLibrary(_fromWords);
+		readFrom = source;
+		read = library;
+		readFromWords = _fromWords;
+		return library;
+	}
+
 	juce::File Processor::dataFolder()
 	{
 		// As the stack's: GEARMULATOR_DATA_ROOT in place of Documents, which tests set to a folder of their own
@@ -2131,6 +2229,7 @@ namespace elektron::drums
 		// A new engine knows nothing yet, and holds no family's chain
 		for(auto* w : m_watched)
 			w->due = true;
+		m_dirty.store(AllDirty, std::memory_order_release);
 		m_engineFamily.fill(Family::Off);
 		// ... no Lock, and the Tracks' samples, which a mail still on its way gives it again
 		m_locks.forgetAll();
@@ -2156,9 +2255,14 @@ namespace elektron::drums
 	void Processor::syncSound(const bool _hostIsTruth)
 	{
 		auto& e = *m_engine;
+		// What changed since the last block, every Track where a state gave the values (or a parameter would not tell)
+		uint32_t dirty = m_dirty.exchange(0, std::memory_order_acquire);
+		if(_hostIsTruth || !m_allMarked)
+			dirty = AllDirty;
 		for(int t = 0; t < Tracks; ++t)
 		{
 			auto& p = m_tracks[static_cast<size_t>(t)];
+			bool give = (dirty & trackDirty(t)) != 0;
 
 			const int choice = p.machine->getIndex();
 			const auto& machine = m_machines[static_cast<size_t>(choice)];
@@ -2170,11 +2274,13 @@ namespace elektron::drums
 				engineFamily = machine.family;
 				m_chainHeld[static_cast<size_t>(t)] = parameters::valuesOf(parameters::familyChain(machine));
 				p.chain[0].due = true;
+				give = true;
 			}
 			// Machine 1-8 move to a new machine's defaults, which the host reads, unless a state gave them; a machine of
 			// another family brings its family's chain, which the chain's parameters take in the same way
 			if(choice != m_machineSeen[static_cast<size_t>(t)])
 			{
+				give = true;
 				m_machineSeen[static_cast<size_t>(t)] = choice;
 				auto& family = m_chainFamily[static_cast<size_t>(t)];
 				const bool newChain = machine.family != Family::Off && machine.family != family;
@@ -2193,13 +2299,16 @@ namespace elektron::drums
 					m_reread = true;
 				}
 			}
+			if(!give)
+				continue;
 			PlayedValues played{*this};
 			giveTrack(e, t, p, played, &m_chainHeld[static_cast<size_t>(t)]);
 			// Where the Track sounds and what it cuts: the Track's, not its sound's (soundSuffix)
 			e.setOutput(t, p.output->get());
 			e.setChokes(t, static_cast<uint32_t>(p.chokes->get()));
 		}
-		syncShared();
+		if(dirty & SharedDirty)
+			syncShared();
 	}
 
 	void Processor::sync(const bool _hostIsTruth)
@@ -2940,6 +3049,7 @@ namespace elektron::drums
 		p.accent.due = true;
 		p.repeatSync.due = true;
 		p.layer[0].due = true;
+		m_dirty.fetch_or(trackDirty(_track), std::memory_order_release);
 	}
 
 	void Processor::readSound(const juce::XmlElement& _xml, const bool _all)

@@ -18,6 +18,7 @@
 #endif
 
 #include "edDrumsEditor.h"
+#include "edDrumsHitPreview.h"
 
 namespace
 {
@@ -146,6 +147,27 @@ namespace
 	void run()
 	{
 		const double start = privateMb();
+		{
+			// What the sampled data an instance reads at load costs, the flash image's if there is one
+			const auto opening = Clock::now();
+			const auto image = Library::findFlashImage({});
+			const auto library = image.empty() ? std::make_unique<Library>() : std::make_unique<Library>(image);
+			std::printf("library: %.1f MB, read in %.1f ms (%s)\n", privateMb() - start, usSince(opening) / 1000,
+				image.empty() ? "no flash image" : "the flash image");
+			// A preview's engine, made fresh for each render (HitPreview), and a Hit rendered on it
+			const auto built = Clock::now();
+			for(int i = 0; i < 10; ++i)
+				Engine engine(*library);
+			const double build = usSince(built) / 10000;
+			const auto rendered = Clock::now();
+			for(int i = 0; i < 10; ++i)
+			{
+				Engine engine(*library);
+				HitPreview::render(engine, 0);
+			}
+			std::printf("a preview: %.2f ms to make its engine, %.2f ms with a Hit of Track 1 rendered\n", build,
+				usSince(rendered) / 10000);
+		}
 		auto host = std::make_unique<Host>();
 		const double withProcessor = privateMb();
 		std::printf("memory: %.1f MB at the start, an instance %.1f MB\n", start, withProcessor - start);

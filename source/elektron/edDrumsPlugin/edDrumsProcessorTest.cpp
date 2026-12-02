@@ -616,6 +616,44 @@ namespace
 		return take;
 	}
 
+	// A block gives the engine only the parameters that changed (Processor::syncSound): every one it reads tells when
+	// it changes, set as a host or the Processor sets it, notified or not. Track 1 hit at level 0 set without a
+	// notification is silent, then at 127 sounds, the engine prepared once
+	void silentChanges()
+	{
+		Processor processor;
+		require(processor.syncsChangesOnly(), "a parameter syncSound reads does not tell when it changes");
+		processor.prepareToPlay(SampleRate, Block);
+		juce::AudioBuffer<float> buffer(Channels, Block);
+		juce::MidiBuffer midi;
+		const auto hit = [&](const float _level)
+		{
+			auto& level = static_cast<juce::AudioProcessorParameter&>(find(processor, "t01_level"));
+			level.setValue(_level);
+			// The last Hit's tail and the level's ramp left behind first, then the Hit heard
+			constexpr int Settle = 200;
+			float peak = 0;
+			for(int b = 0; b < 2 * Settle; ++b)
+			{
+				buffer.clear();
+				midi.clear();
+				if(b == Settle)
+					midi.addEvent(juce::MidiMessage::noteOn(1, 36, static_cast<juce::uint8>(100)), 0);
+				processor.processBlock(buffer, midi);
+				if(b >= Settle)
+					peak = std::max(peak, buffer.getMagnitude(0, 0, Block));
+			}
+			return peak;
+		};
+		// Blocks first, so that the engine has read everything once and only what changes after is read again
+		hit(1.0f);
+		const float quiet = hit(0.0f), loud = hit(1.0f);
+		require(quiet < Engine::Silence && loud > 0.05f, "a level set without a notification: "
+			+ std::to_string(quiet) + " at 0, " + std::to_string(loud) + " at 127");
+		std::printf("PASS a level set without a notification reaches the engine (%.6f at 0, %.3f at 127)\n", quiet,
+			loud);
+	}
+
 	// Ticket 30: each Track's meter reads its own peak, whatever its machine's family: every Track hit sounds on it, a
 	// Track at level 0 does not, and the peak falls once the Tracks are quiet
 	void trackPeaks()
@@ -4371,6 +4409,7 @@ int main(const int _argc, char** _argv)
 		factory();
 		units();
 		transport();
+		silentChanges();
 		trackPeaks();
 		compressor();
 		{

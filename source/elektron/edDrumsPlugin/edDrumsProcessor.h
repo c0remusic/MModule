@@ -372,6 +372,9 @@ namespace elektron::drums
 		uint32_t hostNotes() const { return m_hostNotes.load(std::memory_order_relaxed); }
 		// The share of the audio callback's time that processBlock takes, 1 a whole block, smoothed over about 0.3 s
 		float cpuLoad() const { return m_cpu.load(std::memory_order_relaxed); }
+		// Whether every parameter the audio thread gives the engine tells it when it changes, so that a block reads
+		// only those (a test's)
+		bool syncsChangesOnly() const { return m_allMarked; }
 		float outputPeak(const int _bus) const { return m_outputPeak[static_cast<size_t>(_bus)].load(std::memory_order_relaxed); }
 		// A send's return's peak, as outputPeak; the master's gain reduction in dB, 0 or under, 0 while it is off
 		float returnPeak(const int _send) const { return m_returnPeak[static_cast<size_t>(_send)].load(std::memory_order_relaxed); }
@@ -532,7 +535,12 @@ namespace elektron::drums
 			int _default, Section _section, int _track = -1);
 		juce::AudioParameterIntAttributes machineUnits(int _track, int _index) const;
 
-		std::unique_ptr<Library> m_library;
+		std::shared_ptr<Library> m_library;
+		// The sampled data as the data folder gives it (readLibrary: the Locker's words, else an image found, else the
+		// house's, and FMD CHORD's waves), read once for the instances of a process while one holds it and the files
+		// it is read from stay as they were (sharedLibrary). _fromWords: whether the Locker's words gave it
+		static std::shared_ptr<Library> sharedLibrary(bool& _fromWords);
+		static std::shared_ptr<Library> readLibrary(bool& _fromWords);
 		std::vector<Machine> m_machines;	// Machine's choices
 		std::array<TrackParameters, Tracks> m_tracks{};
 		juce::AudioParameterFloat* m_tempo = nullptr;
@@ -555,6 +563,13 @@ namespace elektron::drums
 		Watched m_masterModel;
 		std::array<Watched, 2> m_lfoSync{}, m_lfoNote{};	// the chorus's, the phaser's
 		std::vector<Watched*> m_watched;	// all of them, made due for a new engine
+		// What syncSound reads again at the next block: a bit per Track, then the shared effects', each set as one of
+		// their parameters is set, on any thread (Marked, edDrumsProcessor.cpp). Every one, where a parameter it reads
+		// would not set its bit (m_allMarked false: never, but syncSound then reads everything at each block)
+		static constexpr uint32_t SharedDirty = 1u << Tracks, AllDirty = (SharedDirty << 1) - 1;
+		std::atomic<uint32_t> m_dirty{AllDirty};
+		bool m_allMarked = false;
+		uint32_t trackDirty(const int _track) const { return _track >= 0 ? 1u << _track : SharedDirty; }
 
 		std::map<juce::String, juce::RangedAudioParameter*> m_byId;
 		std::array<std::array<juce::StringArray, TrackSections>, Tracks> m_trackSections;
