@@ -33,11 +33,12 @@ namespace elektron::drums
 		};
 
 		// _prepare gives a fresh engine at its defaults the sound to play on _track; it runs on the preview's thread and
-		// holds what it reads (the values, the samples) by value
+		// holds what it reads (the values, the samples) by value. The Hit's velocity
 		struct Request
 		{
 			int track = 0;
 			std::function<void(Engine&)> prepare;
+			int velocity = 100;
 		};
 
 		explicit HitPreview(const Library& _library);
@@ -54,7 +55,7 @@ namespace elektron::drums
 
 		// What a fresh engine plays as a Hit of _track after _prepare: the picture of serial 0. The thread's own work, open to
 		// tests
-		static Picture render(Engine& _engine, int _track);
+		static Picture render(Engine& _engine, int _track, int _velocity = 100);
 
 		// Tests: the requests rendered, and whether an engine waits built ahead
 		int rendered() const;

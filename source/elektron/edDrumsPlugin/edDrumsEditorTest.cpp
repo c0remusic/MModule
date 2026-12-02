@@ -2758,6 +2758,73 @@ namespace
 				snapshot(editor, _folder.getChildFile("browse-machine-detail.png"));
 				click(editor, editor.browseBackArea().getCentre());
 				editor.tick();
+
+				// Ticket 08 of the redesign: each machine's Hit rendered apart, the rows shown first, drawn on its row;
+				// its play triangle plays it. The audio block's time while nothing renders, then while the machines do
+				const auto blockTime = [&](const bool _rendering, double& _worst)
+				{
+					processor.setRateAndBufferSizeDetails(44100, 256);
+					processor.prepareToPlay(44100, 256);
+					juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
+					juce::MidiBuffer midi;
+					double total = 0;
+					_worst = 0;
+					for(int i = 0; i < 400; ++i)
+					{
+						// A Hit every eight blocks, the Tracks in turn
+						midi.clear();
+						if(i % 8 == 0)
+							midi.addEvent(juce::MidiMessage::noteOn(1, 36 + (i / 8) % 16,
+								static_cast<juce::uint8>(100)), 0);
+						if(_rendering)
+							editor.tick();
+						const double t0 = juce::Time::getMillisecondCounterHiRes();
+						processor.processBlock(buffer, midi);
+						const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+						total += ms;
+						_worst = std::max(_worst, ms);
+					}
+					return total / 400;
+				};
+				double quietWorst = 0, renderingWorst = 0;
+				const double quiet = blockTime(false, quietWorst);
+				const double rendering = blockTime(true, renderingWorst);
+				std::printf("  an audio block of 256: %.3f ms on average, %.3f the worst; while the machines render "
+					"%.3f, %.3f (5.805 ms of sound)\n", quiet, quietWorst, rendering, renderingWorst);
+				const auto order = editor.browseOrder();
+				const auto drawn = [&]
+				{
+					int n = 0;
+					for(int r = 0; r < 4; ++r)
+						n += processor.machinePreview(order[static_cast<size_t>(r)]) ? 1 : 0;
+					return n;
+				};
+				const auto until = juce::Time::getMillisecondCounter() + 60000;
+				while(drawn() < 4 && juce::Time::getMillisecondCounter() < until)
+				{
+					editor.tick();
+					juce::Thread::sleep(5);
+				}
+				check(drawn() >= 3 && rendering < 5.805, "the first rows' machines rendered apart ("
+					+ juce::String(drawn()) + " of 4), the audio block " + juce::String(rendering, 3)
+						+ " ms meanwhile");
+				snapshot(editor, _folder.getChildFile("browse-machines-drawn.png"));
+				int row = 0;
+				const auto heard = [&](const int _row)
+				{
+					const auto* m = processor.machinePreview(order[static_cast<size_t>(_row)]);
+					return m && !m->pcm.empty();
+				};
+				while(row < 3 && !heard(row))
+					++row;
+				click(editor, editor.browsePlayArea(row).getCentre());
+				const auto* sound = processor.machinePreview(order[static_cast<size_t>(row)]);
+				check(!editor.browseDetail() && sound && processor.auditioned()
+					&& processor.auditioned()->pcm.size() == sound->pcm.size(), "a machine's play plays its Hit");
+				click(editor, editor.browseRowArea(row).getCentre());
+				snapshot(editor, _folder.getChildFile("browse-machine-sound.png"));
+				click(editor, editor.browseBackArea().getCentre());
+				editor.tick();
 			}
 			machine->setValueNotifyingHost(was);
 			target->setValueNotifyingHost(targetWas);

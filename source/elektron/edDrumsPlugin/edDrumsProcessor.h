@@ -352,6 +352,13 @@ namespace elektron::drums
 		std::shared_ptr<const HitPreview::Picture> trackPreview() const;
 		bool previewPending() const;
 		bool auditionPreview();
+		// Message thread (ticket 08 of .scratch/lockstep-redesign). Each machine's Hit rendered apart for Browse: at
+		// its defaults on a neutral chain (no LFO, no send), velocity 127, one machine at a time on an engine of its
+		// own, those of _wanted in its order, each once. A machine's sound once rendered (empty where it is silent or
+		// could not be rendered), nullptr before; played as a sample's audition
+		void previewMachines(const std::vector<int>& _wanted);
+		const Sample* machinePreview(int _machine) const;
+		bool auditionMachine(int _machine);
 
 		// Any thread: what the audio thread last played. The step under the transport, -1 stopped; the pattern playing,
 		// 0-127; the Tracks whose voice sounds, a bit each; an output bus's peak, both channels, falling 20 dB/s
@@ -784,5 +791,12 @@ namespace elektron::drums
 		juce::uint32 m_previewAt = 0;
 		std::array<PreviewSample, SampleSlots> m_previewSamples;
 		std::unique_ptr<HitPreview> m_hitPreview;
+		// The machines' previews: their engine, each one's sound, whether asked, the one rendering and since when
+		std::unique_ptr<HitPreview> m_machinePreview;
+		std::vector<std::unique_ptr<const Sample>> m_machineSounds;
+		std::vector<bool> m_machineTried;
+		int m_machineAsked = -1;
+		uint64_t m_machineSerial = 0;
+		juce::uint32 m_machineAskedAt = 0;
 	};
 }

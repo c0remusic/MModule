@@ -3724,6 +3724,79 @@ namespace elektron::drums
 		return true;
 	}
 
+	void Processor::previewMachines(const std::vector<int>& _wanted)
+	{
+		jassert(juce::MessageManager::existsAndIsCurrentThread());
+		const auto count = m_machines.size();
+		if(m_machineSounds.size() != count)
+		{
+			m_machineSounds.clear();
+			m_machineSounds.resize(count);
+			m_machineTried.assign(count, false);
+		}
+		const auto now = juce::Time::getMillisecondCounter();
+		if(m_machineAsked >= 0)
+		{
+			// A machine silent at its defaults (the Sampler without a sample), or whose render failed (which keeps the
+			// last picture: given up after 5 s), holds an empty sound: none to draw or play
+			auto& sound = m_machineSounds[static_cast<size_t>(m_machineAsked)];
+			const auto picture = m_machinePreview->picture();
+			if(picture && picture->serial == m_machineSerial)
+			{
+				const bool heard = std::any_of(picture->mid.begin(), picture->mid.end(),
+					[](const float _v) { return std::abs(_v) > HitPreview::Quiet; });
+				auto made = makeSample("Machine", picture->mid, HitPreview::Rate);
+				sound = heard && std::holds_alternative<Sample>(made)
+					? std::make_unique<const Sample>(std::move(std::get<Sample>(made)))
+						: std::make_unique<const Sample>();
+			}
+			else if(now - m_machineAskedAt < 5000)
+				return;
+			else
+				sound = std::make_unique<const Sample>();
+			m_machineAsked = -1;
+		}
+		for(const int m : _wanted)
+		{
+			if(m < 0 || static_cast<size_t>(m) >= count || m_machineTried[static_cast<size_t>(m)])
+				continue;
+			m_machineTried[static_cast<size_t>(m)] = true;
+			if(!m_machinePreview)
+				m_machinePreview = std::make_unique<HitPreview>(*m_library);
+			HitPreview::Request request;
+			request.track = 0;
+			request.velocity = 127;
+			request.prepare = [machine = m_machines[static_cast<size_t>(m)]](Engine& _e)
+			{
+				_e.setMachine(0, machine);
+				for(int l = 0; l < 2; ++l)
+					_e.setLfo(0, l, LfoSettings{});
+				for(int s = 0; s < SendCount; ++s)
+					_e.setSend(0, static_cast<Send>(s), 0);
+			};
+			m_machineSerial = m_machinePreview->request(std::move(request));
+			m_machineAsked = m;
+			m_machineAskedAt = now;
+			return;
+		}
+	}
+
+	const Sample* Processor::machinePreview(const int _machine) const
+	{
+		return _machine >= 0 && static_cast<size_t>(_machine) < m_machineSounds.size()
+			? m_machineSounds[static_cast<size_t>(_machine)].get() : nullptr;
+	}
+
+	bool Processor::auditionMachine(const int _machine)
+	{
+		const auto* sound = machinePreview(_machine);
+		if(!sound || sound->pcm.empty())
+			return false;
+		m_auditioned = std::make_unique<Sample>(*sound);
+		sendAudition();
+		return true;
+	}
+
 	bool Processor::loadKit(const int _slot)
 	{
 		jassert(juce::MessageManager::existsAndIsCurrentThread());

@@ -57,14 +57,14 @@ namespace elektron::drums
 		return m_next != nullptr;
 	}
 
-	HitPreview::Picture HitPreview::render(Engine& _engine, const int _track)
+	HitPreview::Picture HitPreview::render(Engine& _engine, const int _track, const int _velocity)
 	{
 		constexpr int Block = 1024;
 		const int delay = _engine.hitDelay();
 		const int total = delay + MaxLength;
 		std::vector<float> left(static_cast<size_t>(total)), right(static_cast<size_t>(total));
 		std::array<float*, 2 * Outputs> out{};
-		_engine.noteOn(_track, 100);
+		_engine.noteOn(_track, _velocity);
 		// Blocks until the Hit has ended: its voice off and what the engine holds back of it out (delay more samples), or
 		// MaxLength rendered
 		int done = 0, end = total;
@@ -140,7 +140,7 @@ namespace elektron::drums
 				if(!engine)
 					engine = std::make_unique<Engine>(m_library);
 				request->prepare(*engine);
-				picture = std::make_shared<Picture>(render(*engine, request->track));
+				picture = std::make_shared<Picture>(render(*engine, request->track, request->velocity));
 				picture->serial = serial;
 			}
 			catch(const std::exception&)

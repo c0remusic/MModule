@@ -478,7 +478,10 @@ namespace elektron::drums
 		// the rows again
 		bool browseValid(int _entry) const;
 		bool browsePlaying(int _entry) const;
-		bool browseHeard(int _entry) const;
+		// The sound drawn for an entry: a machine's rendered apart, another's as the audition played it; nullptr none
+		const Sample* browseSound(int _entry) const;
+		// The machines to render first (ticket 08): the one opened, the rows shown, then the rest
+		std::vector<int> machinesWanted() const;
 		void browsePlay(int _entry);
 		void browsePut(int _entry);
 		void browseDropped(int _entry);

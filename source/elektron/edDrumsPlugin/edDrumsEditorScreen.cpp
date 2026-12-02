@@ -5401,7 +5401,7 @@ namespace elektron::drums
 
 	bool Editor::browsePlayable() const
 	{
-		return m_browseTree == 1 || browseSamples();
+		return m_browseTree == 1 || m_browseTree == 3 || browseSamples();
 	}
 
 	bool Editor::browseValid(const int _entry) const
@@ -5423,21 +5423,41 @@ namespace elektron::drums
 	{
 		if(m_processor.auditionProgress() < 0 || !browsePlayable())
 			return false;
+		if(m_browseTree == 3)
+			return m_auditionRef == "machine:" + juce::String(_entry);
 		if(m_browseTree == 1)
 			return m_auditionFile == m_processor.trackSounds().entries()[static_cast<size_t>(_entry)].file;
 		const auto& e = browseEntry(_entry);
 		return e.folder < 0 ? m_auditionRef == e.fingerprint : m_auditionFile == e.file;
 	}
 
-	bool Editor::browseHeard(const int _entry) const
+	const Sample* Editor::browseSound(const int _entry) const
 	{
+		// A machine's rendered apart (ticket 08); another's, what the audition played of it
+		if(m_browseTree == 3)
+			return m_processor.machinePreview(_entry);
 		const auto* heard = m_processor.auditioned();
 		if(!heard || heard->pcm.empty() || !browsePlayable())
-			return false;
+			return nullptr;
 		if(m_browseTree == 1)
-			return m_auditionFile == m_processor.trackSounds().entries()[static_cast<size_t>(_entry)].file;
+			return m_auditionFile == m_processor.trackSounds().entries()[static_cast<size_t>(_entry)].file ? heard
+				: nullptr;
 		const auto& e = browseEntry(_entry);
-		return e.folder < 0 ? m_auditionRef == e.fingerprint : m_auditionFile == e.file;
+		return (e.folder < 0 ? m_auditionRef == e.fingerprint : m_auditionFile == e.file) ? heard : nullptr;
+	}
+
+	std::vector<int> Editor::machinesWanted() const
+	{
+		// The machine opened first, then the rows shown, then the rest in the rows' order
+		std::vector<int> wanted;
+		if(m_browseDetail && m_browseItem >= 0)
+			wanted.push_back(m_browseItem);
+		const int shown = browseRowsShown();
+		for(int i = 0; i < shown && m_browseScroll + i < static_cast<int>(m_rows.size()); ++i)
+			wanted.push_back(m_rows[static_cast<size_t>(m_browseScroll + i)].entry);
+		for(const auto& r : m_rows)
+			wanted.push_back(r.entry);
+		return wanted;
 	}
 
 	void Editor::browsePlay(const int _entry)
@@ -5451,7 +5471,18 @@ namespace elektron::drums
 			repaint();
 			return;
 		}
-		if(m_browseTree == 1)
+		if(m_browseTree == 3)
+		{
+			if(!m_processor.auditionMachine(_entry))
+			{
+				toast(m_processor.machinePreview(_entry) ? "No sound at its defaults" : "Its sound is on its way");
+				return;
+			}
+			m_auditionRef = "machine:" + juce::String(_entry);
+			m_auditionFile = juce::File();
+			repaint();
+		}
+		else if(m_browseTree == 1)
 			auditionSound(m_processor.trackSounds().entries()[static_cast<size_t>(_entry)].file);
 		else
 			audition(browseEntry(_entry));
@@ -5615,6 +5646,9 @@ namespace elektron::drums
 			h = mix(h, m_processor.sampleLibrary().scanning() ? 1 : 0);
 			h = mix(h, static_cast<uint64_t>(m_processor.importing() ? 1 : 0));
 			h = mix(h, m_processor.sampleLibrary().generation());
+			if(m_browseTree == 3)
+				for(int i = 0; i < static_cast<int>(m_processor.machines().size()); ++i)
+					h = mix(h, reinterpret_cast<uintptr_t>(m_processor.machinePreview(i)));
 			for(int i = 0; i < Processor::KitSlots; ++i)
 				h = mix(h, static_cast<uint64_t>(m_processor.kitSlot(i).written.toMilliseconds()));
 			return h;
@@ -5969,9 +6003,9 @@ namespace elektron::drums
 			}
 			_p.text(sx(52), y + 24.0f / 3, cut(row.cells[0], Px{16}, (240.0f - 52) / 3), Px{16}, look::ink);
 			// Its drawing: what the audition played of it, a head where it plays
-			if(browseHeard(row.entry))
+			if(const auto* sound = browseSound(row.entry); sound && !sound->pcm.empty())
 			{
-				drawWave(_p, sx(250), y + 18.0f / 3, 140.0f / 3, 24.0f / 3, m_processor.auditioned()->pcm,
+				drawWave(_p, sx(250), y + 18.0f / 3, 140.0f / 3, 24.0f / 3, sound->pcm,
 					sel || playing ? accent : look::mid);
 				if(playing)
 					_p.rect(sx(250) + 140.0f / 3 * progress, y + 4.0f / 3, 2.0f / 3, 28.0f / 3, look::ink);
@@ -6061,16 +6095,18 @@ namespace elektron::drums
 		const auto drawing = [&]
 		{
 			const auto r = BrowseDrawing;
-			if(browseHeard(m_browseItem))
+			if(const auto* sound = browseSound(m_browseItem); sound && !sound->pcm.empty())
 			{
-				drawWave(_p, r.getX(), r.getCentreY(), r.getWidth(), r.getHeight(), m_processor.auditioned()->pcm,
-					accent);
+				drawWave(_p, r.getX(), r.getCentreY(), r.getWidth(), r.getHeight(), sound->pcm, accent);
 				if(browsePlaying(m_browseItem))
 					_p.rect(r.getX() + r.getWidth() * m_processor.auditionProgress(), r.getY(), 2.0f / 3, r.getHeight(),
 						look::ink);
 			}
 			else
-				_p.text(r.getCentreX(), r.getCentreY(), "play to see its sound", Px{14}, look::low, 500, Align::Centre);
+				_p.text(r.getCentreX(), r.getCentreY(), m_browseTree != 3 ? "play to see its sound"
+					: browseSound(m_browseItem) ? "no sound at its defaults" : "its sound on its way", Px{14},
+						look::low,
+					500, Align::Centre);
 			_p.line(sx(420), sy(341), sx(1382), sy(341), look::hair, 0.5f);
 		};
 		// The name large, up to the drawing where there is one
@@ -6157,13 +6193,24 @@ namespace elektron::drums
 		}
 		case 3:
 		{
-			// The machine's drawing waits for its preview (ticket 08)
+			// Its Hit rendered apart (ticket 08): at its defaults, velocity 127
 			const auto& m = m_processor.machines()[static_cast<size_t>(m_browseItem)];
 			const auto* choice = dynamic_cast<const juce::AudioParameterChoice*>(trackParameter("machine"));
 			const char* family = names::family(m);
 			large(choice ? sentence(choice->choices[m_browseItem]) : juce::String(),
 				family ? juce::String(family).toLowerCase() : juce::String());
-			_p.line(sx(420), sy(341), sx(1382), sy(341), look::hair, 0.5f);
+			playButton("at its defaults, velocity 127");
+			drawing();
+			if(const auto* sound = m_processor.machinePreview(m_browseItem); sound && !sound->pcm.empty())
+			{
+				int peak = 0;
+				for(const auto v : sound->pcm)
+					peak = std::max(peak, std::abs(static_cast<int>(v)));
+				const double ms = 1000.0 * static_cast<double>(sound->pcm.size()) / sound->rate;
+				fact(4, Icon::Decay, "length", juce::String(juce::roundToInt(ms)), "ms");
+				fact(5, Icon::Level, "peak", peak > 0 ? juce::String(20 * std::log10(peak / 32768.0), 1)
+					: juce::String::fromUTF8("\xe2\x88\x92inf"), "dB");
+			}
 			fact(0, Icon::Choice, "type", m.family == Family::Off ? juce::String("\xe2\x80\x93")
 				: juce::String(names::typeName(names::type(m))).toLowerCase());
 			fact(1, Icon::Choice, "family", family ? juce::String(family).toLowerCase() : juce::String("\xe2\x80\x93"));
