@@ -245,26 +245,18 @@ namespace elektron::drums
 		pageChanged();
 	}
 
-	int Editor::machinePages() const
-	{
-		return std::max(1, (machineParameters(trackMachine(m_track)) + 7) / 8);
-	}
-
 	void Editor::showMachinePage(const int _page)
 	{
-		if(_page < 0 || _page >= machinePages())
+		if(_page < 0 || _page >= m_sound.machinePages())
 			return;
 		showSoundSection(0, _page);
 	}
 
 	void Editor::showSoundSection(const int _section, const int _page)
 	{
-		m_soundSection = juce::jlimit(-1, SoundSections - 1, _section);
-		// The voice's page is Machine's (machinePage); another section's too, kept while it shows
-		m_machinePage = m_soundSection < 0 ? 0 : juce::jlimit(0, soundPages(m_soundSection) - 1, _page);
+		m_sound.show(_section, _page);
 		m_focus = "m";
-		layout();
-		repaint();
+		pageChanged();
 	}
 
 	void Editor::showFx(const int _effect, const int _page)
@@ -293,10 +285,8 @@ namespace elektron::drums
 
 	void Editor::showSoundRows(const int _page)
 	{
-		m_soundSection = -1;
-		m_soundRows = juce::jlimit(0, 1, _page);
-		layout();
-		repaint();
+		m_sound.showRows(_page);
+		pageChanged();
 	}
 
 	juce::Rectangle<int> Editor::toPx(const juce::Rectangle<float> _mm) const
@@ -346,9 +336,9 @@ namespace elektron::drums
 	{
 		juce::String key;
 		key << static_cast<int>(m_page) << "/" << m_track << "/" << (m_menu ? 1 : 0) << "/"
-			<< m_machinePage << "/" << m_focus << "/" << m_stepPage << "/" << (m_follow ? 1 : 0) << "/"
+			<< m_sound.key() << "/" << m_focus << "/" << m_stepPage << "/" << (m_follow ? 1 : 0) << "/"
 			<< (m_selector.open ? 1 : 0) << "/" << m_seq.key() << "/" << getWidth() << "/" << m_browse.key() << "/"
-			<< m_pickStep << "/" << m_master.key() << "/" << m_soundSection << "/" << m_soundRows << "/"
+			<< m_pickStep << "/" << m_master.key() << "/"
 			<< m_fx.key() << "/"
 			<< m_kits.key() << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
@@ -395,7 +385,7 @@ namespace elektron::drums
 		buildHardware();
 		switch(m_page)
 		{
-		case Page::Sound: buildSound(); break;
+		case Page::Sound: m_sound.build(); break;
 		case Page::Seq: m_seq.build(); break;
 		case Page::Master: m_master.build(); break;
 		case Page::Fx: m_fx.build(); break;
@@ -1493,7 +1483,7 @@ namespace elektron::drums
 			return;
 		const auto mm = toMm({static_cast<float>(_x), static_cast<float>(_y)});
 		// On the SAMPLE LAYER block, the layer's own
-		const bool onLayer = m_page == Page::Sound && layerBlockArea().contains(_x, _y);
+		const bool onLayer = m_page == Page::Sound && m_sound.layerBlockArea().contains(_x, _y);
 		if(isSoundDump(file))
 		{
 			if(onLayer)
@@ -1509,7 +1499,7 @@ namespace elektron::drums
 			return;
 		}
 		if(m_page == Page::Sound
-			&& voiceDropBox().contains(mm - juce::Point<float>(PageDX, PageDY)))
+			&& m_sound.voiceDropBox().contains(mm - juce::Point<float>(PageDX, PageDY)))
 			loadSample(m_track, juce::File(file));
 		else if(onLayer)
 			loadSample(Processor::layerSlot(m_track), juce::File(file));

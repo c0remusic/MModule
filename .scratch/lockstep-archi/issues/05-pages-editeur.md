@@ -1,7 +1,8 @@
 # Les pages de l'éditeur, des modules
 
 Type: AFK
-Status: en cours : FX, Kits, Master, Browse et Seq faits (2026-12-03), Sound dans son fichier, son module reste
+Status: en cours : les six pages modules (2026-12-03) ; restent l'interface `Page` commune et `edDrumsPerfBench`
+machine calme
 Blocked by: aucun
 
 ## Quoi
@@ -89,6 +90,16 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
   cibles, réponse du filtre, forme du LFO). Ligne pour ligne : les lignes d'avant se retrouvent toutes dans les deux
   fichiers, seuls les en-têtes changent. L'état de Sound reste membre d'`Editor`, à sortir à l'étape suivante. Les
   67 PNG identiques pixel pour pixel.
+- 2026-12-03, Sound module : `SoundPage` (`edDrumsEditorSound.h`) garde son état (la section montrée, la page des
+  rangées, la page du détail, la marque de SLICE tenue), sorti d'`Editor`, avec ses `soundItems`, son dessin, SLICE et
+  ses zones ; sa part de clé (`key()`). `Editor` garde `showSoundSection`, `showSoundRows`, `showMachinePage` (qui
+  donnent aussi le focus aux blocs de la voix) et `soundPage()`, par où les tests lisent les zones. L'ASSIGN des LFO
+  reste à `Editor` (`m_assign`) : il vise des cellules et colore leurs noms hors de la page. `addSoundCell` revient
+  dans `edDrumsEditorScreen.cpp` (Master l'appelle aussi). `PageHost` gagne le grain du Sampler et sa page, le choix
+  d'un sample, la vue de Sound montrée, l'ASSIGN armé (54 méthodes). Les 67 PNG identiques pixel pour pixel.
+- `edDrumsPerfBench` le 2026-12-03 avec Ableton Live ouvert : toutes les pages plus lentes d'un tiers environ qu'au
+  relevé du 2026-12-02 (Sound au repos 66 µs la frame contre 50, Kits 43 contre 30), Kits compris, que rien n'a
+  touché depuis : la charge de la machine, pas encore une preuve. À refaire Live fermé avant de clore le ticket.
 - `PageHost` compte 47 méthodes après cinq pages, une seule implémentation : large, mais chaque méthode sert une page.
   Sound la fera grossir encore ; à regrouper après Sound, quand on verra ce que les pages partagent.
 - Interface `Page` commune pas encore écrite : tant que Sound reste des fonctions d'`Editor`, le `switch` de

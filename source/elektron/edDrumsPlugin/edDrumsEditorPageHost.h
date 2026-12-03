@@ -44,6 +44,10 @@ namespace elektron::drums
 
 	struct Machine;
 	class Pattern;
+	namespace vintage
+	{
+		struct SamplerPage;
+	}
 
 	class PageHost
 	{
@@ -90,6 +94,18 @@ namespace elektron::drums
 		virtual const Machine& trackMachine(int _track) const = 0;
 		virtual juce::String lockName(const juce::RangedAudioParameter& _parameter) const = 0;
 		virtual void chooseColour(int _track, float _x, float _y) = 0;
+		// _track's Sampler grain (Machine 9) and what its page follows; a sample file chosen for slot _slot (a Track's,
+		// or its layer's)
+		virtual int trackGrain(int _track) const = 0;
+		virtual vintage::SamplerPage samplerPage(int _track) const = 0;
+		virtual void chooseSample(int _slot) = 0;
+		// Sound's view shown (a section's detail at its page, or the rows' page), which also gives the voice's blocks
+		// the focus
+		virtual void showSoundSection(int _section, int _page) = 0;
+		virtual void showSoundRows(int _page) = 0;
+		// The LFO whose ASSIGN is armed, -1 for none (Editor::assigning); armed or disarmed
+		virtual int assigning() const = 0;
+		virtual void assign(int _lfo) = 0;
 
 		// A sample chosen in Browse: the Lock of the step that asks for one (pickingStep, -1 none), the sample of the
 		// layer that asks (pickingLayer), else the Track shown's; a sample dropped on Track _track, which dropTrack

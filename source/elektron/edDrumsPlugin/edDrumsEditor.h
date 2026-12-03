@@ -12,6 +12,7 @@
 #include "edDrumsEditorKits.h"
 #include "edDrumsEditorMaster.h"
 #include "edDrumsEditorSeq.h"
+#include "edDrumsEditorSound.h"
 #include "edDrumsEditorPages.h"
 #include "edDrumsProcessor.h"
 
@@ -60,33 +61,20 @@ namespace elektron::drums
 		// Machine 1-24's page 0-2, eight a page, the voice detail's first pages: this opens it there; a page the
 		// Track's machine does not use opens nothing
 		void showMachinePage(int _page);
-		int machinePage() const { return m_machinePage; }
 		// Sound's views (ticket 02 of .scratch/lockstep-redesign): -1 the sections' rows, else a section's detail
-		// (0 voice, 1 layer, 2 filter, 3 amp, 4 EQ, 5 drive, 6 LFO 1, 7 LFO 2, 8 sends) at its page of eight
-		static constexpr int SoundSections = 9;
-		void showSoundSection(int _section, int _page = 0);
-		int soundSection() const { return m_soundSection; }
-		int soundPages(int _section) const;
-		void showSoundRows(int _page);
-		int machinePages() const;
+		// (SoundPage) at its page of eight; the rows' page. The page itself: what it shows and its areas
+		void showSoundSection(int _section, int _page = 0) override;
+		void showSoundRows(int _page) override;
+		const SoundPage& soundPage() const { return m_sound; }
 		// FX's views (ticket 05 of .scratch/lockstep-redesign): -1 the four send effects' rows, else effect _effect's
 		// detail (0 delay, 1 reverb, 2 chorus, 3 phaser) at its page of eight
 		void showFx(int _effect, int _page = 0);
 		// The page itself: what it shows and its areas
 		const FxPage& fxPage() const { return m_fx; }
-		// The voice detail's page dot _page; a section's name in a detail's chain, a click on which opens its detail
-		juce::Rectangle<int> machinePageArea(int _page) const;
-		juce::Rectangle<int> soundChainArea(int _section) const;
-		// The Sampler's GRAIN word _i (0 12-BIT, 1 VINTAGE, 2 CLEAN) at the voice detail's foot
-		juce::Rectangle<int> grainArea(int _i) const;
-		// The shown LFO detail's shape _shape (0 TRI to 6 RND) at its foot, a click on which sets its WAVE
-		juce::Rectangle<int> shapeArea(int _lfo, int _shape) const;
-		// LFO _lfo's ASSIGN, and the LFO it armed, -1 for none: the next click on a cell that LFO can aim at sets its
-		// TARGET and disarms; a click on a cell it cannot aim at says so and stays armed; any other click disarms
-		juce::Rectangle<int> assignArea(int _lfo) const;
-		int assigning() const { return m_assign; }
-		// Sound's COLOR: a click opens the colours
-		juce::Rectangle<int> colourArea() const;
+		// The LFO whose ASSIGN (SoundPage::assignArea) is armed, -1 for none: the next click on a cell that LFO can aim
+		// at sets its TARGET and disarms; a click on a cell it cannot aim at says so and stays armed; any other click
+		// disarms
+		int assigning() const override { return m_assign; }
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
 		// key's area in pixels
@@ -96,10 +84,6 @@ namespace elektron::drums
 		// The deck's activity lights (concept B): 0 OUT 1-15, sound on any Out; 1 MAIN, sound on Main; 2 MIDI, a note
 		// from the host lately. USB and ACTIVE stay lit while the plug-in runs
 		bool activityLight(int _light) const;
-		// Where a sample or a Rytm sound dropped goes to the layer: the layer's row, or its detail's drawing
-		juce::Rectangle<int> layerBlockArea() const;
-		// Where a sample dropped goes to the Track's Sampler on Sound: the voice's row, or its detail's drawing
-		juce::Rectangle<float> voiceDropBox() const;
 		// Kits' views (ticket 06 of .scratch/lockstep-redesign): -1 the Slots' rows at their page, else Slot _slot's
 		// detail; the page itself, what it shows and its areas
 		void showKits(int _slot);
@@ -114,8 +98,6 @@ namespace elektron::drums
 		juce::TextEditor& searchField() { return m_search; }
 		juce::TextEditor& renameField() { return m_rename; }
 		juce::Rectangle<int> selectorItemArea(int _item) const;
-		juce::Rectangle<int> voiceArea() const;		// Sound's VOICE picture, the Hit drawn (ticket 37)
-		juce::Rectangle<int> sliceGridArea() const;	// its GRID in MODE SLICE (ticket 12 of the v2 map)
 		// The step of the Track shown whose sample Lock Browse chooses, -1 for none: a click on a step of the SAMPLE
 		// lane opens Browse on the Locker's samples, where the pointer over a row auditions it and a double-click or
 		// LOCK ON STEP locks it there, then shows Seq again; another page, or another Track, gives it up
@@ -215,8 +197,8 @@ namespace elektron::drums
 		void putSample(const SampleLibrary::Entry& _entry) override;
 		int dropTrack() const override { return trackAt(unitOf(m_press.last)); }
 		void dropSample(int _track, const SampleLibrary::Entry& _entry) override;
+		void assign(int _lfo) override { m_assign = _lfo; }
 		void buildHardware();
-		void buildSound();
 		void buildMenu();
 		void buildSelector();
 		// A block: its title line, and a press anywhere in its _h mm gives it the focus
@@ -251,13 +233,8 @@ namespace elektron::drums
 		std::vector<juce::Rectangle<float>> m_repaintedAreas;	// the watched areas the last tick repainted, in mm
 		void drawCell(ui::Painter& _p, const ui::Cell& _cell);
 		void drawBlockTitle(ui::Painter& _p, const Block& _block);
-		void drawSound(ui::Painter& _p);
-		// A section's drawing in _r: the Hit or a sample, a curve, bars; filled under it in a row
-		void drawSoundSection(ui::Painter& _p, int _section, juce::Rectangle<float> _r, bool _row);
-		// A section's values in their order, each its parameter, its name, its drawing, whether shown and greyed;
-		// what Sound's two views lay out
+		// A value a page lays out (SoundPage's, Master's) as a cell
 		using SoundItem = ui::SoundItem;
-		std::vector<SoundItem> soundItems(int _section) const;
 		int addSoundCell(const SoundItem& _item, ui::Cell::Look _look, juce::Rectangle<float> _r, juce::Colour _accent,
 			int _px = 64) override;
 		void drawMenu(ui::Painter& _p);
@@ -279,8 +256,8 @@ namespace elektron::drums
 		// The machine _track's Machine parameter chooses
 		const Machine& trackMachine(int _track) const override;
 		// _track's Machine 9, the Sampler's GRAIN (edDrumsVintage.h); and what its page follows, the grain, MODE and GRID
-		int trackGrain(int _track) const;
-		vintage::SamplerPage samplerPage(int _track) const;
+		int trackGrain(int _track) const override;
+		vintage::SamplerPage samplerPage(int _track) const override;
 		float valueOf(const juce::String& _id) const override;
 		void setNormalised(juce::RangedAudioParameter& _p, float _value) override;
 		void cellSet(const ui::Cell& _cell, float _normalised);
@@ -312,7 +289,7 @@ namespace elektron::drums
 		void loadSample(int _track, const juce::File& _file);
 		void loadSample(int _track, const SampleLibrary::Entry& _entry);
 		void sampleLoaded(int _track);
-		void chooseSample(int _track);
+		void chooseSample(int _track) override;
 		// Step _step of a SAMPLE lane (_line SampleLock or SampleLayerLock): Browse chosen for it (pickStep); the
 		// sample of _entry locked there
 		void pickSample(int _step, int _line) override;
@@ -351,8 +328,7 @@ namespace elektron::drums
 		int m_track = 0;
 		bool m_menu = false;
 		int m_assign = -1;
-		int m_machinePage = 0;
-		int m_soundSection = -1, m_soundRows = 0;
+		SoundPage m_sound{*this};
 		FxPage m_fx{*this};
 		juce::String m_focus = "f";
 		int m_stepPage = 0;
@@ -374,14 +350,6 @@ namespace elektron::drums
 		SeqPage m_seq{*this};
 		Selector m_selector;
 		ui::Press m_press;
-		int m_sliceMark = -1;				// the slice mark the press in VOICE's picture holds, -1 for none
-
-		// SLICE's editor in VOICE's picture (ticket 12 of the v2 map): the Track shown on the Sampler's CLEAN grain in
-		// MODE SLICE with a sample; the mark within a mm of _x, -1 for none; the frame of the sample at _x, inside it
-		bool slicing() const;
-		int sliceMarkAt(float _x) const;
-		uint32_t sliceFrameAt(float _x) const;
-		void setEvenSlices(int _slices);
 		juce::String m_key;
 		// Each Track's parameters that layoutKey reads every frame, and NOTE, which laneSteps compares with
 		struct KeyChoices

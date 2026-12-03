@@ -287,6 +287,23 @@ namespace elektron::drums
 			_p.rect(_c.x + w * value - 0.25f, _c.y + 11.3f, 0.5f, 2, off ? colour::dim : h.c[4]);
 	}
 
+	int Editor::addSoundCell(const SoundItem& _item, const Look _look, const juce::Rectangle<float> _r,
+		const juce::Colour _accent, const int _px)
+	{
+		Cell c = cellOf(_item.parameter, _item.name, _r.getX(), _r.getY(), _r.getWidth(), hue::k, _item.section);
+		c.h = _r.getHeight();
+		c.look = _look;
+		c.accent = _accent;
+		c.icon = _item.icon;
+		c.px = _px;
+		c.visible = _item.visible;
+		c.off = _item.off;
+		c.labels = _item.labels;
+		c.format = _item.format;
+		c.shift = _item.shift;
+		return addCell(c);
+	}
+
 	bool Editor::redesigned() const
 	{
 		// The pages moved to the redesign (.scratch/lockstep-redesign), drawn on a black screen
@@ -302,7 +319,7 @@ namespace elektron::drums
 			drawBlockTitle(_p, b);
 		switch(m_page)
 		{
-		case Page::Sound: drawSound(_p); break;
+		case Page::Sound: m_sound.draw(_p); break;
 		case Page::Seq: m_seq.draw(_p); break;
 		case Page::Master: m_master.draw(_p); break;
 		case Page::Fx: m_fx.draw(_p); break;

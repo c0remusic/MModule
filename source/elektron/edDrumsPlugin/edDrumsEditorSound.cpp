@@ -1,9 +1,10 @@
-#include "edDrumsEditor.h"
+#include "edDrumsEditorSound.h"
 
 #include <cmath>
 
 #include "edDrumsEditorScreen.h"
 #include "edDrumsNames.h"
+#include "edDrumsProcessor.h"
 #include "sophieMachine.h"
 
 // The Sound page: a Track's sections as rows or one's detail, its cells, its drawings, its areas for tests.
@@ -209,52 +210,77 @@ namespace elektron::drums
 
 	// ---- Sound: the Track's sections, as rows or one's detail (ticket 02, v17-sound.html) ----
 
-	juce::Rectangle<int> Editor::machinePageArea(const int _page) const
+	juce::Rectangle<int> SoundPage::machinePageArea(const int _page) const
 	{
-		return toPx(pageDot(_page, soundPages(SVoice)));
+		return m_host.toPx(pageDot(_page, pages(SVoice)));
 	}
 
-	juce::Rectangle<int> Editor::soundChainArea(const int _section) const
+	juce::Rectangle<int> SoundPage::soundChainArea(const int _section) const
 	{
-		return toPx(chainBox(_section));
+		return m_host.toPx(chainBox(_section));
 	}
 
-	juce::Rectangle<int> Editor::grainArea(const int _i) const
+	juce::Rectangle<int> SoundPage::grainArea(const int _i) const
 	{
-		return toPx(footWords(16, GrainWords)[static_cast<size_t>(juce::jlimit(0, 2, _i))]);
+		return m_host.toPx(footWords(16, GrainWords)[static_cast<size_t>(juce::jlimit(0, 2, _i))]);
 	}
 
-	juce::Rectangle<int> Editor::shapeArea(const int, const int _shape) const
+	juce::Rectangle<int> SoundPage::shapeArea(const int, const int _shape) const
 	{
-		return toPx(footWords(16, ShapeWords)[static_cast<size_t>(juce::jlimit(0, 6, _shape))]);
+		return m_host.toPx(footWords(16, ShapeWords)[static_cast<size_t>(juce::jlimit(0, 6, _shape))]);
 	}
 
-	juce::Rectangle<int> Editor::assignArea(const int) const
+	juce::Rectangle<int> SoundPage::assignArea(const int) const
 	{
-		return toPx(assignBox());
+		return m_host.toPx(assignBox());
 	}
 
-	juce::Rectangle<int> Editor::colourArea() const
+	juce::Rectangle<int> SoundPage::colourArea() const
 	{
-		return toPx(ColourBox);
+		return m_host.toPx(ColourBox);
 	}
 
-	juce::Rectangle<int> Editor::layerBlockArea() const
+	juce::Rectangle<int> SoundPage::layerBlockArea() const
 	{
 		// The layer's row, or its detail's drawing
-		if(m_soundSection == SLayer)
-			return toPx(DetailDrawing);
-		return m_soundSection < 0 && m_soundRows == 0 ? toPx(rowBox(1)) : juce::Rectangle<int>();
+		if(m_section == SLayer)
+			return m_host.toPx(DetailDrawing);
+		return m_section < 0 && m_rows == 0 ? m_host.toPx(rowBox(1)) : juce::Rectangle<int>();
 	}
 
-	juce::Rectangle<float> Editor::voiceDropBox() const
+	juce::Rectangle<float> SoundPage::voiceDropBox() const
 	{
-		if(m_soundSection == SVoice)
+		if(m_section == SVoice)
 			return DetailDrawing;
-		return m_soundSection < 0 && m_soundRows == 0 ? rowBox(0) : juce::Rectangle<float>();
+		return m_section < 0 && m_rows == 0 ? rowBox(0) : juce::Rectangle<float>();
 	}
 
-	int Editor::soundPages(const int _section) const
+	void SoundPage::show(const int _section, const int _page)
+	{
+		m_section = juce::jlimit(-1, Sections - 1, _section);
+		// The voice's page is Machine's (machinePage); another section's too, kept while it shows
+		m_page = m_section < 0 ? 0 : juce::jlimit(0, pages(m_section) - 1, _page);
+	}
+
+	void SoundPage::showRows(const int _page)
+	{
+		m_section = -1;
+		m_rows = juce::jlimit(0, 1, _page);
+	}
+
+	int SoundPage::machinePages() const
+	{
+		return std::max(1, (machineParameters(m_host.trackMachine(track())) + 7) / 8);
+	}
+
+	juce::String SoundPage::key() const
+	{
+		juce::String key;
+		key << m_page << "/" << m_section << "/" << m_rows;
+		return key;
+	}
+
+	int SoundPage::pages(const int _section) const
 	{
 		if(_section == SVoice)
 			return machinePages() + 1;
@@ -264,7 +290,7 @@ namespace elektron::drums
 		return std::max(1, (shown + 7) / 8);
 	}
 
-	std::vector<Editor::SoundItem> Editor::soundItems(const int _section) const
+	std::vector<SoundPage::SoundItem> SoundPage::soundItems(const int _section) const
 	{
 		const auto t = [this](const juce::String& _suffix) { return trackParameter(_suffix); };
 		std::vector<SoundItem> items;
@@ -286,13 +312,13 @@ namespace elektron::drums
 			// Machine's pages, eight a page as the machine names them; then the voice's own: PITCH (NOTE, as the pitch
 			// played, which holds TUNE on a machine that adds the two: ticket 39), CHOKES, the velocity's target and
 			// amount, REPEAT GAP's sync and note (the Sampler's Machine 8, a CRUNCH 12 machine's Machine 7)
-			const auto& machine = trackMachine(m_track);
-			const int reference = tuneReference(machine, trackGrain(m_track));
+			const auto& machine = m_host.trackMachine(track());
+			const int reference = tuneReference(machine, m_host.trackGrain(track()));
 			const bool gaps = Engine::repeatsInNotes(machine), sync = choiceOf(*t("gap_sync")) != 0;
 			const int gapSlot = machine == Sampler ? 8 : 7;
 			for(int page = 0; page < machinePages(); ++page)
 			{
-				const auto labels = machineLabels(machine, page, samplerPage(m_track));
+				const auto labels = machineLabels(machine, page, m_host.samplerPage(track()));
 				for(int i = 0; i < 8; ++i)
 				{
 					const int n = page * 8 + i + 1;
@@ -336,7 +362,7 @@ namespace elektron::drums
 			// The DT2's types (edDrumsDt2Filters.h) take the same places: FREQ, its p70 under RESO's name or its own,
 			// its p68 where MODE and WIDTH sit (LEGACY's LP/HP in MODE; LOWPASS 4 has none); the envelope's five times
 			// greyed while ENV AMT is 0
-			const auto type = static_cast<FilterType>(choiceOf(t("flt_type")->getParameterID()));
+			const auto type = static_cast<FilterType>(m_host.choiceOf(t("flt_type")->getParameterID()));
 			const bool comb = type == FilterType::Dt2CombMinus || type == FilterType::Dt2CombPlus;
 			const bool eq = type == FilterType::Dt2Equalizer, legacy = type == FilterType::Dt2Legacy;
 			const bool width = type == FilterType::Machinedrum || type == FilterType::Dt2Multimode || eq || comb;
@@ -367,7 +393,7 @@ namespace elektron::drums
 			add("pan", "pan", Icon::Pan, "a").format = Format::Pan;
 			add("accent", "accent", Icon::Level, "a");
 			add("amp_on", "amp env", Icon::Choice, "a");
-			const bool adsr = choiceOf(t("amp_mode")->getParameterID()) == 1;
+			const bool adsr = m_host.choiceOf(t("amp_mode")->getParameterID()) == 1;
 			const char* ids[]{"amp_attack", "amp_hold", "amp_decay", "amp_sustain", "amp_release"};
 			const char* names[]{"attack", "hold", "decay", "sustain", "release"};
 			const Icon icons[]{Icon::Attack, Icon::Hold, Icon::Decay, Icon::Sustain, Icon::Release};
@@ -382,7 +408,7 @@ namespace elektron::drums
 		case SEq:
 		{
 			// The values its type has, named by it (3 BAND's six)
-			const int type = choiceOf(t("band_type")->getParameterID());
+			const int type = m_host.choiceOf(t("band_type")->getParameterID());
 			const std::array<juce::StringArray, 5> names{{{}, {"hpf", "lpf"}, {"peak freq", "peak gain"},
 				{"low f", "low g", "mid f", "mid g", "high f", "high g"}, {"hpf", "lpf"}}};
 			const auto& n = names[static_cast<size_t>(juce::jlimit(0, 4, type))];
@@ -419,7 +445,7 @@ namespace elektron::drums
 			// aims nowhere, TARGET staying live, being what turns it on
 			const int l = _section == SLfo2 ? 1 : 0;
 			const juce::String pre = "lfo" + juce::String(l + 1) + "_", sec = "l" + juce::String(l + 1);
-			const bool sync = choiceOf(t(pre + "sync")->getParameterID()) != 0;
+			const bool sync = m_host.choiceOf(t(pre + "sync")->getParameterID()) != 0;
 			add(pre + "speed", "rate", Icon::Tune, sec).visible = sync;
 			add(pre + "hz", "rate", Icon::Tune, sec).visible = !sync;
 			add(pre + "feel", "feel", Icon::Choice, sec);
@@ -429,12 +455,13 @@ namespace elektron::drums
 			track.labels.add("own");
 			for(int i = 1; i <= 16; ++i)
 				track.labels.add(juce::String(i));
-			const auto aim = static_cast<LfoTarget>(choiceOf(t(pre + "target")->getParameterID()));
+			const auto aim = static_cast<LfoTarget>(m_host.choiceOf(t(pre + "target")->getParameterID()));
 			track.visible = !(!l && aimsAtLfo(aim));
 			auto& target = add(pre + "target", "target", Icon::Cutoff, "");
-			const int aimed = choiceOf(t(pre + "track")->getParameterID()) - 1;
+			const int aimed = m_host.choiceOf(t(pre + "track")->getParameterID()) - 1;
 			target.labels = targetLabels(*dynamic_cast<const juce::AudioParameterChoice*>(target.parameter),
-				trackMachine(aimed < 0 ? m_track : aimed), samplerPage(aimed < 0 ? m_track : aimed));
+				m_host.trackMachine(aimed < 0 ? m_host.track() : aimed),
+				m_host.samplerPage(aimed < 0 ? m_host.track() : aimed));
 			if(l)
 				target.labels.removeRange(static_cast<int>(LfoTarget::Lfo2Speed), 2);
 			auto& shape = add(pre + "shape", "wave", Icon::Shape, sec);
@@ -459,37 +486,20 @@ namespace elektron::drums
 		return items;
 	}
 
-	int Editor::addSoundCell(const SoundItem& _item, const Look _look, const juce::Rectangle<float> _r,
-		const juce::Colour _accent, const int _px)
-	{
-		Cell c = cellOf(_item.parameter, _item.name, _r.getX(), _r.getY(), _r.getWidth(), hue::k, _item.section);
-		c.h = _r.getHeight();
-		c.look = _look;
-		c.accent = _accent;
-		c.icon = _item.icon;
-		c.px = _px;
-		c.visible = _item.visible;
-		c.off = _item.off;
-		c.labels = _item.labels;
-		c.format = _item.format;
-		c.shift = _item.shift;
-		return addCell(c);
-	}
-
-	void Editor::buildSound()
+	void SoundPage::build()
 	{
 		{
 			Hit colourHit;
 			colourHit.r = ColourBox;
-			colourHit.click = [this] { chooseColour(m_track, ColourBox.getX(), ScreenY - 6); };
-			addHit(std::move(colourHit));
+			colourHit.click = [this] { m_host.chooseColour(track(), ColourBox.getX(), ScreenY - 6); };
+			m_host.addHit(std::move(colourHit));
 		}
 		// The Track's machine in the header, a click on which opens Browse's machines (cellUp)
 		{
 			SoundItem machine;
 			machine.parameter = trackParameter("machine");
 			machine.section = "m";
-			addSoundCell(machine, Look::Name, {sx(124), sy(31) - Painter::capOf(Px{16}), 50, 7}, look::ink);
+			m_host.addSoundCell(machine, Look::Name, {sx(124), sy(31) - Painter::capOf(Px{16}), 50, 7}, look::ink);
 		}
 		// What a section's drawing depends on: its values', and the voice's Hit and samples
 		const auto watchDrawing = [this](const int _section, const juce::Rectangle<float> _r)
@@ -498,19 +508,19 @@ namespace elektron::drums
 			for(const auto& i : soundItems(_section))
 				if(i.parameter)
 					values.push_back(i.parameter);
-			watch(_r, [this, _section, values]
+			m_host.watch(_r, [this, _section, values]
 			{
 				uint64_t h = static_cast<uint64_t>(_section);
 				for(const auto* p : values)
 					h = mixFloat(h, p->getValue());
 				if(_section == SVoice || _section == SLayer)
 				{
-					const auto preview = m_processor.trackPreview();
-					h = mix(h, (preview ? preview->serial : 0) * 2 + (m_processor.previewPending() ? 1 : 0));
-					h = mix(h, reinterpret_cast<uintptr_t>(m_processor.trackSample(m_track)));
-					h = mix(h, reinterpret_cast<uintptr_t>(m_processor.trackSample(Processor::layerSlot(m_track))));
-					h = mix(h, static_cast<uint64_t>(m_processor.sophieSound(m_track) + 1));
-					const auto& s = m_processor.slices(m_track);
+					const auto preview = processor().trackPreview();
+					h = mix(h, (preview ? preview->serial : 0) * 2 + (processor().previewPending() ? 1 : 0));
+					h = mix(h, reinterpret_cast<uintptr_t>(processor().trackSample(track())));
+					h = mix(h, reinterpret_cast<uintptr_t>(processor().trackSample(Processor::layerSlot(track()))));
+					h = mix(h, static_cast<uint64_t>(processor().sophieSound(track()) + 1));
+					const auto& s = processor().slices(track());
 					h = mix(h, static_cast<uint64_t>(s.count));
 					for(int i = 0; i < s.count; ++i)
 						h = mix(h, s.marks[static_cast<size_t>(i)]);
@@ -519,19 +529,19 @@ namespace elektron::drums
 			});
 		};
 
-		if(m_soundSection < 0)
+		if(m_section < 0)
 		{
 			// The rows: a click on a row opens its section; its first value large, its next seven
 			for(int r = 0; r < 6; ++r)
 			{
-				const int s = RowsPage[m_soundRows][r];
+				const int s = RowsPage[m_rows][r];
 				if(s < 0)
 					continue;
 				Hit open;
 				open.r = rowBox(r);
-				open.click = [this, s] { showSoundSection(s); m_assign = m_press.assign; };
+				open.click = [this, s] { m_host.showSoundSection(s, 0); m_host.assign(m_host.press().assign); };
 				open.keepsLocks = true;
-				addHit(std::move(open));
+				m_host.addHit(std::move(open));
 				auto items = soundItems(s);
 				// The voice's large value its PITCH, its seven its machine's first; another's, its first and next
 				std::vector<SoundItem> shown;
@@ -550,19 +560,20 @@ namespace elektron::drums
 				auto big = shown.front();
 				big.name = {};
 				big.icon = Icon::None;
-				addSoundCell(big, Look::Thin, {sx(40), sy(y + 80) - 4 - 46 * 1.25f / 3, 130.0f / 3, 4 + 46 * 1.25f / 3},
+				m_host.addSoundCell(big, Look::Thin,
+					{sx(40), sy(y + 80) - 4 - 46 * 1.25f / 3, 130.0f / 3, 4 + 46 * 1.25f / 3},
 					look::ink, 46);
 				for(size_t i = 1; i < shown.size(); ++i)
-					addSoundCell(shown[i], Look::Row, rowValue(r, static_cast<int>(i) - 1), soundColour(s));
+					m_host.addSoundCell(shown[i], Look::Row, rowValue(r, static_cast<int>(i) - 1), soundColour(s));
 				watchDrawing(s, rowDrawing(r));
 			}
 			for(int pg = 0; pg < 2; ++pg)
 			{
 				Hit page;
 				page.r = rowsPageBox(pg);
-				page.click = [this] { showSoundRows(1 - m_soundRows); m_assign = m_press.assign; };
+				page.click = [this] { m_host.showSoundRows(1 - m_rows); m_host.assign(m_host.press().assign); };
 				page.keepsLocks = true;
-				addHit(std::move(page));
+				m_host.addHit(std::move(page));
 			}
 			return;
 		}
@@ -570,27 +581,27 @@ namespace elektron::drums
 		// A section's detail: the chain, the way back, its values eight a page, its words at the foot, its pages.
 		// Moving between Sound's views keeps ASSIGN armed and the steps in edit, the value they aim at being in another
 		// section
-		const int s = m_soundSection;
-		for(int i = 0; i < SoundSections; ++i)
+		const int s = m_section;
+		for(int i = 0; i < Sections; ++i)
 		{
 			Hit go;
 			go.r = chainBox(i);
-			go.click = [this, i] { showSoundSection(i); m_assign = m_press.assign; };
+			go.click = [this, i] { m_host.showSoundSection(i, 0); m_host.assign(m_host.press().assign); };
 			go.keepsLocks = true;
-			addHit(std::move(go));
+			m_host.addHit(std::move(go));
 		}
 		{
 			Hit back;
 			back.r = {sx(300), sy(17), 40, 7};
-			back.click = [this] { showSoundRows(m_soundRows); m_assign = m_press.assign; };
+			back.click = [this] { m_host.showSoundRows(m_rows); m_host.assign(m_host.press().assign); };
 			back.keepsLocks = true;
-			addHit(std::move(back));
+			m_host.addHit(std::move(back));
 		}
 		const auto items = soundItems(s);
-		const int pages = soundPages(s);
+		const int pages = this->pages(s);
 		// A machine of fewer pages put on the Track shows its last
-		m_machinePage = juce::jlimit(0, pages - 1, m_machinePage);
-		const int page = m_machinePage;
+		m_page = juce::jlimit(0, pages - 1, m_page);
+		const int page = m_page;
 		std::vector<size_t> order;		// the grid's items in their slots: the voice's machine pages as they are
 		for(size_t i = 0; i < items.size(); ++i)
 			if(!items[i].foot && (s == SVoice ? (static_cast<int>(i) < machinePages() * 8
@@ -603,7 +614,7 @@ namespace elektron::drums
 			if(static_cast<int>(k / 8) != page)
 				continue;
 			placed[order[k]] = true;
-			addSoundCell(items[order[k]], Look::Thin, gridBox(static_cast<int>(k % 8)),
+			m_host.addSoundCell(items[order[k]], Look::Thin, gridBox(static_cast<int>(k % 8)),
 				look::column(static_cast<int>(k % 4)));
 		}
 		// The hidden and the foot's: hidden cells (a parameter still has its one control), the foot's in words
@@ -616,7 +627,7 @@ namespace elektron::drums
 			if(item.foot)
 			{
 				const auto boxes = footWords(footX, item.labels);
-				addSoundCell(item, Look::Words, {sx(footX), sy(FootBase) - Painter::capOf(Px{16}),
+				m_host.addSoundCell(item, Look::Words, {sx(footX), sy(FootBase) - Painter::capOf(Px{16}),
 					boxes.back().getRight() - sx(footX), 8}, soundColour(s));
 				footX = (boxes.back().getRight() - ScreenX) * 3 + 40;
 				continue;
@@ -624,28 +635,28 @@ namespace elektron::drums
 			// On another page, or hidden: kept off the screen
 			auto hidden = item;
 			hidden.visible = false;
-			addSoundCell(hidden, Look::Thin, gridBox(0), look::ink);
+			m_host.addSoundCell(hidden, Look::Thin, gridBox(0), look::ink);
 		}
 		for(int p = 0; p < pages; ++p)
 		{
 			Hit dot;
 			dot.r = pageDot(p, pages).expanded(1);
-			dot.click = [this, s, p] { showSoundSection(s, p); m_assign = m_press.assign; };
+			dot.click = [this, s, p] { m_host.showSoundSection(s, p); m_host.assign(m_host.press().assign); };
 			dot.keepsLocks = true;
-			addHit(std::move(dot));
+			m_host.addHit(std::move(dot));
 		}
 		// The drawing, the chain's (the one shown's too) and the line under the name, which says the section's type,
 		// target or out
 		watchDrawing(s, DetailDrawing);
 		watchDrawing(s, SubLine);
-		for(int i = 0; i < SoundSections; ++i)
+		for(int i = 0; i < Sections; ++i)
 			watchDrawing(i, chainBox(i));
 
 		if(s == SVoice)
 		{
 			const int choice = choiceOf(*trackParameter("machine"));
 			// The Sampler: GRAIN's three words at the foot, Machine 9 in the middle of each third
-			if(choice == m_processor.samplerChoice())
+			if(choice == processor().samplerChoice())
 			{
 				const auto boxes = footWords(16, GrainWords);
 				for(int i = 0; i < 3; ++i)
@@ -655,12 +666,13 @@ namespace elektron::drums
 					grain.click = [this, i]
 					{
 						auto& g = *trackParameter("m9");
-						const bool toClean = i == 2 && !vintage::isDt2(trackGrain(m_track));
-						setNormalised(g, g.convertTo0to1(static_cast<float>(vintage::GrainValues[static_cast<size_t>(i)])));
+						const bool toClean = i == 2 && !vintage::isDt2(m_host.trackGrain(track()));
+						m_host.setNormalised(g,
+							g.convertTo0to1(static_cast<float>(vintage::GrainValues[static_cast<size_t>(i)])));
 						// CLEAN from another grain starts in ONESHOT: Machine 3 was the ROM player's HOLD, which a set
 						// may hold above 0, where it would read as another MODE
 						if(toClean)
-							setNormalised(*trackParameter("m3"), 0);
+							m_host.setNormalised(*trackParameter("m3"), 0);
 						// A Sampler saved before the grains holds 0 there: 6 bits, linear, 100 Hz. VINTAGE takes the new
 						// Sampler's values instead, in the same click
 						const char* own[]{"m10", "m11", "m12"};
@@ -673,17 +685,18 @@ namespace elektron::drums
 							for(int k = 0; k < 3; ++k)
 							{
 								auto& p = *trackParameter(own[k]);
-								setNormalised(p, p.convertTo0to1(static_cast<float>(d[static_cast<size_t>(vintage::BitsSlot + k)])));
+								m_host.setNormalised(p,
+									p.convertTo0to1(static_cast<float>(d[static_cast<size_t>(vintage::BitsSlot + k)])));
 							}
 						}
-						repaint();
+						m_host.redraw();
 					};
-					addHit(std::move(grain));
+					m_host.addHit(std::move(grain));
 				}
-				watch(boxes[0].getUnion(boxes[2]), [this] { return hashOf({trackParameter("m9")}); });
+				m_host.watch(boxes[0].getUnion(boxes[2]), [this] { return hashOf({trackParameter("m9")}); });
 			}
 			// SOPHIE: its 16 factory sounds, a click on the drawing lists them (Machine 1-20 as each sets them)
-			if(choice == m_processor.sophieChoice())
+			if(choice == processor().sophieChoice())
 			{
 				Hit sound;
 				sound.r = DetailDrawing;
@@ -692,11 +705,11 @@ namespace elektron::drums
 					juce::StringArray names;
 					for(const char* n : sophie::SoundNames)
 						names.add(n);
-					openSelector(DetailDrawing.getX() + 1, DetailDrawing.getY() + 4, names,
-						[this](const int _i) { return m_processor.sophieSound(m_track) == _i; },
-						[this](const int _i) { m_processor.setSophieSound(m_track, _i); repaint(); });
+					m_host.select(DetailDrawing.getX() + 1, DetailDrawing.getY() + 4, names,
+						[this](const int _i) { return processor().sophieSound(track()) == _i; },
+						[this](const int _i) { processor().setSophieSound(track(), _i); m_host.redraw(); });
 				};
-				addHit(std::move(sound));
+				m_host.addHit(std::move(sound));
 			}
 			// SLICE (ticket 12 of the v2 map): the drawing edits the Track's slices. A click adds a mark where it
 			// falls, a drag moves the mark pressed between its neighbours, a double click takes it away; GRID, bottom
@@ -707,79 +720,79 @@ namespace elektron::drums
 				grid.r = sliceGrid();
 				grid.click = [this]
 				{
-					openSelector(DetailDrawing.getRight() - 12, DetailDrawing.getY() + 6, {"2", "4", "8", "16", "32",
+					m_host.select(DetailDrawing.getRight() - 12, DetailDrawing.getY() + 6, {"2", "4", "8", "16", "32",
 						"64"},
-						[](int) { return false; }, [this](const int _i) { setEvenSlices(2 << _i); repaint(); });
+						[](int) { return false; }, [this](const int _i) { setEvenSlices(2 << _i); m_host.redraw(); });
 				};
 				Hit edit;
 				edit.r = DetailDrawing;
 				edit.cursor = juce::MouseCursor::IBeamCursor;
-				edit.press = [this] { m_sliceMark = sliceMarkAt(m_press.down.x); };
+				edit.press = [this] { m_sliceMark = sliceMarkAt(m_host.press().down.x); };
 				edit.click = [this]
 				{
-					auto sl = m_processor.slices(m_track);
+					auto sl = processor().slices(track());
 					if(m_sliceMark >= 0)
 						return;
 					if(sl.count >= Slices::Max - 1)
 					{
-						toast(juce::String(Slices::Max) + " SLICES AT MOST");
+						m_host.toast(juce::String(Slices::Max) + " SLICES AT MOST");
 						return;
 					}
-					sl.marks[static_cast<size_t>(sl.count++)] = sliceFrameAt(m_press.down.x);
-					m_processor.setSlices(m_track, sl);
-					repaint();
+					sl.marks[static_cast<size_t>(sl.count++)] = sliceFrameAt(m_host.press().down.x);
+					processor().setSlices(track(), sl);
+					m_host.redraw();
 				};
 				edit.drag = [this](float, float)
 				{
 					if(m_sliceMark < 0)
 						return;
-					auto sl = m_processor.slices(m_track);
+					auto sl = processor().slices(track());
 					const auto i = static_cast<size_t>(m_sliceMark);
 					const uint32_t low = m_sliceMark > 0 ? sl.marks[i - 1] + 1 : 1;
 					const uint32_t high = m_sliceMark + 1 < sl.count ? sl.marks[i + 1] - 1
 						: std::numeric_limits<uint32_t>::max();
-					sl.marks[i] = std::clamp(sliceFrameAt(m_press.last.x), low, std::max(low, high));
-					m_processor.setSlices(m_track, sl);
+					sl.marks[i] = std::clamp(sliceFrameAt(m_host.press().last.x), low, std::max(low, high));
+					processor().setSlices(track(), sl);
 				};
 				edit.end = [this] { m_sliceMark = -1; };
 				edit.doubleClick = [this]
 				{
-					const int at = sliceMarkAt(m_press.down.x);
+					const int at = sliceMarkAt(m_host.press().down.x);
 					if(at < 0)
 						return;
-					auto sl = m_processor.slices(m_track);
+					auto sl = processor().slices(track());
 					std::copy(sl.marks.begin() + at + 1, sl.marks.begin() + sl.count, sl.marks.begin() + at);
 					--sl.count;
-					m_processor.setSlices(m_track, sl);
-					repaint();
+					processor().setSlices(track(), sl);
+					m_host.redraw();
 				};
-				addHit(std::move(edit));
-				addHit(std::move(grid));
+				m_host.addHit(std::move(edit));
+				m_host.addHit(std::move(grid));
 			}
 			// Elsewhere a click plays the Hit drawn (ticket 37)
 			else
 			{
 				Hit listen;
 				listen.r = DetailDrawing;
-				listen.click = [this] { m_processor.auditionPreview(); };
-				addHit(std::move(listen));
+				listen.click = [this] { processor().auditionPreview(); };
+				m_host.addHit(std::move(listen));
 			}
 		}
 		// The layer: LOAD and CLEAR at the foot
 		if(s == SLayer)
 		{
-			const int slot = Processor::layerSlot(m_track);
+			const int slot = Processor::layerSlot(track());
 			const auto boxes = footWords(16, LayerWords);
 			Hit load;
 			load.r = boxes[0];
-			load.click = [this, slot] { chooseSample(slot); };
-			addHit(std::move(load));
-			if(m_processor.sampleName(slot).isNotEmpty())
+			load.click = [this, slot] { m_host.chooseSample(slot); };
+			m_host.addHit(std::move(load));
+			if(processor().sampleName(slot).isNotEmpty())
 			{
 				Hit clear;
 				clear.r = boxes[1];
-				clear.click = [this, slot] { m_processor.clearSample(slot); layout(); repaint(); };
-				addHit(std::move(clear));
+				clear.click = [this, slot] { processor().clearSample(slot); m_host.pageChanged(); };
+				m_host.addHit(std::move(clear));
 			}
 		}
 		// An LFO's ASSIGN at the foot: armed, the next click on a value it can aim at sets its TARGET
@@ -790,35 +803,35 @@ namespace elektron::drums
 			assign.r = assignBox();
 			assign.click = [this, l]
 			{
-				m_assign = m_press.assign == l ? -1 : l;
-				repaint();
+				m_host.assign(m_host.press().assign == l ? -1 : l);
+				m_host.redraw();
 			};
-			addHit(std::move(assign));
+			m_host.addHit(std::move(assign));
 		}
 	}
 
-	bool Editor::slicing() const
+	bool SoundPage::slicing() const
 	{
-		const auto* sample = m_processor.trackSample(m_track);
+		const auto* sample = processor().trackSample(track());
 		if(!sample || sample->pcm.empty()
-			|| choiceOf(trackParameter("machine")->getParameterID()) != m_processor.samplerChoice())
+			|| m_host.choiceOf(trackParameter("machine")->getParameterID()) != processor().samplerChoice())
 			return false;
-		const auto page = samplerPage(m_track);
+		const auto page = m_host.samplerPage(track());
 		return vintage::isDt2(page.grain) && Dt2Player::modeOf(page.mode) == Dt2Player::SliceMode;
 	}
 
-	uint32_t Editor::sliceFrameAt(const float _x) const
+	uint32_t SoundPage::sliceFrameAt(const float _x) const
 	{
-		const auto frames = static_cast<uint32_t>(m_processor.trackSample(m_track)->pcm.size());
+		const auto frames = static_cast<uint32_t>(processor().trackSample(track())->pcm.size());
 		const float u = std::clamp((_x - DetailDrawing.getX()) / DetailDrawing.getWidth(), 0.0f, 1.0f);
 		return std::clamp(static_cast<uint32_t>(std::lround(u * static_cast<float>(frames))), 1u,
 			std::max(1u, frames - 1));
 	}
 
-	int Editor::sliceMarkAt(const float _x) const
+	int SoundPage::sliceMarkAt(const float _x) const
 	{
-		const auto frames = static_cast<float>(m_processor.trackSample(m_track)->pcm.size());
-		const auto& s = m_processor.slices(m_track);
+		const auto frames = static_cast<float>(processor().trackSample(track())->pcm.size());
+		const auto& s = processor().slices(track());
 		int best = -1;
 		float nearest = 1.0f;	// mm
 		for(int i = 0; i < s.count; ++i)
@@ -834,17 +847,17 @@ namespace elektron::drums
 		return best;
 	}
 
-	void Editor::setEvenSlices(const int _slices)
+	void SoundPage::setEvenSlices(const int _slices)
 	{
-		const auto frames = static_cast<uint64_t>(m_processor.trackSample(m_track)->pcm.size());
+		const auto frames = static_cast<uint64_t>(processor().trackSample(track())->pcm.size());
 		Slices s;
 		for(int k = 1; k < _slices && k < Slices::Max; ++k)
 			s.marks[static_cast<size_t>(s.count++)] = static_cast<uint32_t>(frames * static_cast<uint64_t>(k)
 				/ static_cast<uint64_t>(_slices));
-		m_processor.setSlices(m_track, s);
+		processor().setSlices(track(), s);
 	}
 
-	void Editor::drawSoundSection(Painter& _p, const int _section, const juce::Rectangle<float> _r, const bool _row)
+	void SoundPage::drawSoundSection(Painter& _p, const int _section, const juce::Rectangle<float> _r, const bool _row)
 	{
 		const auto col = soundColour(_section);
 		const auto v = [this](const juce::String& _s) { return trackParameter(_s)->getValue(); };
@@ -901,34 +914,35 @@ namespace elektron::drums
 			// while a later one is on its way, what passes full scale red; SOPHIE's factory sound
 			const Sample* sample = nullptr;
 			std::optional<Dt2Player::Span> span;
-			if(choiceOf(trackParameter("machine")->getParameterID()) == m_processor.samplerChoice())
+			if(m_host.choiceOf(trackParameter("machine")->getParameterID()) == processor().samplerChoice())
 			{
-				sample = m_processor.trackSample(m_track);
-				const auto grain = vintage::grainOf(trackGrain(m_track));
+				sample = processor().trackSample(track());
+				const auto grain = vintage::grainOf(m_host.trackGrain(track()));
 				if(grain == vintage::Grain::Vintage)
 					span = Dt2Player::Span{vintage::startOf(plain("m5")), vintage::endOf(plain("m6"))};
 				else if(grain == vintage::Grain::Dt2 && sample)
 					span = Dt2Player::span(plain("m3") << 8, plain("m4") << 8, plain("m5") << 8, plain("m6") << 8,
-						&m_processor.slices(m_track), static_cast<uint32_t>(sample->pcm.size()));
+						&processor().slices(track()), static_cast<uint32_t>(sample->pcm.size()));
 			}
 			else if(plain("layer_on") != 0)
 			{
-				sample = m_processor.trackSample(Processor::layerSlot(m_track));
+				sample = processor().trackSample(Processor::layerSlot(track()));
 				span = Dt2Player::span(0, plain("layer_loop") << 8, plain("layer_start") << 8,
 					plain("layer_length") << 8);
 			}
 			samples(sample, span);
 			// The Sampler's file in the drawing's corner, or what it lacks (a factory sample without the image), but
 			// in the chain's
-			if((_row || big) && choiceOf(trackParameter("machine")->getParameterID()) == m_processor.samplerChoice())
+			if((_row || big)
+				&& m_host.choiceOf(trackParameter("machine")->getParameterID()) == processor().samplerChoice())
 			{
-				const auto name = m_processor.sampleName(m_track);
+				const auto name = processor().sampleName(track());
 				_p.text(x, y + Painter::capOf(Px{12}), name.isEmpty() ? juce::String("no sample") : name, Px{12},
 					name.isEmpty() ? look::mid : col, 500);
 			}
 			if(big && sample && slicing())
 			{
-				const auto& sl = m_processor.slices(m_track);
+				const auto& sl = processor().slices(track());
 				for(int i = 0; i < sl.count; ++i)
 				{
 					const float mx = x + static_cast<float>(sl.marks[static_cast<size_t>(i)])
@@ -937,12 +951,12 @@ namespace elektron::drums
 				}
 				_p.text(_r.getRight() - 1.5f, _r.getBottom() - 1.8f, "grid", Px{12}, look::ink, 500, Align::Right);
 			}
-			if(const auto preview = m_processor.trackPreview(); preview && !preview->mid.empty())
+			if(const auto preview = processor().trackPreview(); preview && !preview->mid.empty())
 			{
 				const auto& mid = preview->mid;
 				const float a = h / 2 - 0.5f;
 				const size_t columns = static_cast<size_t>(std::max(1, juce::roundToInt(w / 0.4f)));
-				const auto ink = m_processor.previewPending() ? look::low : col;
+				const auto ink = processor().previewPending() ? look::low : col;
 				// Its envelope filled, a column of what passes full scale red over it
 				juce::Path envelope;
 				std::vector<juce::Point<float>> lows;
@@ -977,24 +991,24 @@ namespace elektron::drums
 						: juce::String(ms / 1000, 2) + " s", Px{12}, look::mid, 500, Align::Right);
 				}
 			}
-			if(big && choiceOf(trackParameter("machine")->getParameterID()) == m_processor.sophieChoice())
+			if(big && m_host.choiceOf(trackParameter("machine")->getParameterID()) == processor().sophieChoice())
 			{
-				const int sound = m_processor.sophieSound(m_track);
+				const int sound = processor().sophieSound(track());
 				_p.text(_r.getCentreX(), cy + 2, sound < 0 ? juce::String("edited")
 					: sentence(sophie::SoundNames[static_cast<size_t>(sound)]), Px{20}, look::ink, 600, Align::Centre);
 			}
 			break;
 		}
 		case SLayer:
-			if(!samples(m_processor.trackSample(Processor::layerSlot(m_track)),
+			if(!samples(processor().trackSample(Processor::layerSlot(track())),
 				Dt2Player::span(0, plain("layer_loop") << 8, plain("layer_start") << 8, plain("layer_length") << 8)))
 				_p.line(x, cy, x + w, cy, look::low, 0.33f);
 			break;
 		case SFilter:
 		{
-			const auto type = static_cast<FilterType>(choiceOf(trackParameter("flt_type")->getParameterID()));
+			const auto type = static_cast<FilterType>(m_host.choiceOf(trackParameter("flt_type")->getParameterID()));
 			const auto f = response(20 * std::pow(1000.0f, v("flt_freq")), 0.6f + v("flt_res") * 9, type,
-				choiceOf(trackParameter("flt_mode")->getParameterID()));
+				m_host.choiceOf(trackParameter("flt_mode")->getParameterID()));
 			std::vector<juce::Point<float>> pts;
 			for(int i = 0; i <= 120; ++i)
 			{
@@ -1008,7 +1022,7 @@ namespace elektron::drums
 		case SAmp:
 		{
 			// The envelope its mode draws: attack, hold, decay (and sustain, release)
-			const bool adsr = choiceOf(trackParameter("amp_mode")->getParameterID()) == 1;
+			const bool adsr = m_host.choiceOf(trackParameter("amp_mode")->getParameterID()) == 1;
 			const float a = 0.05f + v("amp_attack") * 0.2f, hd = adsr ? 0 : v("amp_hold") * 0.2f, d = 0.05f
 				+ v("amp_decay") * 0.4f;
 			const float s = adsr ? v("amp_sustain") : 0, r = adsr ? 0.05f + v("amp_release") * 0.25f : 0;
@@ -1024,7 +1038,7 @@ namespace elektron::drums
 		}
 		case SEq:
 		{
-			const int type = choiceOf(trackParameter("band_type")->getParameterID());
+			const int type = m_host.choiceOf(trackParameter("band_type")->getParameterID());
 			const auto b = [&](const int _i) { return v("band_" + juce::String(_i)); };
 			const auto bell = [](const float _u, const float _f, const float _g)
 			{
@@ -1071,7 +1085,7 @@ namespace elektron::drums
 		{
 			// Its wave, four cycles, as deep as its depth
 			const juce::String pre = _section == SLfo2 ? "lfo2_" : "lfo1_";
-			const int shape = choiceOf(trackParameter(pre + "shape")->getParameterID());
+			const int shape = m_host.choiceOf(trackParameter(pre + "shape")->getParameterID());
 			const float depth = std::max(0.15f, std::abs(v(pre + "depth") - 0.5f) * 2);
 			std::vector<juce::Point<float>> pts;
 			for(int i = 0; i <= 200; ++i)
@@ -1096,12 +1110,12 @@ namespace elektron::drums
 		}
 	}
 
-	void Editor::drawSound(Painter& _p)
+	void SoundPage::draw(Painter& _p)
 	{
-		drawTop(_p, "sound");
-		_p.box(sx(94), sy(26), juce::String(m_track + 1), look::ink);
+		m_host.drawTop(_p, "sound");
+		_p.box(sx(94), sy(26), juce::String(track() + 1), look::ink);
 		{
-			const int c = m_processor.trackColour(m_track);
+			const int c = processor().trackColour(track());
 			_p.text(ColourBox.getX(), sy(31), "colour", Px{12}, look::mid);
 			_p.text(ColourBox.getX() + 12, sy(31), sentence(trackColourNames()[c]), Px{14}, trackHue(c).c[0], 600);
 		}
@@ -1117,11 +1131,11 @@ namespace elektron::drums
 				_p.dot(d.getCentreX(), d.getCentreY(), 1.3f, p == _page ? look::mid : look::black, look::mid, 0.4f);
 			}
 		};
-		if(m_soundSection < 0)
+		if(m_section < 0)
 		{
 			for(int r = 0; r < 6; ++r)
 			{
-				const int s = RowsPage[m_soundRows][r];
+				const int s = RowsPage[m_rows][r];
 				if(s < 0)
 					continue;
 				_p.rect(sx(16), sy(RowY0 + static_cast<float>(r) * RowH + 10), 10.0f / 3, (RowH - 28) / 3,
@@ -1130,26 +1144,26 @@ namespace elektron::drums
 				drawSoundSection(_p, s, rowDrawing(r), true);
 			}
 			// The other page's sections named at the foot, the pages as dots
-			_p.text(sx(16), sy(692 - 16), m_soundRows ? "voice   layer   filter   amp   lfo 1   sends"
+			_p.text(sx(16), sy(692 - 16), m_rows ? "voice   layer   filter   amp   lfo 1   sends"
 				: "eq   drive   lfo 2",
 				Px{14}, look::mid);
 			const auto d = rowsPageBox(0);
 			for(int p = 0; p < 2; ++p)
-				_p.dot(d.getX() + 2 + static_cast<float>(p) * 6, d.getCentreY(), 1.3f, p == m_soundRows ? look::mid
+				_p.dot(d.getX() + 2 + static_cast<float>(p) * 6, d.getCentreY(), 1.3f, p == m_rows ? look::mid
 					: look::black,
 					look::mid, 0.4f);
 			return;
 		}
-		const int s = m_soundSection;
+		const int s = m_section;
 		_p.text(sx(300), sy(31), juce::String::fromUTF8("\xe2\x80\xb9 all sections"), Px{14}, look::mid);
 		// The chain: each section's drawing, its name under it in its colour, the one shown framed, arrows between
-		for(int i = 0; i < SoundSections; ++i)
+		for(int i = 0; i < Sections; ++i)
 		{
 			const auto b = chainBox(i);
 			if(i == s)
 				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::ink, 2, 0.5f);
 			drawSoundSection(_p, i, {b.getX() + 4, b.getY() + 4, b.getWidth() - 8, 13}, false);
-			if(i + 1 < SoundSections)
+			if(i + 1 < Sections)
 			{
 				const float ay = b.getY() + 10.5f, x0 = b.getRight() + 2, x1 = chainBox(i + 1).getX() - 2;
 				_p.line(x0, ay, x1, ay, look::low, 0.33f);
@@ -1164,15 +1178,15 @@ namespace elektron::drums
 		juce::String sub;
 		switch(s)
 		{
-		case SVoice: sub = sentence(machineName(m_track)); break;
+		case SVoice: sub = sentence(m_host.machineName(track())); break;
 		case SLayer:
 		{
-			const auto n = m_processor.sampleName(Processor::layerSlot(m_track));
+			const auto n = processor().sampleName(Processor::layerSlot(track()));
 			sub = n.isEmpty() ? juce::String("no sample") : n;
 			break;
 		}
 		case SFilter: sub = sentence(trackParameter("flt_type")->getCurrentValueAsText()); break;
-		case SAmp: sub = choiceOf(trackParameter("amp_mode")->getParameterID()) ? "adsr" : "ahd"; break;
+		case SAmp: sub = m_host.choiceOf(trackParameter("amp_mode")->getParameterID()) ? "adsr" : "ahd"; break;
 		case SEq: sub = sentence(trackParameter("band_type")->getCurrentValueAsText()); break;
 		case SLfo1: case SLfo2:
 			sub = "to " + trackParameter(s == SLfo2 ? "lfo2_target"
@@ -1186,26 +1200,26 @@ namespace elektron::drums
 		ln(16, 340, 1382, 340, look::hair);
 		drawSoundSection(_p, s, DetailDrawing, false);
 		// The words at the foot that are not a parameter's: GRAIN, LOAD and CLEAR, ASSIGN
-		if(s == SVoice && choiceOf(trackParameter("machine")->getParameterID()) == m_processor.samplerChoice())
-			_p.words(sx(16), sy(FootBase), GrainWords, static_cast<int>(vintage::grainOf(trackGrain(m_track))), Px{16},
-				soundColour(s), WordGap);
+		if(s == SVoice && m_host.choiceOf(trackParameter("machine")->getParameterID()) == processor().samplerChoice())
+			_p.words(sx(16), sy(FootBase), GrainWords, static_cast<int>(vintage::grainOf(m_host.trackGrain(track()))),
+				Px{16}, soundColour(s), WordGap);
 		if(s == SLayer)
-			_p.words(sx(16), sy(FootBase), m_processor.sampleName(Processor::layerSlot(m_track)).isEmpty()
+			_p.words(sx(16), sy(FootBase), processor().sampleName(Processor::layerSlot(track())).isEmpty()
 				? juce::StringArray{"load"} : LayerWords, -1, Px{16}, soundColour(s), WordGap);
 		if(s == SLfo1 || s == SLfo2)
-			_p.words(sx(700), sy(FootBase), {"assign"}, m_assign == (s == SLfo2 ? 1 : 0) ? 0 : -1, Px{16},
+			_p.words(sx(700), sy(FootBase), {"assign"}, m_host.assigning() == (s == SLfo2 ? 1 : 0) ? 0 : -1, Px{16},
 				soundColour(s),
 				WordGap);
-		dots(juce::jlimit(0, soundPages(s) - 1, m_machinePage), soundPages(s));
+		dots(juce::jlimit(0, pages(s) - 1, m_page), pages(s));
 	}
 
-	juce::Rectangle<int> Editor::voiceArea() const
+	juce::Rectangle<int> SoundPage::voiceArea() const
 	{
-		return toPx(DetailDrawing);
+		return m_host.toPx(DetailDrawing);
 	}
 
-	juce::Rectangle<int> Editor::sliceGridArea() const
+	juce::Rectangle<int> SoundPage::sliceGridArea() const
 	{
-		return toPx(sliceGrid());
+		return m_host.toPx(sliceGrid());
 	}
 }
