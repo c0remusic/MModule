@@ -1,7 +1,7 @@
 # Les pages de l'éditeur, des modules
 
 Type: AFK
-Status: en cours : FX, Kits, Master, Browse et Seq faits (2026-12-03), Sound reste
+Status: en cours : FX, Kits, Master, Browse et Seq faits (2026-12-03), Sound dans son fichier, son module reste
 Blocked by: aucun
 
 ## Quoi
@@ -83,6 +83,12 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
   Locks à zéro, comme tout autre changement de Track. Ce changement relance le layout sous le double-clic, qui
   libérait la fonction en cours d'appel (`mouseDown` l'appelait dans `m_hits`) : `mouseDown` en appelle maintenant une
   copie, et un test nouveau rejoue ce double-clic sur une autre Track. Les 67 PNG identiques pixel pour pixel.
+- 2026-12-03, Sound dans son fichier (`edDrumsEditorSound.cpp`, 1 212 lignes sorties de `edDrumsEditorScreen.cpp`,
+  qui garde 546 lignes) : les rangées et le détail, les cellules, les dessins des sections, les zones de test
+  (`voiceArea`, `sliceGridArea` compris), avec leurs aides de l'espace anonyme (géométrie, `tuneReference`, noms des
+  cibles, réponse du filtre, forme du LFO). Ligne pour ligne : les lignes d'avant se retrouvent toutes dans les deux
+  fichiers, seuls les en-têtes changent. L'état de Sound reste membre d'`Editor`, à sortir à l'étape suivante. Les
+  67 PNG identiques pixel pour pixel.
 - `PageHost` compte 47 méthodes après cinq pages, une seule implémentation : large, mais chaque méthode sert une page.
   Sound la fera grossir encore ; à regrouper après Sound, quand on verra ce que les pages partagent.
 - Interface `Page` commune pas encore écrite : tant que Sound reste des fonctions d'`Editor`, le `switch` de
