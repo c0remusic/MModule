@@ -181,7 +181,7 @@ namespace elektron::drums
 		// Message thread. The Track's slices, which the CLEAN grain's MODE SLICE plays (ticket 12 of the v2 map),
 		// kept in the state and in Kits with the Track's sound, whatever sample it holds. setSlices sorts the marks,
 		// drops those at 0 and the repeated, holds Slices::Max - 1 at most, and reaches the engine from the next block
-		const Slices& slices(const int _track) const { return m_slices[static_cast<size_t>(_track)]; }
+		const Slices& slices(const int _track) const { return m_played.slices[static_cast<size_t>(_track)]; }
 		void setSlices(int _track, const Slices& _slices);
 
 		// Message thread. The Track's layer ends as the Rytm's sample layer does (SampleLayers::setRytmEnd): a Rytm
@@ -217,7 +217,7 @@ namespace elektron::drums
 		// Track's own, and its Lock's again once its fingerprint comes back
 		void takeLockSamples();
 		const juce::StringArray& missingSamples() const { return m_missingSamples; }
-		juce::String sampleFingerprint(const int _track) const { return m_sampleRefs[static_cast<size_t>(_track)]; }
+		juce::String sampleFingerprint(const int _track) const { return m_played.refs[static_cast<size_t>(_track)]; }
 		// The Locker's FACTORY source, the factory bank of the user's flash image or its words (ticket 27): an entry each
 		// slot that holds one, no file, folder FactoryFolder, its fingerprint "factory:<slot>", named and typed as the
 		// user chose (SampleLibrary::dress), which loadLibrarySample loads and a state or Kit keeps as a reference, never
@@ -260,7 +260,7 @@ namespace elektron::drums
 		float auditionProgress() const { return m_auditionProgress.load(std::memory_order_relaxed); }
 		void stopAudition();
 		// The sample a Track (or its layer, at layerSlot) holds, nullptr for none
-		const Sample* trackSample(const int _slot) const { return m_samples[static_cast<size_t>(_slot)].get(); }
+		const Sample* trackSample(const int _slot) const { return m_played.samples[static_cast<size_t>(_slot)].get(); }
 
 		// Message thread. What the user should hear of once, for the editor to show: a Library sample of an old ROM-n
 		// Track, replaced by the factory slot it played (takeRoms), which the log names by fingerprint. Taken, they are gone
@@ -431,6 +431,26 @@ namespace elektron::drums
 			uint64_t hash = 0;		// sampleHash's
 		};
 
+		// What a Kit plays besides its parameters: each slot's sample (a Track's, then its layer's) and its reference
+		// (the fingerprint, a factory slot's reference for a factory sample), each Track's slices and whether its layer
+		// ends as the Rytm's. The Tracks', the Kit played's and a Kit read ahead's are each one (m_played, m_kit,
+		// PreparedKit)
+		struct KitSamples
+		{
+			std::array<std::unique_ptr<Sample>, SampleSlots> samples;
+			std::array<juce::String, SampleSlots> refs;
+			std::array<Slices, Tracks> slices{};
+			std::array<bool, Tracks> rytmEnds{};
+
+			// The same samples, a factory one by its reference alone (without the image it plays nothing), the same
+			// slices and ends
+			bool same(const KitSamples& _other) const;
+			// _other's, its samples copied
+			void copy(const KitSamples& _other);
+		};
+		// What _xml (a state, a Kit, a Track sound as a Kit) holds of them: none where it has none
+		KitSamples kitSamplesIn(const juce::XmlElement& _xml) const;
+
 		// A Kit of the Bank read ahead for a pattern's start (setPatternKit): its values normalised by parameter index (a
 		// Kit's parameters alone count), its samples and what the message thread takes of it once the audio thread has
 		// loaded it. The audio thread reads one only within a block, the message thread frees it after
@@ -440,11 +460,8 @@ namespace elektron::drums
 			juce::Time written;
 			int64_t size = -1;
 			std::vector<float> values;
-			std::array<std::unique_ptr<Sample>, SampleSlots> samples;
+			KitSamples sounds;
 			std::array<uint64_t, SampleSlots> sampleHash{};
-			std::array<juce::String, SampleSlots> refs;
-			std::array<Slices, Tracks> slices{};
-			std::array<bool, Tracks> rytmEnds{};
 			std::unique_ptr<juce::XmlElement> xml;
 		};
 
@@ -452,7 +469,6 @@ namespace elektron::drums
 		// The slices a state or a Kit holds for _track, as writeSound writes them: none where it has none
 		static Slices slicesIn(const juce::XmlElement& _xml, int _track);
 		static bool rytmEndIn(const juce::XmlElement& _xml, int _track);
-		std::array<bool, Tracks> rytmEnds() const;
 		static juce::String slicesText(const Slices& _slices);	// the marks in frames, a space between
 
 		static BusesProperties buses();
@@ -497,6 +513,9 @@ namespace elektron::drums
 		void writeSound(juce::XmlElement& _xml, bool _all) const;
 		juce::XmlElement* writeSample(juce::XmlElement& _xml, int _track) const;
 		std::unique_ptr<Sample> readSample(const juce::XmlElement& _element, juce::String& _ref) const;
+		// A state (_state), a Kit or a Track sound as a Kit (_sound, its Track) of any version at the current one:
+		// every take* below in order, the one place that knows them (a pattern alone: takePageOrderLocks)
+		void takeVersion(juce::XmlElement& _xml, bool _state, int _sound = -1) const;
 		void takeRoms(juce::XmlElement& _xml, bool _state) const;
 		void notice(const juce::String& _text, const juce::String& _detail) const;
 		void takePageOrder(juce::XmlElement& _xml, bool _state, int _sound = -1) const;
@@ -589,13 +608,12 @@ namespace elektron::drums
 
 		// Each Track's sample and slices, the message thread's; their mailboxes to the audio thread, which gives the
 		// engine what it takes at its next block (the engine copies them: a mail goes once taken)
-		std::array<std::unique_ptr<Sample>, SampleSlots> m_samples;
+		KitSamples m_played;
 		std::array<handoff::Mailbox<SampleMail, handoff::Hold::WhileTaking>, SampleSlots> m_sampleBox;
-		std::array<Slices, Tracks> m_slices{};
 		std::array<handoff::Mailbox<Slices, handoff::Hold::WhileTaking>, Tracks> m_sliceBox;
-		// setRytmEnd; the audio thread gives the engine each block, and a pattern's Kit switched there sets them
+		// m_played's ends as the audio thread reads them, which it gives the engine each block; a pattern's Kit
+		// switched there sets them, then the message thread's copy (takeKitSwitch)
 		std::array<std::atomic<bool>, Tracks> m_rytmEnds{};
-		std::array<juce::String, SampleSlots> m_sampleRefs;	// the fingerprints
 		// The values the engine's VINTAGE grain reads where they lie (Sample::source): the message thread holds every one it
 		// may be given (a mail's, a prepared Kit's, the Tracks') and drops one once nothing else holds it; the audio thread
 		// holds those it gave the engine and lets go of one there, which never frees it
@@ -700,10 +718,7 @@ namespace elektron::drums
 		std::array<uint8_t, Tracks> m_colours{};
 		bool m_kitHeld = false;		// m_kitValues and m_kitSamples hold the Slot's Kit: false for an empty Slot
 		std::vector<float> m_kitValues;
-		std::array<std::unique_ptr<Sample>, SampleSlots> m_kitSamples;
-		std::array<Slices, Tracks> m_kitSlices{};
-		std::array<bool, Tracks> m_kitRytmEnds{};
-		std::array<juce::String, SampleSlots> m_kitRefs;		// their references, as m_sampleRefs
+		KitSamples m_kit;
 
 		// takeNotices's, and every one given, so that a Kit read again does not give its own twice
 		mutable juce::StringArray m_notices, m_noticesGiven;

@@ -110,7 +110,7 @@ namespace elektron::drums
 			return found == _list.end() ? 0 : static_cast<int>(found - _list.begin());
 		}
 
-		// A Track's reference to a factory sample (Sample::factory), where m_sampleRefs keeps a Library file's
+		// A Track's reference to a factory sample (Sample::factory), where m_played.refs keeps a Library file's
 		// fingerprint: the slot it names, 0 for none
 		constexpr const char* FactoryRef = "factory:";
 		// A slot of the factory bank, 1 to FactorySlots; 0, no sample, for any other number
@@ -1374,8 +1374,8 @@ namespace elektron::drums
 			_error = juce::String::fromUTF8(error->c_str());
 			return false;
 		}
-		m_samples[static_cast<size_t>(_track)] = std::make_unique<Sample>(std::move(std::get<Sample>(result)));
-		m_sampleRefs[static_cast<size_t>(_track)] = SampleLibrary::fingerprintOf(_file);
+		m_played.samples[static_cast<size_t>(_track)] = std::make_unique<Sample>(std::move(std::get<Sample>(result)));
+		m_played.refs[static_cast<size_t>(_track)] = SampleLibrary::fingerprintOf(_file);
 		publishSample(_track);
 		return true;
 	}
@@ -1434,8 +1434,8 @@ namespace elektron::drums
 				_error = "FACTORY BANK NOT IN THE LOCKER";
 				return false;
 			}
-			m_samples[static_cast<size_t>(_track)] = std::make_unique<Sample>(std::move(*sample));
-			m_sampleRefs[static_cast<size_t>(_track)] = factoryRef(slot);
+			m_played.samples[static_cast<size_t>(_track)] = std::make_unique<Sample>(std::move(*sample));
+			m_played.refs[static_cast<size_t>(_track)] = factoryRef(slot);
 			publishSample(_track);
 			return true;
 		}
@@ -1446,8 +1446,9 @@ namespace elektron::drums
 		{
 			if(from != _track)
 			{
-				m_samples[static_cast<size_t>(_track)] = std::make_unique<Sample>(*m_samples[static_cast<size_t>(from)]);
-				m_sampleRefs[static_cast<size_t>(_track)] = _fingerprint;
+				m_played.samples[static_cast<size_t>(_track)] =
+					std::make_unique<Sample>(*m_played.samples[static_cast<size_t>(from)]);
+				m_played.refs[static_cast<size_t>(_track)] = _fingerprint;
 				publishSample(_track);
 			}
 			return true;
@@ -1504,7 +1505,7 @@ namespace elektron::drums
 			return nullptr;
 		}
 		if(const int from = slotHolding(text); from >= 0)
-			return std::make_shared<const Sample>(*m_samples[static_cast<size_t>(from)]);
+			return std::make_shared<const Sample>(*m_played.samples[static_cast<size_t>(from)]);
 		return nullptr;
 	}
 
@@ -1600,8 +1601,8 @@ namespace elektron::drums
 
 	int Processor::slotHolding(const juce::String& _fingerprint) const
 	{
-		for(size_t t = 0; t < m_samples.size(); ++t)
-			if(m_samples[t] && _fingerprint.isNotEmpty() && m_sampleRefs[t] == _fingerprint)
+		for(size_t t = 0; t < m_played.samples.size(); ++t)
+			if(m_played.samples[t] && _fingerprint.isNotEmpty() && m_played.refs[t] == _fingerprint)
 				return static_cast<int>(t);
 		return -1;
 	}
@@ -1665,16 +1666,16 @@ namespace elektron::drums
 		m_sampleLibrary->scanOnce();
 		const bool known = m_sampleLibrary->known();
 		juce::String key(known ? static_cast<int>(m_sampleLibrary->generation()) : -1);
-		for(const auto& ref : m_sampleRefs)
+		for(const auto& ref : m_played.refs)
 			key << "/" << ref;
 		if(key == m_setKey)
 			return m_setSamples;
 		m_setKey = key;
 		m_setSamples.clear();
-		for(size_t t = 0; known && t < m_samples.size(); ++t)
+		for(size_t t = 0; known && t < m_played.samples.size(); ++t)
 		{
-			const auto& sample = m_samples[t];
-			const auto& ref = m_sampleRefs[t];
+			const auto& sample = m_played.samples[t];
+			const auto& ref = m_played.refs[t];
 			const auto listed = [&](const SampleLibrary::Entry& _e) { return _e.fingerprint == ref; };
 			if(!sample || ref.isEmpty() || factorySlotOf(ref) || m_sampleLibrary->find(ref)
 				|| std::any_of(m_setSamples.begin(), m_setSamples.end(), listed))
@@ -1701,7 +1702,7 @@ namespace elektron::drums
 			_error = "No Track holds that sample any more";
 			return false;
 		}
-		m_auditioned = std::make_unique<Sample>(*m_samples[static_cast<size_t>(t)]);
+		m_auditioned = std::make_unique<Sample>(*m_played.samples[static_cast<size_t>(t)]);
 		sendAudition();
 		return true;
 	}
@@ -1714,7 +1715,7 @@ namespace elektron::drums
 			_error = "No Track holds that sample any more";
 			return false;
 		}
-		const auto& sample = *m_samples[static_cast<size_t>(t)];
+		const auto& sample = *m_played.samples[static_cast<size_t>(t)];
 		// Its 16-bit values at its rate, as the state keeps them: a WAV of the Locker's own
 		const auto folder = SampleLibrary::importedFolder(dataFolder()).getChildFile("From sets");
 		auto name = juce::File::createLegalFileName(juce::String::fromUTF8(sample.name.c_str())).upToLastOccurrenceOf(".",
@@ -1752,9 +1753,9 @@ namespace elektron::drums
 			_error = "The Locker's list could not be written";
 			return false;
 		}
-		for(size_t i = 0; i < m_sampleRefs.size(); ++i)
-			if(m_sampleRefs[i] == _fingerprint)
-				m_sampleRefs[i] = fingerprint;
+		for(size_t i = 0; i < m_played.refs.size(); ++i)
+			if(m_played.refs[i] == _fingerprint)
+				m_played.refs[i] = fingerprint;
 		// The set's state names the Tracks' samples: the host saves it again
 		updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
 		return true;
@@ -1779,19 +1780,19 @@ namespace elektron::drums
 
 	juce::String Processor::sampleName(const int _track) const
 	{
-		const auto& sample = m_samples[static_cast<size_t>(_track)];
+		const auto& sample = m_played.samples[static_cast<size_t>(_track)];
 		if(sample)
 			return juce::String::fromUTF8(sample->name.c_str());
 		// A factory sample whose bank this instrument's Locker lacks: the Track is silent, and says why
-		if(const int slot = factorySlotOf(m_sampleRefs[static_cast<size_t>(_track)]))
+		if(const int slot = factorySlotOf(m_played.refs[static_cast<size_t>(_track)]))
 			return "Factory " + juce::String(slot).paddedLeft('0', 2) + ", not in the Locker";
 		return {};
 	}
 
 	void Processor::clearSample(const int _track)
 	{
-		m_samples[static_cast<size_t>(_track)].reset();
-		m_sampleRefs[static_cast<size_t>(_track)].clear();
+		m_played.samples[static_cast<size_t>(_track)].reset();
+		m_played.refs[static_cast<size_t>(_track)].clear();
 		publishSample(_track);
 	}
 
@@ -1806,7 +1807,7 @@ namespace elektron::drums
 		marks.erase(std::remove(marks.begin(), marks.end(), 0u), marks.end());
 		s.count = static_cast<int>(marks.size());
 		std::copy(marks.begin(), marks.end(), s.marks.begin());
-		auto& held = m_slices[static_cast<size_t>(juce::jlimit(0, Tracks - 1, _track))];
+		auto& held = m_played.slices[static_cast<size_t>(juce::jlimit(0, Tracks - 1, _track))];
 		if(held == s)
 			return;
 		held = s;
@@ -1817,8 +1818,9 @@ namespace elektron::drums
 
 	void Processor::setRytmEnd(const int _track, const bool _on)
 	{
-		auto& held = m_rytmEnds[static_cast<size_t>(juce::jlimit(0, Tracks - 1, _track))];
-		if(held.exchange(_on, std::memory_order_relaxed) == _on)
+		const auto t = static_cast<size_t>(juce::jlimit(0, Tracks - 1, _track));
+		m_played.rytmEnds[t] = _on;
+		if(m_rytmEnds[t].exchange(_on, std::memory_order_relaxed) == _on)
 			return;
 		updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
 	}
@@ -1828,19 +1830,48 @@ namespace elektron::drums
 		return _xml.getBoolAttribute(juce::String::formatted("t%02d_rytmEnd", _track + 1));
 	}
 
-	std::array<bool, Tracks> Processor::rytmEnds() const
+	Processor::KitSamples Processor::kitSamplesIn(const juce::XmlElement& _xml) const
 	{
-		std::array<bool, Tracks> ends{};
+		KitSamples k;
+		const auto samples = sampleElements(_xml);
+		for(size_t t = 0; t < samples.size(); ++t)
+			if(samples[t])
+				k.samples[t] = readSample(*samples[t], k.refs[t]);
 		for(int t = 0; t < Tracks; ++t)
-			ends[static_cast<size_t>(t)] = rytmEnd(t);
-		return ends;
+		{
+			k.slices[static_cast<size_t>(t)] = slicesIn(_xml, t);
+			k.rytmEnds[static_cast<size_t>(t)] = rytmEndIn(_xml, t);
+		}
+		return k;
+	}
+
+	bool Processor::KitSamples::same(const KitSamples& _other) const
+	{
+		for(size_t t = 0; t < samples.size(); ++t)
+		{
+			const auto* a = samples[t].get();
+			const auto* b = _other.samples[t].get();
+			if(refs[t] != _other.refs[t] || !a != !b || (a && (a->name != b->name || a->rate != b->rate
+				|| a->pcm != b->pcm)))
+				return false;
+		}
+		return slices == _other.slices && rytmEnds == _other.rytmEnds;
+	}
+
+	void Processor::KitSamples::copy(const KitSamples& _other)
+	{
+		for(size_t t = 0; t < samples.size(); ++t)
+			samples[t] = _other.samples[t] ? std::make_unique<Sample>(*_other.samples[t]) : nullptr;
+		refs = _other.refs;
+		slices = _other.slices;
+		rytmEnds = _other.rytmEnds;
 	}
 
 	// The Track's slices in their mailbox, as publishSample's
 	void Processor::publishSlices(const int _track)
 	{
 		const auto t = static_cast<size_t>(_track);
-		m_sliceBox[t].post(m_slices[t]);
+		m_sliceBox[t].post(m_played.slices[t]);
 	}
 
 	Slices Processor::slicesIn(const juce::XmlElement& _xml, const int _track)
@@ -1863,9 +1894,9 @@ namespace elektron::drums
 	{
 		const auto t = static_cast<size_t>(_track);
 		SampleMail mail;
-		if(m_samples[t])
-			mail.sample = *m_samples[t];
-		mail.hash = sampleHash(m_samples[t].get());
+		if(m_played.samples[t])
+			mail.sample = *m_played.samples[t];
+		mail.hash = sampleHash(m_played.samples[t].get());
 		holdSource(&mail.sample);
 		m_sampleBox[t].post(std::move(mail));
 		pruneSamples();
@@ -2238,17 +2269,17 @@ namespace elektron::drums
 		{
 			for(int t = 0; t < SampleSlots; ++t)
 			{
-				const auto* sample = m_samples[static_cast<size_t>(t)].get();
+				const auto* sample = m_played.samples[static_cast<size_t>(t)].get();
 				holdSource(sample);
 				giveSample(t, sample);
 			}
 			for(int t = 0; t < Tracks; ++t)
-				m_engine->setSlices(t, m_slices[static_cast<size_t>(t)]);
+				m_engine->setSlices(t, m_played.slices[static_cast<size_t>(t)]);
 		}
 		else
 			m_engineSources.fill(nullptr);
 		for(int t = 0; t < SampleSlots; ++t)
-			m_engineSampleHash[static_cast<size_t>(t)] = sampleHash(m_samples[static_cast<size_t>(t)].get());
+			m_engineSampleHash[static_cast<size_t>(t)] = sampleHash(m_played.samples[static_cast<size_t>(t)].get());
 	}
 
 	// The Tracks' and the shared effects' parameters to the engine: at each block, and where a pattern's Kit loads
@@ -2649,7 +2680,7 @@ namespace elektron::drums
 				element->setAttribute("track", trackOfSlot(t));
 		// The Tracks' slices (ticket 12 of the v2 map), their marks in frames; none, nothing written
 		for(int t = 0; t < Tracks; ++t)
-			if(const auto& s = m_slices[static_cast<size_t>(t)]; s.count)
+			if(const auto& s = m_played.slices[static_cast<size_t>(t)]; s.count)
 				_xml.setAttribute(juce::String::formatted("t%02d_slices", t + 1), slicesText(s));
 		// The layers that end as the Rytm's (ticket 21); the others, nothing written
 		for(int t = 0; t < Tracks; ++t)
@@ -2671,9 +2702,9 @@ namespace elektron::drums
 	juce::XmlElement* Processor::writeSample(juce::XmlElement& _xml, const int _track) const
 	{
 		const auto t = static_cast<size_t>(_track);
-		const auto& sample = m_samples[t];
+		const auto& sample = m_played.samples[t];
 		const char* tag = isLayerSlot(_track) ? "layerSample" : "sample";
-		if(const int slot = factorySlotOf(m_sampleRefs[t]))
+		if(const int slot = factorySlotOf(m_played.refs[t]))
 		{
 			auto* element = _xml.createNewChildElement(tag);
 			element->setAttribute("factory", slot);
@@ -2684,8 +2715,8 @@ namespace elektron::drums
 		const auto bytes = sampleToBytes(*sample);
 		auto* element = _xml.createNewChildElement(tag);
 		element->setAttribute("name", juce::String::fromUTF8(sample->name.c_str()));
-		if(m_sampleRefs[t].isNotEmpty())
-			element->setAttribute("fingerprint", m_sampleRefs[t]);
+		if(m_played.refs[t].isNotEmpty())
+			element->setAttribute("fingerprint", m_played.refs[t]);
 		element->addTextElement(juce::MemoryBlock(bytes.data(), bytes.size()).toBase64Encoding());
 		return element;
 	}
@@ -2711,6 +2742,14 @@ namespace elektron::drums
 			return nullptr;
 		_ref = _element.getStringAttribute("fingerprint");
 		return std::make_unique<Sample>(std::move(*read));
+	}
+
+	void Processor::takeVersion(juce::XmlElement& _xml, const bool _state, const int _sound) const
+	{
+		takeRoms(_xml, _state);
+		takePageOrder(_xml, _state, _sound);
+		takeGrain(_xml, _state, _sound);
+		takeSliceMode(_xml, _state, _sound);
 	}
 
 	// A state of a version before 5 or a Kit before 3 (_state false) whose Track played ROM-n plays the Sampler, which
@@ -3066,21 +3105,14 @@ namespace elektron::drums
 				parameter->setValue(values[static_cast<size_t>(i)]);
 
 		// The samples the state holds, none else
-		const auto samples = sampleElements(_xml);
+		m_played = kitSamplesIn(_xml);
 		for(int t = 0; t < Processor::SampleSlots; ++t)
-		{
-			auto& sample = m_samples[static_cast<size_t>(t)];
-			sample.reset();
-			m_sampleRefs[static_cast<size_t>(t)].clear();
-			if(samples[static_cast<size_t>(t)])
-				sample = readSample(*samples[static_cast<size_t>(t)], m_sampleRefs[static_cast<size_t>(t)]);
 			publishSample(t);
-		}
 		for(int t = 0; t < Tracks; ++t)
 		{
-			m_slices[static_cast<size_t>(t)] = slicesIn(_xml, t);
 			publishSlices(t);
-			m_rytmEnds[static_cast<size_t>(t)].store(rytmEndIn(_xml, t), std::memory_order_relaxed);
+			m_rytmEnds[static_cast<size_t>(t)].store(m_played.rytmEnds[static_cast<size_t>(t)],
+				std::memory_order_relaxed);
 		}
 	}
 
@@ -3090,10 +3122,7 @@ namespace elektron::drums
 		const auto xml = readState(_data, _size);
 		if(!xml || !xml->hasTagName("ElektronDrums"))
 			return;
-		takeRoms(*xml, true);
-		takePageOrder(*xml, true);
-		takeGrain(*xml, true);
-		takeSliceMode(*xml, true);
+		takeVersion(*xml, true);
 		// No block meanwhile: the audio thread sees the state whole
 		suspendProcessing(true);
 		readSound(*xml, true);
@@ -3152,22 +3181,11 @@ namespace elektron::drums
 	{
 		m_kitHeld = _kit != nullptr;
 		m_kitValues.assign(m_kitParameter.size(), 0.0f);
-		for(auto& s : m_kitSamples)
-			s.reset();
-		for(auto& r : m_kitRefs)
-			r.clear();
+		m_kit = {};
 		if(!_kit)
 			return;
 		m_kitValues = kitValuesOf(*_kit);
-		const auto samples = sampleElements(*_kit);
-		for(size_t t = 0; t < samples.size(); ++t)
-			if(samples[t])
-				m_kitSamples[t] = readSample(*samples[t], m_kitRefs[t]);
-		for(int t = 0; t < Tracks; ++t)
-		{
-			m_kitSlices[static_cast<size_t>(t)] = slicesIn(*_kit, t);
-			m_kitRytmEnds[static_cast<size_t>(t)] = rytmEndIn(*_kit, t);
-		}
+		m_kit = kitSamplesIn(*_kit);
 	}
 
 	// A Slot's Kit as it plays: a Kit of a version before 3 on a ROM machine plays the Sampler (takeRoms)
@@ -3176,10 +3194,7 @@ namespace elektron::drums
 		auto kit = m_kits->read(_slot);
 		if(kit)
 		{
-			takeRoms(*kit, false);
-			takePageOrder(*kit, false);
-			takeGrain(*kit, false);
-			takeSliceMode(*kit, false);
+			takeVersion(*kit, false);
 		}
 		return kit;
 	}
@@ -3283,19 +3298,11 @@ namespace elektron::drums
 					kit = std::make_unique<PreparedKit>();
 					kit->slot = s;
 					kit->values = kitValuesOf(*xml);
-					const auto samples = sampleElements(*xml);
-					for(size_t t = 0; t < samples.size(); ++t)
+					kit->sounds = kitSamplesIn(*xml);
+					for(size_t t = 0; t < kit->sounds.samples.size(); ++t)
 					{
-						if(!samples[t])
-							continue;
-						kit->samples[t] = readSample(*samples[t], kit->refs[t]);
-						kit->sampleHash[t] = sampleHash(kit->samples[t].get());
-						holdSource(kit->samples[t].get());
-					}
-					for(int t = 0; t < Tracks; ++t)
-					{
-						kit->slices[static_cast<size_t>(t)] = slicesIn(*xml, t);
-						kit->rytmEnds[static_cast<size_t>(t)] = rytmEndIn(*xml, t);
+						kit->sampleHash[t] = sampleHash(kit->sounds.samples[t].get());
+						holdSource(kit->sounds.samples[t].get());
 					}
 					kit->xml = std::move(xml);
 				}
@@ -3317,13 +3324,9 @@ namespace elektron::drums
 		const auto* kit = m_kitSwitched.exchange(nullptr, std::memory_order_acq_rel);
 		if(!kit)
 			return;
-		for(size_t t = 0; t < SampleSlots; ++t)
-		{
-			m_samples[t] = kit->samples[t] ? std::make_unique<Sample>(*kit->samples[t]) : nullptr;
-			m_sampleRefs[t] = kit->refs[t];
-		}
+		// Its ends the audio thread set as it switched
+		m_played.copy(kit->sounds);
 		// Again to the engine: a slice edit on its way when the Kit switched would otherwise outlast it
-		m_slices = kit->slices;
 		for(int t = 0; t < Tracks; ++t)
 			publishSlices(t);
 		m_kitSlot = kit->slot;
@@ -3346,14 +3349,15 @@ namespace elektron::drums
 			auto& hash = m_engineSampleHash[static_cast<size_t>(t)];
 			if(hash == _kit.sampleHash[static_cast<size_t>(t)])
 				continue;
-			giveSample(t, _kit.samples[static_cast<size_t>(t)].get());
+			giveSample(t, _kit.sounds.samples[static_cast<size_t>(t)].get());
 			hash = _kit.sampleHash[static_cast<size_t>(t)];
 		}
 		for(int t = 0; t < Tracks; ++t)
 		{
-			m_engine->setSlices(t, _kit.slices[static_cast<size_t>(t)]);
-			m_rytmEnds[static_cast<size_t>(t)].store(_kit.rytmEnds[static_cast<size_t>(t)], std::memory_order_relaxed);
-			m_engine->setLayerRytmEnd(t, _kit.rytmEnds[static_cast<size_t>(t)]);
+			m_engine->setSlices(t, _kit.sounds.slices[static_cast<size_t>(t)]);
+			m_rytmEnds[static_cast<size_t>(t)].store(_kit.sounds.rytmEnds[static_cast<size_t>(t)],
+				std::memory_order_relaxed);
+			m_engine->setLayerRytmEnd(t, _kit.sounds.rytmEnds[static_cast<size_t>(t)]);
 		}
 		m_kitSwitched.store(const_cast<PreparedKit*>(&_kit), std::memory_order_release);
 		m_reread = true;
@@ -3537,7 +3541,7 @@ namespace elektron::drums
 		writeSample(*xml, _track);
 		writeSample(*xml, layerSlot(_track));
 		// Its slices as a Kit holds them (writeSound), without the Track's prefix
-		if(const auto& s = m_slices[static_cast<size_t>(_track)]; s.count)
+		if(const auto& s = m_played.slices[static_cast<size_t>(_track)]; s.count)
 			xml->setAttribute("slices", slicesText(s));
 		if(rytmEnd(_track))
 			xml->setAttribute("rytmEnd", 1);
@@ -3562,10 +3566,7 @@ namespace elektron::drums
 				element->setAttribute("track", _track);
 				kit->addChildElement(element);
 			}
-		takeRoms(*kit, false);
-		takePageOrder(*kit, false, _track);
-		takeGrain(*kit, false, _track);
-		takeSliceMode(*kit, false, _track);
+		takeVersion(*kit, false, _track);
 		return kit;
 	}
 
@@ -3605,19 +3606,19 @@ namespace elektron::drums
 				auto* q = parameter(id);
 				static_cast<juce::AudioProcessorParameter*>(q)->setValue(values[static_cast<size_t>(q->getParameterIndex())]);
 			}
-		const auto samples = sampleElements(*kit);
+		// What the Kit holds of the Track's samples, slices and end, the other Tracks' as they were
+		auto sounds = kitSamplesIn(*kit);
 		for(const int s : {_track, layerSlot(_track)})
 		{
-			auto& sample = m_samples[static_cast<size_t>(s)];
-			sample.reset();
-			m_sampleRefs[static_cast<size_t>(s)].clear();
-			if(const auto* element = samples[static_cast<size_t>(s)])
-				sample = readSample(*element, m_sampleRefs[static_cast<size_t>(s)]);
+			m_played.samples[static_cast<size_t>(s)] = std::move(sounds.samples[static_cast<size_t>(s)]);
+			m_played.refs[static_cast<size_t>(s)] = sounds.refs[static_cast<size_t>(s)];
 			publishSample(s);
 		}
-		m_slices[static_cast<size_t>(_track)] = slicesIn(*kit, _track);
+		const auto t = static_cast<size_t>(_track);
+		m_played.slices[t] = sounds.slices[t];
 		publishSlices(_track);
-		m_rytmEnds[static_cast<size_t>(_track)].store(rytmEndIn(*kit, _track), std::memory_order_relaxed);
+		m_played.rytmEnds[t] = sounds.rytmEnds[t];
+		m_rytmEnds[t].store(sounds.rytmEnds[t], std::memory_order_relaxed);
 		m_stateSerial.fetch_add(1, std::memory_order_acq_rel);
 		suspendProcessing(false);
 		tellHostAll();
@@ -3640,17 +3641,12 @@ namespace elektron::drums
 		e.setTempo(m_tempo->get());
 		e.setMachine(0, m_machines[static_cast<size_t>(plain(p.machine))]);
 		giveTrack(e, 0, p, kitValues, nullptr);
-		std::unique_ptr<Sample> sample, layer;
-		juce::String ref;
-		const auto samples = sampleElements(*kit);
-		if(const auto* element = samples[0])
-			sample = readSample(*element, ref);
-		if(const auto* element = samples[static_cast<size_t>(layerSlot(0))])
-			layer = readSample(*element, ref);
+		const auto sounds = kitSamplesIn(*kit);
+		const auto& sample = sounds.samples[0];
 		e.setSample(0, sample.get());
-		e.setLayerSample(0, layer.get());
-		e.setSlices(0, slicesIn(*kit, 0));
-		e.setLayerRytmEnd(0, rytmEndIn(*kit, 0));
+		e.setLayerSample(0, sounds.samples[static_cast<size_t>(layerSlot(0))].get());
+		e.setSlices(0, sounds.slices[0]);
+		e.setLayerRytmEnd(0, sounds.rytmEnds[0]);
 		e.noteOn(0, 100);
 		// The ROM player's 1.29 s; on VINTAGE the sample at its pitch and a little tail, at most what a Sample holds
 		size_t length = Sample::MaxLength;
@@ -3701,11 +3697,11 @@ namespace elektron::drums
 		for(const int s : slots)
 		{
 			auto& copy = m_previewSamples[static_cast<size_t>(s)];
-			const auto* from = m_samples[static_cast<size_t>(s)].get();
-			if(from != copy.from || m_sampleRefs[static_cast<size_t>(s)] != copy.ref)
+			const auto* from = m_played.samples[static_cast<size_t>(s)].get();
+			if(from != copy.from || m_played.refs[static_cast<size_t>(s)] != copy.ref)
 			{
 				copy.from = from;
-				copy.ref = m_sampleRefs[static_cast<size_t>(s)];
+				copy.ref = m_played.refs[static_cast<size_t>(s)];
 				copy.copy = from ? std::make_shared<const Sample>(*from) : nullptr;
 			}
 			mixIn(reinterpret_cast<uintptr_t>(copy.copy.get()));
@@ -3713,7 +3709,7 @@ namespace elektron::drums
 		const float tempo = m_tempo->get();
 		mixIn(bitsOf(tempo));
 		// ... and its slices
-		const auto& cuts = m_slices[t];
+		const auto& cuts = m_played.slices[t];
 		mixIn(static_cast<uint64_t>(cuts.count));
 		for(int i = 0; i < cuts.count; ++i)
 			mixIn(cuts.marks[static_cast<size_t>(i)]);
@@ -3740,7 +3736,7 @@ namespace elektron::drums
 		HitPreview::Request request;
 		request.track = _track;
 		request.prepare = [this, _track, values = std::move(values), tempo,
-			slices = m_slices[static_cast<size_t>(_track)], rytm,
+			slices = m_played.slices[static_cast<size_t>(_track)], rytm,
 			sample = m_previewSamples[static_cast<size_t>(slots[0])].copy,
 			layer = m_previewSamples[static_cast<size_t>(slots[1])].copy](Engine& _e)
 		{
@@ -3929,15 +3925,8 @@ namespace elektron::drums
 		for(size_t i = 0; i < m_kitValues.size(); ++i)
 			if(m_kitParameter[i] && std::abs(getParameters()[static_cast<int>(i)]->getValue() - m_kitValues[i]) > 1e-5f)
 				return true;
-		// ... and the samples, a factory one by its slot alone: without the image it plays nothing, its reference stays
-		for(size_t t = 0; t < m_samples.size(); ++t)
-		{
-			const auto* a = m_samples[t].get();
-			const auto* b = m_kitSamples[t].get();
-			if(m_sampleRefs[t] != m_kitRefs[t] || !a != !b || (a && (a->name != b->name || a->rate != b->rate || a->pcm != b->pcm)))
-				return true;
-		}
-		return m_slices != m_kitSlices || rytmEnds() != m_kitRytmEnds;
+		// ... and the samples, slices and ends
+		return !m_played.same(m_kit);
 	}
 
 	juce::AudioProcessorEditor* Processor::createEditor()
