@@ -8,7 +8,7 @@
 // or one's detail (0 delay, 1 reverb, 2 chorus, 3 phaser) at its page of eight
 namespace elektron::drums
 {
-	class FxPage
+	class FxPage final : public ScreenPage
 	{
 	public:
 		explicit FxPage(PageHost& _host) : m_host(_host) {}
@@ -19,9 +19,9 @@ namespace elektron::drums
 		int pageCount(int _effect) const;
 
 		// What of its state the layout depends on (the editor's layoutKey), its cells and areas, its drawing
-		juce::String key() const;
-		void build();
-		void draw(ui::Painter& _p);
+		juce::String key() const override;
+		void build() override;
+		void draw(ui::Painter& _p) override;
 
 		// An effect's row, its thumbnail in a detail's head, a detail's page dot, "all effects", the detail's type word
 		// _i (a click on which chooses that type); empty where not shown

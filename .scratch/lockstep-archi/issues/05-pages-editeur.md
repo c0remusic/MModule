@@ -1,8 +1,8 @@
 # Les pages de l'éditeur, des modules
 
 Type: AFK
-Status: en cours : les six pages modules (2026-12-03) ; restent l'interface `Page` commune et `edDrumsPerfBench`
-machine calme
+Status: en cours : les six pages modules et leur interface commune (2026-12-03) ; reste `edDrumsPerfBench` machine
+calme
 Blocked by: aucun
 
 ## Quoi
@@ -97,6 +97,11 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
   reste à `Editor` (`m_assign`) : il vise des cellules et colore leurs noms hors de la page. `addSoundCell` revient
   dans `edDrumsEditorScreen.cpp` (Master l'appelle aussi). `PageHost` gagne le grain du Sampler et sa page, le choix
   d'un sample, la vue de Sound montrée, l'ASSIGN armé (54 méthodes). Les 67 PNG identiques pixel pour pixel.
+- 2026-12-03, interface commune : `ScreenPage` (`edDrumsEditorPageHost.h`) donne `key`, `contentKey`, `build` et
+  `draw` ; les six pages en héritent. `Editor` les tient dans `m_pages`, dans l'ordre de `Page` : la clé de layout
+  prend la clé de chacune et le contenu de celle montrée, `layout` et `drawPage` appellent celle montrée, les deux
+  `switch` tombent. Les 67 PNG identiques pixel pour pixel. Signalé, pas touché : `Editor::redesigned()` nomme les
+  six pages, donc vaut toujours vrai.
 - `edDrumsPerfBench` le 2026-12-03 avec Ableton Live ouvert : toutes les pages plus lentes d'un tiers environ qu'au
   relevé du 2026-12-02 (Sound au repos 66 µs la frame contre 50, Kits 43 contre 30), Kits compris, que rien n'a
   touché depuis : la charge de la machine, pas encore une preuve. À refaire Live fermé avant de clore le ticket.

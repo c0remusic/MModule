@@ -335,17 +335,13 @@ namespace elektron::drums
 	juce::String Editor::layoutKey() const
 	{
 		juce::String key;
-		key << static_cast<int>(m_page) << "/" << m_track << "/" << (m_menu ? 1 : 0) << "/"
-			<< m_sound.key() << "/" << m_focus << "/" << m_stepPage << "/" << (m_follow ? 1 : 0) << "/"
-			<< (m_selector.open ? 1 : 0) << "/" << m_seq.key() << "/" << getWidth() << "/" << m_browse.key() << "/"
-			<< m_pickStep << "/" << m_master.key() << "/"
-			<< m_fx.key() << "/"
-			<< m_kits.key() << "/"
-			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
+		key << static_cast<int>(m_page) << "/" << m_track << "/" << (m_menu ? 1 : 0) << "/" << m_focus << "/"
+			<< m_stepPage << "/" << (m_follow ? 1 : 0) << "/" << (m_selector.open ? 1 : 0) << "/" << getWidth() << "/"
+			<< m_pickStep << "/" << static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
 			<< static_cast<int>(m_processor.trackSounds().generation()) << "/";
-		// What of the libraries Browse's rows show
-		if(m_page == Page::Browse)
-			key << m_browse.contentKey();
+		// Every page's own state, a page going back to it as it was
+		for(const auto* p : m_pages)
+			key << p->key() << "/";
 		for(const int s : m_lockSteps)
 			key << s << ",";
 		const auto& shown = m_keyChoices[static_cast<size_t>(m_track)];
@@ -369,9 +365,8 @@ namespace elektron::drums
 		key << choiceOf(*shown.tune) << ",";
 		for(const auto& t : m_keyChoices)
 			key << choiceOf(*t.machine) << ",";
-		key << "/";
-		if(m_page == Page::Seq)
-			key << m_seq.contentKey();
+		// What of the instrument the page shown shows (Browse's libraries, Seq's pattern)
+		key << "/" << m_pages[static_cast<size_t>(m_page)]->contentKey();
 		return key;
 	}
 
@@ -383,15 +378,7 @@ namespace elektron::drums
 		m_regions.clear();
 		m_blocks.clear();
 		buildHardware();
-		switch(m_page)
-		{
-		case Page::Sound: m_sound.build(); break;
-		case Page::Seq: m_seq.build(); break;
-		case Page::Master: m_master.build(); break;
-		case Page::Fx: m_fx.build(); break;
-		case Page::Kits: m_kits.build(); break;
-		case Page::Browse: m_browse.build(); break;
-		}
+		m_pages[static_cast<size_t>(m_page)]->build();
 		if(m_menu)
 			buildMenu();
 		if(m_selector.open)

@@ -8,7 +8,7 @@
 // as rows, six a page, or one section's detail, the nine as a chain over its values eight a page
 namespace elektron::drums
 {
-	class SoundPage
+	class SoundPage final : public ScreenPage
 	{
 	public:
 		// -1 the sections' rows, else a section's detail (0 voice, 1 layer, 2 filter, 3 amp, 4 EQ, 5 drive, 6 LFO 1,
@@ -30,9 +30,9 @@ namespace elektron::drums
 		int machinePages() const;
 
 		// What of its state the layout depends on (the editor's layoutKey); its cells and areas, its drawing
-		juce::String key() const;
-		void build();
-		void draw(ui::Painter& _p);
+		juce::String key() const override;
+		void build() override;
+		void draw(ui::Painter& _p) override;
 
 		// The voice detail's page dot _page; a section's name in a detail's chain, a click on which opens its detail
 		juce::Rectangle<int> machinePageArea(int _page) const;

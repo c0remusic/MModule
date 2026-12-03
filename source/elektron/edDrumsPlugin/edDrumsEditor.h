@@ -348,6 +348,8 @@ namespace elektron::drums
 		double m_toastUntil = 0;
 		MasterPage m_master{*this};
 		SeqPage m_seq{*this};
+		// The six in Page's order: the one shown is m_pages[m_page]
+		const std::array<ScreenPage*, 6> m_pages{&m_sound, &m_seq, &m_master, &m_fx, &m_kits, &m_browse};
 		Selector m_selector;
 		ui::Press m_press;
 		juce::String m_key;

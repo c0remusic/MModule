@@ -8,7 +8,7 @@
 // page as rows, or one Slot's detail with its words, what can be done with it
 namespace elektron::drums
 {
-	class KitsPage
+	class KitsPage final : public ScreenPage
 	{
 	public:
 		// The detail's words
@@ -26,9 +26,9 @@ namespace elektron::drums
 		int selected() const { return m_sel; }
 
 		// What of its state the layout depends on (the editor's layoutKey), its cells and areas, its drawing
-		juce::String key() const;
-		void build();
-		void draw(ui::Painter& _p);
+		juce::String key() const override;
+		void build() override;
+		void draw(ui::Painter& _p) override;
 
 		// A Slot's row on the page shown, a word of the detail, "all Kits", a page dot; empty where not shown
 		juce::Rectangle<int> slotArea(int _slot) const;

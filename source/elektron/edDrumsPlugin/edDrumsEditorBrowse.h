@@ -11,7 +11,7 @@ namespace elektron::drums
 {
 	struct Sample;
 
-	class BrowsePage
+	class BrowsePage final : public ScreenPage
 	{
 	public:
 		// Ticket 20: ADD FOLDER, a sample's TYPE, IMPORT PACK, a detail's RENAME, its REMOVE SOURCE or KEEP IN LOCKER,
@@ -50,10 +50,10 @@ namespace elektron::drums
 
 		// What of its state the layout depends on (the editor's layoutKey); what of the libraries its rows show, while
 		// it shows; its cells and areas, its drawing
-		juce::String key() const;
-		juce::String contentKey() const;
-		void build();
-		void draw(ui::Painter& _p);
+		juce::String key() const override;
+		juce::String contentKey() const override;
+		void build() override;
+		void draw(ui::Painter& _p) override;
 
 		// A library's word, a row of the list shown and its play triangle (the large play in a detail), every row
 		// shown (which the wheel repaints), a column's title, LISTEN WHILE CHOOSING, "all"; a button, a category of the

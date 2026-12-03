@@ -12,7 +12,7 @@
 // (the 128, the chain)
 namespace elektron::drums
 {
-	class SeqPage
+	class SeqPage final : public ScreenPage
 	{
 	public:
 		// Detail: + LOCK, LANES (the lanes' page, past five), LIVE and the trig row's modes, PAT LENGTH
@@ -44,10 +44,10 @@ namespace elektron::drums
 
 		// What of its state the layout depends on (the editor's layoutKey); what of the pattern it shows, while it
 		// shows; its cells and areas, its drawing
-		juce::String key() const;
-		juce::String contentKey() const;
-		void build();
-		void draw(ui::Painter& _p);
+		juce::String key() const override;
+		juce::String contentKey() const override;
+		void build() override;
+		void draw(ui::Painter& _p) override;
 
 		// Detail: a button, the trig row of the 16 steps shown, a lane's row shown and its X, the + LOCK menu's entry
 		// of a parameter (by its index; empty when the menu is shut or the parameter has a lane already); whether the

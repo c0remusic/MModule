@@ -8,7 +8,7 @@
 // section; or the compressor and drive's detail
 namespace elektron::drums
 {
-	class MasterPage
+	class MasterPage final : public ScreenPage
 	{
 	public:
 		explicit MasterPage(PageHost& _host) : m_host(_host) {}
@@ -18,9 +18,9 @@ namespace elektron::drums
 		bool detail() const { return m_detail; }
 
 		// What of its state the layout depends on (the editor's layoutKey), its cells and gestures, its drawing
-		juce::String key() const { return m_detail ? "1" : "0"; }
-		void build();
-		void draw(ui::Painter& _p);
+		juce::String key() const override { return m_detail ? "1" : "0"; }
+		void build() override;
+		void draw(ui::Painter& _p) override;
 
 	private:
 		// Strip _strip's peak: a Track's, a return's or Main's

@@ -49,6 +49,19 @@ namespace elektron::drums
 		struct SamplerPage;
 	}
 
+	// What the editor asks of the page it shows, each of the six alike: what of its state the layout depends on
+	// (always), what of the instrument it shows (while shown), its cells and areas, its drawing
+	class ScreenPage
+	{
+	public:
+		virtual ~ScreenPage() = default;
+
+		virtual juce::String key() const = 0;
+		virtual juce::String contentKey() const { return {}; }
+		virtual void build() = 0;
+		virtual void draw(ui::Painter& _p) = 0;
+	};
+
 	class PageHost
 	{
 	public:

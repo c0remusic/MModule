@@ -317,15 +317,7 @@ namespace elektron::drums
 			_p.rect(ScreenX, ScreenY, ScreenW, ScreenH, look::black);
 		for(const auto& b : m_blocks)
 			drawBlockTitle(_p, b);
-		switch(m_page)
-		{
-		case Page::Sound: m_sound.draw(_p); break;
-		case Page::Seq: m_seq.draw(_p); break;
-		case Page::Master: m_master.draw(_p); break;
-		case Page::Fx: m_fx.draw(_p); break;
-		case Page::Kits: m_kits.draw(_p); break;
-		case Page::Browse: m_browse.draw(_p); break;
-		}
+		m_pages[static_cast<size_t>(m_page)]->draw(_p);
 		// The Menu panel's own cells after the panel, which covers the page's
 		for(const auto& c : m_cells)
 			if(c.section != "menu")
