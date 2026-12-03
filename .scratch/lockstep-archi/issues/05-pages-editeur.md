@@ -29,9 +29,16 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
 - Vérifié pixel pour pixel : les 67 PNG de `edDrumsEditorTest` avant et après, identiques sauf trois de Browse qui
   varient d'un rendu à l'autre sans changement (deux rendus de référence le montrent : leurs aperçus se rendent sur
   un fil à part).
-- Pas encore : l'état de la page sorti d'`Editor` (`m_fx`, `m_fxDetail`, `m_fxPage` restent ses membres) ; un hôte
-  de page qui ne donnerait à une page que ses outils (cellules, zones, regard). À décider avant les pages suivantes,
-  qui sont plus grosses (Browse ~1 700 lignes, Seq, Sound).
+- 2026-12-03, FX module : `FxPage` (`edDrumsEditorFx.h`) garde son état (l'effet montré, le détail, sa page), donne
+  sa clé, se construit, se dessine et donne ses zones ; `Editor` n'en garde que `showFx` et `fxPage()`, par où les
+  tests lisent les zones. La page ne voit d'`Editor` que `PageHost` (`edDrumsEditorPageHost.h`) : le Processor, le
+  choix et la valeur d'un paramètre, une zone cliquable, une cellule, un regard, « état changé », le haut, les mm en
+  pixels. `SoundItem` passe dans `ui` (alias dans `Editor`).
+- Vérifié : les 67 PNG identiques à la référence pixel pour pixel, sur deux rendus. Les écarts de somme MD5 notés
+  plus haut (Browse, et parfois Sound) viennent de l'encodage des PNG, pas des pixels : les deux rendus de référence
+  sont identiques pixel pour pixel eux aussi.
+- Interface `Page` commune pas encore écrite : elle viendra avec la deuxième page (Kits), quand une deuxième
+  implémentation la justifiera.
 
 ## Critère de fin
 

@@ -1,5 +1,7 @@
-#include "edDrumsEditor.h"
+#include "edDrumsEditorFx.h"
+
 #include "edDrumsEditorScreen.h"
+#include "edDrumsProcessor.h"
 
 // The FX page: the four send effects as rows, or one's detail (ticket 05 of .scratch/lockstep-redesign, mockup
 // concepts/v17-fx.html): its geometry, its areas for tests, its cells, its drawing
@@ -60,51 +62,51 @@ namespace elektron::drums
 		}
 	}
 
-	juce::Rectangle<int> Editor::fxRowArea(const int _effect) const
+	juce::Rectangle<int> FxPage::rowArea(const int _effect) const
 	{
-		return m_fxDetail ? juce::Rectangle<int>() : toPx(fxRowBox(juce::jlimit(0, 3, _effect)));
+		return m_detail ? juce::Rectangle<int>() : m_host.toPx(fxRowBox(juce::jlimit(0, 3, _effect)));
 	}
 
-	juce::Rectangle<int> Editor::fxThumbArea(const int _effect) const
+	juce::Rectangle<int> FxPage::thumbArea(const int _effect) const
 	{
-		return m_fxDetail ? toPx(fxThumb(juce::jlimit(0, 3, _effect))) : juce::Rectangle<int>();
+		return m_detail ? m_host.toPx(fxThumb(juce::jlimit(0, 3, _effect))) : juce::Rectangle<int>();
 	}
 
-	juce::Rectangle<int> Editor::fxPageArea(const int _page) const
+	juce::Rectangle<int> FxPage::pageArea(const int _page) const
 	{
-		const int pages = m_fxDetail ? fxPages(m_fx) : 0;
-		return _page >= 0 && _page < pages ? toPx(pageDot(_page, pages)) : juce::Rectangle<int>();
+		const int pages = m_detail ? pageCount(m_effect) : 0;
+		return _page >= 0 && _page < pages ? m_host.toPx(pageDot(_page, pages)) : juce::Rectangle<int>();
 	}
 
-	juce::Rectangle<int> Editor::fxBackArea() const
+	juce::Rectangle<int> FxPage::backArea() const
 	{
-		return m_fxDetail ? toPx(FxBack) : juce::Rectangle<int>();
+		return m_detail ? m_host.toPx(FxBack) : juce::Rectangle<int>();
 	}
 
-	juce::Rectangle<int> Editor::fxTypeArea(const int _i) const
+	juce::Rectangle<int> FxPage::typeArea(const int _i) const
 	{
-		const auto& types = FxTypes[m_fx];
-		if(!m_fxDetail || _i < 0 || _i >= types.size())
+		const auto& types = FxTypes[m_effect];
+		if(!m_detail || _i < 0 || _i >= types.size())
 			return {};
-		return toPx(Painter::wordBoxes(sx(16), FxTypeBase, types, Px{16}, WordGap)[static_cast<size_t>(_i)]);
+		return m_host.toPx(Painter::wordBoxes(sx(16), FxTypeBase, types, Px{16}, WordGap)[static_cast<size_t>(_i)]);
 	}
 
-	int Editor::fxPages(const int _effect) const
+	int FxPage::pageCount(const int _effect) const
 	{
 		int shown = 0;
-		for(const auto& i : fxItems(_effect))
+		for(const auto& i : valuesOf(_effect))
 			shown += i.visible ? 1 : 0;
 		return std::max(1, (shown + 7) / 8);
 	}
 
-	std::vector<Editor::SoundItem> Editor::fxItems(const int _effect) const
+	std::vector<SoundItem> FxPage::valuesOf(const int _effect) const
 	{
 		std::vector<SoundItem> items;
 		const auto add = [&](const char* _id, const juce::String& _name, const Icon _icon, const bool _visible)
 			-> SoundItem&
 		{
 			SoundItem i;
-			i.parameter = m_processor.parameter(_id);
+			i.parameter = m_host.drumsProcessor().parameter(_id);
 			i.name = _name;
 			i.icon = _icon;
 			i.section = "fx";
@@ -119,7 +121,7 @@ namespace elektron::drums
 		{
 			// TIME a note length with SYNC on, else the source's own TIME, and RATE after the eight (TIME plays while
 			// RATE is off)
-			const bool echo = choiceOf("delay_source") == 0, synced = choiceOf("delay_sync") != 0;
+			const bool echo = m_host.choiceOf("delay_source") == 0, synced = m_host.choiceOf("delay_sync") != 0;
 			add("delay_note", "time", Icon::Tune, synced);
 			add("echo_time", "time", Icon::Tune, echo && !synced);
 			add("delay_time", "time", Icon::Tune, !echo && !synced);
@@ -143,7 +145,7 @@ namespace elektron::drums
 		}
 		case 1:
 		{
-			const int source = choiceOf("reverb_source");
+			const int source = m_host.choiceOf("reverb_source");
 			const bool gate = source == 0, lush = source == 1, dense = source == 2;
 			add("gate_pred", "pre-delay", Icon::Delay, gate);
 			add("gate_dec", "decay", Icon::Decay, gate);
@@ -171,8 +173,8 @@ namespace elektron::drums
 		case 2:
 		{
 			// Wide has its own seven and no sync; X-OVER is Bucket Brigade's
-			const int type = choiceOf("chorus_type");
-			const bool wide = type == 5, synced = choiceOf("chorus_sync") != 0;
+			const int type = m_host.choiceOf("chorus_type");
+			const bool wide = type == 5, synced = m_host.choiceOf("chorus_sync") != 0;
 			add("chorus_depth", "depth", Icon::Depth, !wide);
 			add("chorus_rate", "rate", Icon::Tune, !wide && !synced);
 			add("chorus_speed", "rate", Icon::Tune, !wide && synced);
@@ -194,7 +196,7 @@ namespace elektron::drums
 		default:
 		{
 			// The 90s rack's own five on it alone
-			const bool rack = choiceOf("phaser_mode") == 2, synced = choiceOf("phaser_sync") != 0;
+			const bool rack = m_host.choiceOf("phaser_mode") == 2, synced = m_host.choiceOf("phaser_sync") != 0;
 			add("phaser_stages", "stages", Icon::Bit, true);
 			add("phaser_rate", "rate", Icon::Tune, !synced);
 			add("phaser_speed", "rate", Icon::Tune, synced);
@@ -215,7 +217,7 @@ namespace elektron::drums
 		return items;
 	}
 
-	size_t Editor::fxBig(const int _effect, const std::vector<SoundItem>& _items)
+	size_t FxPage::bigOf(const int _effect, const std::vector<SoundItem>& _items)
 	{
 		// The delay's time, the reverb's decay, the chorus's depth, the phaser's frequency: the first shown so named
 		const juce::String name = _effect == 1 ? "decay" : _effect == 3 ? "freq" : "";
@@ -231,20 +233,35 @@ namespace elektron::drums
 		return first;
 	}
 
-	juce::String Editor::fxKey() const
+	void FxPage::show(const int _effect, const int _page)
 	{
-		return juce::String(m_fx) + "," + juce::String(m_fxDetail ? 1 : 0) + "," + juce::String(m_fxPage);
+		m_detail = _effect >= 0;
+		if(m_detail)
+			m_effect = juce::jlimit(0, 3, _effect);
+		m_page = m_detail ? juce::jlimit(0, pageCount(m_effect) - 1, _page) : 0;
 	}
 
-	void Editor::buildFx()
+	void FxPage::choose(const int _effect, const int _page)
+	{
+		show(_effect, _page);
+		m_host.pageChanged();
+	}
+
+	juce::String FxPage::key() const
+	{
+		return juce::String(m_effect) + "," + juce::String(m_detail ? 1 : 0) + "," + juce::String(m_page);
+	}
+
+	void FxPage::build()
 	{
 		// What an effect's drawing and its row's name depend on: its values and its type
 		const auto watchEffect = [this](const int _effect, const juce::Rectangle<float> _r)
 		{
-			std::vector<const juce::RangedAudioParameter*> values{m_processor.parameter(FxTypeIds[_effect])};
-			for(const auto& i : fxItems(_effect))
+			std::vector<const juce::RangedAudioParameter*> values{
+				m_host.drumsProcessor().parameter(FxTypeIds[_effect])};
+			for(const auto& i : valuesOf(_effect))
 				values.push_back(i.parameter);
-			watch(_r, [values]
+			m_host.watch(_r, [values]
 			{
 				uint64_t h = 0;
 				for(const auto* p : values)
@@ -252,27 +269,27 @@ namespace elektron::drums
 				return h;
 			});
 		};
-		if(!m_fxDetail)
+		if(!m_detail)
 		{
 			// The rows: a click on a row opens its effect; its large value, its first seven
 			for(int e = 0; e < 4; ++e)
 			{
 				Hit open;
 				open.r = fxRowBox(e);
-				open.click = [this, e] { showFx(e); };
-				addHit(std::move(open));
-				const auto items = fxItems(e);
+				open.click = [this, e] { choose(e); };
+				m_host.addHit(std::move(open));
+				const auto items = valuesOf(e);
 				const float y = FxRowY0 + static_cast<float>(e) * FxRowH;
 				// Every effect shows a value whatever its type
-				auto big = items[std::min(fxBig(e, items), items.size() - 1)];
+				auto big = items[std::min(bigOf(e, items), items.size() - 1)];
 				big.name = {};
 				big.icon = Icon::None;
-				addSoundCell(big, Look::Thin, {sx(40), sy(y + 130) - 4 - 44 * 1.25f / 3, 130.0f / 3,
+				m_host.addSoundCell(big, Look::Thin, {sx(40), sy(y + 130) - 4 - 44 * 1.25f / 3, 130.0f / 3,
 					4 + 44 * 1.25f / 3}, look::ink, 44);
 				int shown = 0;
 				for(const auto& i : items)
 					if(i.visible && shown < 7)
-						addSoundCell(i, Look::Row, fxRowValue(e, shown++), ReturnColours[e]);
+						m_host.addSoundCell(i, Look::Row, fxRowValue(e, shown++), ReturnColours[e]);
 				watchEffect(e, fxRowBox(e));
 			}
 			return;
@@ -280,57 +297,57 @@ namespace elektron::drums
 
 		// An effect's detail: the four thumbnails, the way back, its types, its values eight a page, its output, its
 		// pages
-		const int e = m_fx;
+		const int e = m_effect;
 		for(int i = 0; i < 4; ++i)
 		{
 			Hit go;
 			go.r = fxThumb(i);
-			go.click = [this, i] { showFx(i); };
-			addHit(std::move(go));
+			go.click = [this, i] { choose(i); };
+			m_host.addHit(std::move(go));
 			watchEffect(i, fxThumb(i));
 		}
 		{
 			Hit back;
 			back.r = FxBack;
-			back.click = [this] { showFx(-1); };
-			addHit(std::move(back));
+			back.click = [this] { choose(-1); };
+			m_host.addHit(std::move(back));
 		}
 		const auto words = [&](const char* _id, const juce::StringArray& _labels, const float _baseline)
 		{
 			SoundItem item;
-			item.parameter = m_processor.parameter(_id);
+			item.parameter = m_host.drumsProcessor().parameter(_id);
 			item.section = "fx";
 			item.labels = _labels;
 			const auto boxes = Painter::wordBoxes(sx(16), _baseline, _labels, Px{16}, WordGap);
-			addSoundCell(item, Look::Words, {sx(16), _baseline - Painter::capOf(Px{16}),
+			m_host.addSoundCell(item, Look::Words, {sx(16), _baseline - Painter::capOf(Px{16}),
 				boxes.back().getRight() - sx(16), 8}, ReturnColours[e]);
 		};
 		words(FxTypeIds[e], FxTypes[e], FxTypeBase);
 		words(FxOutputIds[e], lowerAll(outputs()), sy(FootBase));
-		const auto items = fxItems(e);
-		const int pages = fxPages(e);
-		m_fxPage = juce::jlimit(0, pages - 1, m_fxPage);
+		const auto items = valuesOf(e);
+		const int pages = pageCount(e);
+		m_page = juce::jlimit(0, pages - 1, m_page);
 		int slot = 0;
 		for(const auto& item : items)
 		{
 			// A value on another page, or hidden: its cell kept off the screen (a parameter still has its one control)
-			const bool here = item.visible && slot / 8 == m_fxPage;
+			const bool here = item.visible && slot / 8 == m_page;
 			auto cell = item;
 			cell.visible = here;
-			addSoundCell(cell, Look::Thin, fxGridBox(slot % 8), look::column(slot % 4), 52);
+			m_host.addSoundCell(cell, Look::Thin, fxGridBox(slot % 8), look::column(slot % 4), 52);
 			slot += item.visible ? 1 : 0;
 		}
 		for(int p = 0; p < pages; ++p)
 		{
 			Hit dot;
 			dot.r = pageDot(p, pages).expanded(1);
-			dot.click = [this, e, p] { showFx(e, p); };
-			addHit(std::move(dot));
+			dot.click = [this, e, p] { choose(e, p); };
+			m_host.addHit(std::move(dot));
 		}
 		watchEffect(e, FxDrawing);
 	}
 
-	void Editor::drawFxEffect(Painter& _p, const int _effect, const juce::Rectangle<float> _r, const int _style)
+	void FxPage::drawEffect(Painter& _p, const int _effect, const juce::Rectangle<float> _r, const int _style)
 	{
 		const auto col = ReturnColours[_effect];
 		const float x = _r.getX(), w = _r.getWidth(), h = _r.getHeight(), bottom = _r.getBottom();
@@ -367,12 +384,12 @@ namespace elektron::drums
 		{
 			// The echoes: a line at each repeat, as far apart as the time (RATE's period while it plays), each lower by
 			// the feedback
-			const bool echo = choiceOf("delay_source") == 0, synced = choiceOf("delay_sync") != 0;
-			const auto* freeRate = m_processor.parameter("delay_free");
+			const bool echo = m_host.choiceOf("delay_source") == 0, synced = m_host.choiceOf("delay_sync") != 0;
+			const auto* freeRate = m_host.drumsProcessor().parameter("delay_free");
 			const float hz = freeRate->convertFrom0to1(freeRate->getValue());
 			const float time = !synced && hz > 0 ? juce::jlimit(0.0f, 1.0f, std::log2(1 / hz + 1) / 4)
-				: valueOf(synced ? "delay_note" : echo ? "echo_time" : "delay_time");
-			const float fb = std::min(valueOf(echo ? "echo_fb" : "delay_fdbk") * 1.6f, 0.95f);
+				: m_host.valueOf(synced ? "delay_note" : echo ? "echo_time" : "delay_time");
+			const float fb = std::min(m_host.valueOf(echo ? "echo_fb" : "delay_fdbk") * 1.6f, 0.95f);
 			const float step = juce::jlimit(0.06f, 0.3f, 0.06f + time * 0.24f);
 			for(int k = 0; k < 40; ++k)
 			{
@@ -387,10 +404,10 @@ namespace elektron::drums
 		case 1:
 		{
 			// The tail: the pre-delay flat, then the decay
-			const int source = choiceOf("reverb_source");
+			const int source = m_host.choiceOf("reverb_source");
 			const char* const decay = source == 0 ? "gate_dec" : source == 1 ? "reverb_dec" : "reverb_dt2_dec";
 			const char* const preDelay = source == 0 ? "gate_pred" : source == 1 ? "reverb_pre" : "reverb_dt2_pre";
-			const float dc = 2 + (1 - valueOf(decay)) * 9, pre = valueOf(preDelay) * 0.2f;
+			const float dc = 2 + (1 - m_host.valueOf(decay)) * 9, pre = m_host.valueOf(preDelay) * 0.2f;
 			curve(points(300, [&](const float _u)
 			{
 				return _u < pre ? bottom : bottom - h * 0.9f * std::exp(-(_u - pre) * dc) * std::min(1.0f,
@@ -401,11 +418,11 @@ namespace elektron::drums
 		case 2:
 		{
 			// The sweep: as deep as DEPTH, as many cycles as the rate shown (Wide's own two)
-			const bool wide = choiceOf("chorus_type") == 5;
-			const char* const rate = wide ? "chorus_dt2_speed" : choiceOf("chorus_sync") != 0 ? "chorus_speed"
+			const bool wide = m_host.choiceOf("chorus_type") == 5;
+			const char* const rate = wide ? "chorus_dt2_speed" : m_host.choiceOf("chorus_sync") != 0 ? "chorus_speed"
 				: "chorus_rate";
-			const float depth = valueOf(wide ? "chorus_dt2_depth" : "chorus_depth") * 0.9f + 0.1f;
-			const float cycles = 1 + valueOf(rate) * 8;
+			const float depth = m_host.valueOf(wide ? "chorus_dt2_depth" : "chorus_depth") * 0.9f + 0.1f;
+			const float cycles = 1 + m_host.valueOf(rate) * 8;
 			curve(points(400, [&](const float _u)
 			{
 				return _r.getCentreY() - std::sin(_u * 6.283f * cycles) * h * 0.45f * depth;
@@ -415,9 +432,10 @@ namespace elektron::drums
 		default:
 		{
 			// The notches: one per two stages, as deep as DEPTH
-			const float dep = valueOf("phaser_depth");
-			const float pw = 1.2f + valueOf(choiceOf("phaser_sync") != 0 ? "phaser_speed" : "phaser_rate");
-			const float notches = static_cast<float>(choiceOf("phaser_stages"));
+			const float dep = m_host.valueOf("phaser_depth");
+			const float pw = 1.2f + m_host.valueOf(m_host.choiceOf("phaser_sync") != 0 ? "phaser_speed"
+				: "phaser_rate");
+			const float notches = static_cast<float>(m_host.choiceOf("phaser_stages"));
 			curve(points(500, [&](const float _u)
 			{
 				const float c = std::abs(std::cos(std::pow(_u, pw) * juce::MathConstants<float>::pi
@@ -429,28 +447,28 @@ namespace elektron::drums
 		}
 	}
 
-	void Editor::drawFx(Painter& _p)
+	void FxPage::draw(Painter& _p)
 	{
-		drawTop(_p, "FX");
-		const auto typeOf = [this](const int _e) { return FxTypes[_e][choiceOf(FxTypeIds[_e])]; };
-		if(!m_fxDetail)
+		m_host.drawTop(_p, "FX");
+		const auto typeOf = [this](const int _e) { return FxTypes[_e][m_host.choiceOf(FxTypeIds[_e])]; };
+		if(!m_detail)
 		{
 			_p.text(sx(60), sy(31), "the four send effects", Px{14}, look::mid);
 			for(int e = 0; e < 4; ++e)
 			{
 				const float y = FxRowY0 + static_cast<float>(e) * FxRowH;
-				const bool sel = e == m_fx;
+				const bool sel = e == m_effect;
 				if(sel)
 					_p.rect(sx(8), sy(y), (1398.0f - 16) / 3, (FxRowH - 6) / 3, juce::Colour(0xff0F0F10), 8.0f / 3);
 				_p.rect(sx(16), sy(y + 8), 10.0f / 3, (FxRowH - 22) / 3, ReturnColours[e].withAlpha(sel ? 1.0f : 0.7f),
 					1);
 				_p.text(sx(40), sy(y + 28), juce::String(FxNames[e]) + juce::String::fromUTF8("  \xc2\xb7  ")
 					+ typeOf(e), Px{16}, sel ? look::ink : look::mid);
-				drawFxEffect(_p, e, fxRowDrawing(e), 0);
+				drawEffect(_p, e, fxRowDrawing(e), 0);
 			}
 			return;
 		}
-		const int e = m_fx;
+		const int e = m_effect;
 		_p.text(FxBack.getX(), sy(31), juce::String::fromUTF8("\xe2\x80\xb9 all effects"), Px{14}, look::mid);
 		// The four as thumbnails, the one shown framed, each its name under it in its colour
 		for(int i = 0; i < 4; ++i)
@@ -458,18 +476,18 @@ namespace elektron::drums
 			const auto b = fxThumb(i);
 			if(i == e)
 				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::ink, 2, 0.5f);
-			drawFxEffect(_p, i, {b.getX() + 8.0f / 3, sy(52), 80.0f / 3, 40.0f / 3}, 1);
+			drawEffect(_p, i, {b.getX() + 8.0f / 3, sy(52), 80.0f / 3, 40.0f / 3}, 1);
 			_p.text(b.getCentreX(), sy(122), FxNames[i], Px{14}, i == e ? look::ink : ReturnColours[i], 500,
 				Align::Centre);
 		}
 		_p.text(sx(16), sy(190), sentence(FxNames[e]), Px{28}, look::ink, 600);
-		drawFxEffect(_p, e, FxDrawing, 2);
+		drawEffect(_p, e, FxDrawing, 2);
 		_p.line(sx(420), sy(341), sx(1382), sy(341), look::hair, 0.5f);
-		const int pages = fxPages(e);
+		const int pages = pageCount(e);
 		for(int p = 0; p < pages; ++p)
 		{
 			const auto d = pageDot(p, pages);
-			_p.dot(d.getCentreX(), d.getCentreY(), 1.3f, p == m_fxPage ? look::mid : look::black, look::mid, 0.4f);
+			_p.dot(d.getCentreX(), d.getCentreY(), 1.3f, p == m_page ? look::mid : look::black, look::mid, 0.4f);
 		}
 	}
 }

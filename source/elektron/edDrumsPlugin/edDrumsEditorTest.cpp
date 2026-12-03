@@ -631,7 +631,7 @@ namespace
 			{
 				p->setValueNotifyingHost(v);
 				for(int e = -1; e < 4; ++e)
-					for(int page = 0; page < (e < 0 ? 1 : _editor.fxPages(e)); ++page)
+					for(int page = 0; page < (e < 0 ? 1 : _editor.fxPage().pageCount(e)); ++page)
 					{
 						_editor.showFx(e, page);
 						_editor.tick();
@@ -1030,12 +1030,12 @@ namespace
 			_editor.showPage(Editor::Page::Fx);
 			_editor.tick();
 			// The rows: a click on the chorus's row opens its detail, its thumbnails another's, "all effects" the rows
-			click(_editor, _editor.fxRowArea(2).getTopLeft() + juce::Point<int>(20, 20));
-			const bool opened = _editor.fxShown() == 2;
-			click(_editor, _editor.fxThumbArea(1).getCentre());
-			const bool other = _editor.fxShown() == 1;
-			click(_editor, _editor.fxBackArea().getCentre());
-			check(opened && other && _editor.fxShown() == -1, "FX: a row opens its effect, a thumbnail another, "
+			click(_editor, _editor.fxPage().rowArea(2).getTopLeft() + juce::Point<int>(20, 20));
+			const bool opened = _editor.fxPage().shown() == 2;
+			click(_editor, _editor.fxPage().thumbArea(1).getCentre());
+			const bool other = _editor.fxPage().shown() == 1;
+			click(_editor, _editor.fxPage().backArea().getCentre());
+			check(opened && other && _editor.fxPage().shown() == -1, "FX: a row opens its effect, a thumbnail another, "
 				"all effects the rows");
 			_editor.showFx(2);
 			_editor.tick();
@@ -1052,7 +1052,7 @@ namespace
 			// The chorus's types in words: a click on BUCKET BRIGADE chooses it and shows its X-OVER
 			auto* chorusType = _processor.parameter("chorus_type");
 			const float typeWas = chorusType->getValue();
-			click(_editor, _editor.fxTypeArea(3).getCentre());
+			click(_editor, _editor.fxPage().typeArea(3).getCentre());
 			_editor.tick();
 			check(plain("chorus_type") == 3 && !_editor.cellArea("chorus_xover").isEmpty(),
 				"FX: BUCKET BRIGADE clicked in the chorus's types shows X-OVER");
@@ -1159,7 +1159,7 @@ namespace
 		const auto fxViews = [&]
 		{
 			for(int e = 0; e < 4; ++e)
-				for(int page = 0; page < editor.fxPages(e); ++page)
+				for(int page = 0; page < editor.fxPage().pageCount(e); ++page)
 				{
 					editor.showFx(e, page);
 					collect(true);

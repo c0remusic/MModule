@@ -819,7 +819,7 @@ namespace elektron::drums
 		case Page::Sound: drawSound(_p); break;
 		case Page::Seq: drawSeq(_p); break;
 		case Page::Master: drawMaster(_p); break;
-		case Page::Fx: drawFx(_p); break;
+		case Page::Fx: m_fx.draw(_p); break;
 		case Page::Kits: drawKits(_p); break;
 		case Page::Browse: drawBrowse(_p); break;
 		}

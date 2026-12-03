@@ -7,6 +7,7 @@
 #include <set>
 #include <vector>
 
+#include "edDrumsEditorFx.h"
 #include "edDrumsEditorPages.h"
 #include "edDrumsProcessor.h"
 
@@ -29,7 +30,8 @@
 // steps selected (Processor's sequencer, the parameter's index and plain value) instead of the parameter.
 namespace elektron::drums
 {
-	class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, juce::Timer
+	class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, juce::Timer,
+		PageHost
 	{
 	public:
 		enum class Page { Sound, Seq, Master, Fx, Kits, Browse };
@@ -64,15 +66,8 @@ namespace elektron::drums
 		// FX's views (ticket 05 of .scratch/lockstep-redesign): -1 the four send effects' rows, else effect _effect's
 		// detail (0 delay, 1 reverb, 2 chorus, 3 phaser) at its page of eight
 		void showFx(int _effect, int _page = 0);
-		int fxShown() const { return m_fxDetail ? m_fx : -1; }
-		int fxPages(int _effect) const;
-		// An effect's row, its thumbnail in a detail's head, a detail's page dot, "all effects"
-		juce::Rectangle<int> fxRowArea(int _effect) const;
-		juce::Rectangle<int> fxThumbArea(int _effect) const;
-		juce::Rectangle<int> fxPageArea(int _page) const;
-		juce::Rectangle<int> fxBackArea() const;
-		// The detail's type word _i, a click on which chooses that type
-		juce::Rectangle<int> fxTypeArea(int _i) const;
+		// The page itself: what it shows and its areas
+		const FxPage& fxPage() const { return m_fx; }
 		// The voice detail's page dot _page; a section's name in a detail's chain, a click on which opens its detail
 		juce::Rectangle<int> machinePageArea(int _page) const;
 		juce::Rectangle<int> soundChainArea(int _section) const;
@@ -267,7 +262,7 @@ namespace elektron::drums
 		float scale() const { return static_cast<float>(getWidth()) / ui::UnitWidth; }
 		juce::Point<float> toMm(juce::Point<float> _px) const { return _px / scale(); }
 		// A page's mm in pixels (the pages' frame, ui::PageDX and PageDY in), and the unit's
-		juce::Rectangle<int> toPx(juce::Rectangle<float> _mm) const;
+		juce::Rectangle<int> toPx(juce::Rectangle<float> _mm) const override;
 		juce::Rectangle<int> toPxUnit(juce::Rectangle<float> _mm) const;
 		static juce::Point<float> unitOf(const juce::Point<float> _page)
 		{
@@ -283,12 +278,15 @@ namespace elektron::drums
 		void layout();
 		int addCell(ui::Cell _cell);
 		ui::Hit cellHit(int _index);	// a cell's drag, double-click and cursor
-		void addHit(ui::Hit _hit)
+		void addHit(ui::Hit _hit) override
 		{
 			_hit.unit = m_buildingUnit;
 			m_hits.push_back(std::move(_hit));
 		}
-		void watch(juce::Rectangle<float> _r, std::function<uint64_t()> _state);
+		void watch(juce::Rectangle<float> _r, std::function<uint64_t()> _state) override;
+		// PageHost: a page's own tools
+		Processor& drumsProcessor() const override { return m_processor; }
+		void pageChanged() override;
 		void buildHardware();
 		void buildSound();
 		void buildSeq();
@@ -297,7 +295,6 @@ namespace elektron::drums
 		void buildOverview();
 		void buildPatterns();
 		void buildMaster();
-		void buildFx();
 		void buildKits();
 		void buildBrowse();
 		void buildMenu();
@@ -328,7 +325,7 @@ namespace elektron::drums
 		static constexpr float CpuWidth = 44;
 		int cpuPercent() const;
 		// The redesign's top bar: the page's title, then the pattern, the host's state and the CPU at the right
-		void drawTop(ui::Painter& _p, const juce::String& _title);
+		void drawTop(ui::Painter& _p, const juce::String& _title) override;
 		bool redesigned() const;
 		float meterPeak(int _strip) const;	// Master's strip _strip: a Track's, a return's or Main's peak
 		int m_repainted = 0, m_layouts = 0;
@@ -340,34 +337,15 @@ namespace elektron::drums
 		void drawSoundSection(ui::Painter& _p, int _section, juce::Rectangle<float> _r, bool _row);
 		// A section's values in their order, each its parameter, its name, its drawing, whether shown and greyed;
 		// what Sound's two views lay out
-		struct SoundItem
-		{
-			juce::RangedAudioParameter* parameter = nullptr;
-			juce::String name;
-			ui::Icon icon = ui::Icon::Level;
-			juce::String section;		// the cell's section: what greys it
-			bool visible = true, off = false;
-			bool foot = false;			// a list in words at a detail's foot, not in its grid
-			juce::StringArray labels;
-			ui::Cell::Format format = ui::Cell::Format::Plain;
-			int shift = 0;
-		};
+		using SoundItem = ui::SoundItem;
 		std::vector<SoundItem> soundItems(int _section) const;
 		int addSoundCell(const SoundItem& _item, ui::Cell::Look _look, juce::Rectangle<float> _r, juce::Colour _accent,
-			int _px = 64);
-		// A send effect's values in their order, its type's shown, the others hidden; the one its row shows large
-		std::vector<SoundItem> fxItems(int _effect) const;
-		// What of the FX page's own state its layout depends on (layoutKey's part), beside what reads it
-		juce::String fxKey() const;
-		static size_t fxBig(int _effect, const std::vector<SoundItem>& _items);
-		// A send effect's drawing in _r: 0 in a row, filled under it; 1 a detail's thumbnail; 2 a detail's own
-		void drawFxEffect(ui::Painter& _p, int _effect, juce::Rectangle<float> _r, int _style);
+			int _px = 64) override;
 		void drawSeq(ui::Painter& _p);
 		void drawSeqTop(ui::Painter& _p, bool _detail);
 		void drawOverview(ui::Painter& _p);
 		void drawPatterns(ui::Painter& _p);
 		void drawMaster(ui::Painter& _p);
-		void drawFx(ui::Painter& _p);
 		void drawKits(ui::Painter& _p);
 		void drawBrowse(ui::Painter& _p);
 		void drawMenu(ui::Painter& _p);
@@ -384,14 +362,14 @@ namespace elektron::drums
 
 		// Values
 		juce::RangedAudioParameter* trackParameter(const juce::String& _suffix, int _track = -1) const;
-		int choiceOf(const juce::String& _id) const;
+		int choiceOf(const juce::String& _id) const override;
 		static int choiceOf(const juce::RangedAudioParameter& _p) { return juce::roundToInt(_p.convertFrom0to1(_p.getValue())); }
 		// The machine _track's Machine parameter chooses
 		const Machine& trackMachine(int _track) const;
 		// _track's Machine 9, the Sampler's GRAIN (edDrumsVintage.h); and what its page follows, the grain, MODE and GRID
 		int trackGrain(int _track) const;
 		vintage::SamplerPage samplerPage(int _track) const;
-		float valueOf(const juce::String& _id) const;
+		float valueOf(const juce::String& _id) const override;
 		void setNormalised(juce::RangedAudioParameter& _p, float _value);
 		void cellSet(const ui::Cell& _cell, float _normalised);
 		// Ticket 29: a gesture on the master's compressor or drive turns Master on, which they need to be heard
@@ -544,8 +522,7 @@ namespace elektron::drums
 		int m_assign = -1;
 		int m_machinePage = 0;
 		int m_soundSection = -1, m_soundRows = 0;
-		int m_fx = 0, m_fxPage = 0;		// the send effect shown, or last shown, and its detail's page
-		bool m_fxDetail = false;
+		FxPage m_fx{*this};
 		juce::String m_focus = "f";
 		int m_stepPage = 0;
 		bool m_follow = false;

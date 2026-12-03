@@ -191,7 +191,7 @@ namespace elektron::drums
 		if(_page != m_page)
 		{
 			m_masterDetail = false;
-			m_fxDetail = false;
+			m_fx.show(-1);
 			m_kitDetail = false;
 			m_kitArmed = -1;
 			m_browseDetail = false;
@@ -274,10 +274,12 @@ namespace elektron::drums
 
 	void Editor::showFx(const int _effect, const int _page)
 	{
-		m_fxDetail = _effect >= 0;
-		if(m_fxDetail)
-			m_fx = juce::jlimit(0, 3, _effect);
-		m_fxPage = m_fxDetail ? juce::jlimit(0, fxPages(m_fx) - 1, _page) : 0;
+		m_fx.show(_effect, _page);
+		pageChanged();
+	}
+
+	void Editor::pageChanged()
+	{
 		layout();
 		repaint();
 	}
@@ -343,7 +345,7 @@ namespace elektron::drums
 			<< m_browseFilter << "/" << m_machineFamily << "/" << m_machineSource << "/" << m_browseSearch << "/"
 			<< (m_browseDetail ? 1 : 0) << "," << m_browseSort << "," << (m_browseSortUp ? 1 : 0) << "/"
 			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/" << m_soundSection << "/" << m_soundRows << "/"
-			<< fxKey() << "/"
+			<< m_fx.key() << "/"
 			<< m_kitSel << "," << (m_kitDetail ? 1 : 0) << "," << m_kitPage << ","
 			<< (m_processor.kitSlot(m_kitSel).empty() ? 1 : 0) << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
@@ -415,7 +417,7 @@ namespace elektron::drums
 		case Page::Sound: buildSound(); break;
 		case Page::Seq: buildSeq(); break;
 		case Page::Master: buildMaster(); break;
-		case Page::Fx: buildFx(); break;
+		case Page::Fx: m_fx.build(); break;
 		case Page::Kits: buildKits(); break;
 		case Page::Browse: buildBrowse(); break;
 		}
