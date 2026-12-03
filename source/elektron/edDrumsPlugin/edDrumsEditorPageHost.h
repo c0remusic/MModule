@@ -39,6 +39,7 @@ namespace elektron::drums
 
 		// While a page builds: a click's area, a value's cell (its index), a region repainted when _state changes
 		virtual void addHit(ui::Hit _hit) = 0;
+		virtual int addCell(ui::Cell _cell) = 0;
 		virtual int addSoundCell(const ui::SoundItem& _item, ui::Cell::Look _look, juce::Rectangle<float> _r,
 			juce::Colour _accent, int _px = 64) = 0;
 		virtual void watch(juce::Rectangle<float> _r, std::function<uint64_t()> _state) = 0;
@@ -64,6 +65,11 @@ namespace elektron::drums
 		// The Track shown's sound saved in the Library (its name asked); a sound of the Library loaded on _track
 		virtual void saveTrackSound() = 0;
 		virtual void loadTrackSound(int _track, const juce::File& _file) = 0;
+
+		// Track _track shown; a gesture on the master's compressor or drive turns Master on, which they need to be
+		// heard
+		virtual void showTrack(int _track) = 0;
+		virtual void wakeMaster(const juce::RangedAudioParameter& _p) = 0;
 
 		// The top bar with the page's title
 		virtual void drawTop(ui::Painter& _p, const juce::String& _title) = 0;

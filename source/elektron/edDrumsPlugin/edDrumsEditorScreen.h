@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include <juce_graphics/juce_graphics.h>
 
 #include "edDrumsEditorPages.h"
@@ -26,6 +29,29 @@ namespace elektron::drums::screen
 	inline juce::String slotNumber(const int _slot)
 	{
 		return juce::String(_slot + 1).paddedLeft('0', 2);
+	}
+	// A parameter's cell at _x, _y, _w wide, its hue and its section; the rest the cell's defaults
+	inline ui::Cell cellOf(juce::RangedAudioParameter* _p, const juce::String& _name, const float _x, const float _y,
+		const float _w, const ui::Hue& _hue, const juce::String& _section)
+	{
+		ui::Cell c;
+		c.parameter = _p;
+		c.name = _name;
+		c.x = _x;
+		c.y = _y;
+		c.w = _w;
+		c.hue = &_hue;
+		c.section = _section;
+		return c;
+	}
+	// What a region of parameters shows: their values, mixed
+	inline uint64_t hashOf(const std::vector<juce::RangedAudioParameter*>& _ps)
+	{
+		uint64_t h = 0;
+		for(const auto* p : _ps)
+			if(p)
+				h = ui::mixFloat(h, p->getValue());
+		return h;
 	}
 	// The outputs a Track or a send goes to
 	inline juce::StringArray outputs()

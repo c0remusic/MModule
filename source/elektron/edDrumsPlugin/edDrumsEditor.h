@@ -9,6 +9,7 @@
 
 #include "edDrumsEditorFx.h"
 #include "edDrumsEditorKits.h"
+#include "edDrumsEditorMaster.h"
 #include "edDrumsEditorPages.h"
 #include "edDrumsProcessor.h"
 
@@ -44,14 +45,14 @@ namespace elektron::drums
 
 		void showPage(Page _page);
 		Page page() const { return m_page; }
-		void showTrack(int _track);
+		void showTrack(int _track) override;
 		int track() const override { return m_track; }
 		void showMenu(bool _open);
 		// Seq's views: 0 a Track's detail, 1 the tracks (the first shown), 2 the patterns
 		void showSeqTab(int _tab);
 		// Master's two views (the v17 grammar): its strips' rows, or the compressor and drive's detail
 		void showMasterDetail(bool _detail);
-		bool masterDetail() const { return m_masterDetail; }
+		const MasterPage& masterPage() const { return m_master; }
 		// Machine 1-24's page 0-2, eight a page, the voice detail's first pages: this opens it there; a page the
 		// Track's machine does not use opens nothing
 		void showMachinePage(int _page);
@@ -269,7 +270,7 @@ namespace elektron::drums
 		// The layout of what is shown, rebuilt when what decides it changes (layoutKey)
 		juce::String layoutKey() const;
 		void layout();
-		int addCell(ui::Cell _cell);
+		int addCell(ui::Cell _cell) override;
 		ui::Hit cellHit(int _index);	// a cell's drag, double-click and cursor
 		void addHit(ui::Hit _hit) override
 		{
@@ -287,7 +288,6 @@ namespace elektron::drums
 		void buildSeqTop(bool _detail);
 		void buildOverview();
 		void buildPatterns();
-		void buildMaster();
 		void buildBrowse();
 		void buildMenu();
 		void buildSelector();
@@ -319,7 +319,6 @@ namespace elektron::drums
 		// The redesign's top bar: the page's title, then the pattern, the host's state and the CPU at the right
 		void drawTop(ui::Painter& _p, const juce::String& _title) override;
 		bool redesigned() const;
-		float meterPeak(int _strip) const;	// Master's strip _strip: a Track's, a return's or Main's peak
 		int m_repainted = 0, m_layouts = 0;
 		std::vector<juce::Rectangle<float>> m_repaintedAreas;	// the watched areas the last tick repainted, in mm
 		void drawCell(ui::Painter& _p, const ui::Cell& _cell);
@@ -337,7 +336,6 @@ namespace elektron::drums
 		void drawSeqTop(ui::Painter& _p, bool _detail);
 		void drawOverview(ui::Painter& _p);
 		void drawPatterns(ui::Painter& _p);
-		void drawMaster(ui::Painter& _p);
 		void drawBrowse(ui::Painter& _p);
 		void drawMenu(ui::Painter& _p);
 		void drawSelector(ui::Painter& _p);
@@ -364,7 +362,7 @@ namespace elektron::drums
 		void setNormalised(juce::RangedAudioParameter& _p, float _value);
 		void cellSet(const ui::Cell& _cell, float _normalised);
 		// Ticket 29: a gesture on the master's compressor or drive turns Master on, which they need to be heard
-		void wakeMaster(const juce::RangedAudioParameter& _p);
+		void wakeMaster(const juce::RangedAudioParameter& _p) override;
 		bool lockOf(const ui::Cell& _cell, float& _normalised) const;
 		void removeLocks(const ui::Cell& _cell);
 		bool lockEdit() const { return !m_lockSteps.empty() && m_page == Page::Sound; }
@@ -549,7 +547,7 @@ namespace elektron::drums
 		// APPEND ON; the clipboards of a pattern and of a step with its Locks; what a Patterns drag carries (a pattern,
 		// or a chain entry as -1 - its index)
 		int m_seqTab = 1;
-		bool m_masterDetail = false;
+		MasterPage m_master{*this};
 		int m_overviewPage = 0;
 		int m_patternSel = 0;
 		int m_chainPage = 0;
@@ -593,11 +591,6 @@ namespace elektron::drums
 		std::vector<ui::Hit> m_hits;
 		std::vector<ui::Region> m_regions;
 		std::array<float, 16> m_activity{};		// a Track's voice sounding, falling after
-		// Master's meters, the 16 Tracks, the 4 returns and Main: each its peak caught, as a height, since when,
-		// and the
-		// line shown, which falls 20 dB a second from the peak once a second has passed
-		struct Hold { float level = 0; uint32_t at = 0; float shown = 0; };
-		std::array<Hold, 21> m_meterHold{};
 		struct Plates;
 		std::shared_ptr<Plates> m_plates;	// the deck at rest and lit, shared by the editors open
 		std::map<juce::String, juce::Rectangle<float>> m_parts;	// its lit parts (deck_manifest.json)

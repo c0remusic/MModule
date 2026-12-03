@@ -43,6 +43,12 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
   montrée et ses paramètres, un message, un fichier choisi, une liste, le champ de nom, le son d'une Track sauvé et
   chargé. `slotNumber` passe dans `edDrumsEditorScreen.h` (Browse le lit aussi). Les 67 PNG identiques pixel pour
   pixel.
+- 2026-12-03, Master module : `MasterPage` (`edDrumsEditorMaster.h/.cpp`, ~420 lignes sorties) garde son état (le
+  détail, la valeur du seuil pendant qu'on traîne sa courbe, la crête tenue de chaque vu-mètre, sortie d'`Editor`).
+  `PageHost` gagne une cellule faite par la page, une Track montrée, le réveil du master. `cellOf` et `hashOf` passent
+  dans `edDrumsEditorScreen.h` (Sound les lit aussi). Les 67 PNG identiques pixel pour pixel.
+- `PageHost` compte 22 méthodes après trois pages, une seule implémentation : à surveiller avec Browse, Seq et Sound,
+  qui demanderont plus (les gestes d'une cellule, le glisser vers une Track, les Locks).
 - Interface `Page` commune pas encore écrite : tant que quatre pages restent des fonctions d'`Editor`, le `switch` de
   `layout` et de `drawPage` ne s'en simplifie pas. Elle viendra quand les pages seront toutes des modules.
 

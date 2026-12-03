@@ -190,7 +190,7 @@ namespace elektron::drums
 		// Master and FX open on their rows, as the mockups do
 		if(_page != m_page)
 		{
-			m_masterDetail = false;
+			m_master.show(false);
 			m_fx.show(-1);
 			m_kits.close();
 			m_browseDetail = false;
@@ -244,9 +244,8 @@ namespace elektron::drums
 
 	void Editor::showMasterDetail(const bool _detail)
 	{
-		m_masterDetail = _detail;
-		layout();
-		repaint();
+		m_master.show(_detail);
+		pageChanged();
 	}
 
 	int Editor::machinePages() const
@@ -349,7 +348,7 @@ namespace elektron::drums
 			<< m_armedLine << "/" << (m_lockMenu ? 1 : 0) << "/" << m_browseItem << "/" << m_browseScroll << "/" << getWidth() << "/" << m_browseTree << "/"
 			<< m_browseFilter << "/" << m_machineFamily << "/" << m_machineSource << "/" << m_browseSearch << "/"
 			<< (m_browseDetail ? 1 : 0) << "," << m_browseSort << "," << (m_browseSortUp ? 1 : 0) << "/"
-			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/" << m_soundSection << "/" << m_soundRows << "/"
+			<< m_pickStep << "/" << m_master.key() << "/" << m_soundSection << "/" << m_soundRows << "/"
 			<< m_fx.key() << "/"
 			<< m_kits.key() << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
@@ -420,7 +419,7 @@ namespace elektron::drums
 		{
 		case Page::Sound: buildSound(); break;
 		case Page::Seq: buildSeq(); break;
-		case Page::Master: buildMaster(); break;
+		case Page::Master: m_master.build(); break;
 		case Page::Fx: m_fx.build(); break;
 		case Page::Kits: m_kits.build(); break;
 		case Page::Browse: buildBrowse(); break;

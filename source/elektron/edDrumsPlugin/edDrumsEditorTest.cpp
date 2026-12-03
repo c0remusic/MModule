@@ -2566,10 +2566,10 @@ namespace
 		// Ticket 12: the compressor and drive's detail, opened by a click on the compressor's title, closed by its
 		// back link
 		click(editor, (juce::Point<float>(ui::sx(740) + ui::PageDX, ui::sy(64) + ui::PageDY) * 3.0f).toInt());
-		check(editor.masterDetail(), "Master: a click on the compressor's title opens the detail");
+		check(editor.masterPage().detail(), "Master: a click on the compressor's title opens the detail");
 		snapshot(editor, _folder.getChildFile("master-detail.png"));
 		click(editor, (juce::Point<float>(ui::sx(290) + ui::PageDX, ui::sy(26) + ui::PageDY) * 3.0f).toInt());
-		check(!editor.masterDetail(), "Master: its back link closes it");
+		check(!editor.masterPage().detail(), "Master: its back link closes it");
 		{
 			// Ticket 32: the Master at its widest values, every label at its longest
 			std::vector<std::pair<juce::String, float>> kept;
