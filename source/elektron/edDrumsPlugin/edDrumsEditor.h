@@ -11,6 +11,7 @@
 #include "edDrumsEditorFx.h"
 #include "edDrumsEditorKits.h"
 #include "edDrumsEditorMaster.h"
+#include "edDrumsEditorSeq.h"
 #include "edDrumsEditorPages.h"
 #include "edDrumsProcessor.h"
 
@@ -49,8 +50,10 @@ namespace elektron::drums
 		void showTrack(int _track) override;
 		int track() const override { return m_track; }
 		void showMenu(bool _open);
-		// Seq's views: 0 a Track's detail, 1 the tracks (the first shown), 2 the patterns
+		// Seq's views: 0 a Track's detail, 1 the tracks (the first shown), 2 the patterns; the page itself, what it
+		// shows and its areas
 		void showSeqTab(int _tab);
+		const SeqPage& seqPage() const { return m_seq; }
 		// Master's two views (the v17 grammar): its strips' rows, or the compressor and drive's detail
 		void showMasterDetail(bool _detail);
 		const MasterPage& masterPage() const { return m_master; }
@@ -82,18 +85,8 @@ namespace elektron::drums
 		// TARGET and disarms; a click on a cell it cannot aim at says so and stays armed; any other click disarms
 		juce::Rectangle<int> assignArea(int _lfo) const;
 		int assigning() const { return m_assign; }
-		// Sound's COLOR, and Overview's number of Track _track: a click opens the colours
+		// Sound's COLOR: a click opens the colours
 		juce::Rectangle<int> colourArea() const;
-		juce::Rectangle<int> overviewNumberArea(int _track) const;
-		// Seq's tracks: Track _track's step _step on the page shown
-		juce::Rectangle<int> overviewStepArea(int _track, int _step) const;
-		// Seq's patterns: a pattern's cell, a chain entry's box (on the chain's page shown), its buttons; the pattern
-		// chosen, which "+", REQUEST and the header's COPY, PASTE, CLEAR take
-		enum class PatternButton { Add, Empty, Play, MidiExport, Request };
-		juce::Rectangle<int> patternCellArea(int _index) const;
-		juce::Rectangle<int> chainEntryArea(int _entry) const;
-		juce::Rectangle<int> patternButtonArea(PatternButton _button) const;
-		int patternChosen() const { return m_patternSel; }
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
 		// key's area in pixels
@@ -123,28 +116,10 @@ namespace elektron::drums
 		juce::Rectangle<int> selectorItemArea(int _item) const;
 		juce::Rectangle<int> voiceArea() const;		// Sound's VOICE picture, the Hit drawn (ticket 37)
 		juce::Rectangle<int> sliceGridArea() const;	// its GRID in MODE SLICE (ticket 12 of the v2 map)
-		// Seq's Detail: + LOCK, LANES (the lanes' page, past five), LIVE and the trig row's modes, the trig row of the
-		// 16 steps shown, a lane's row shown and its X, the + LOCK menu's entry of a parameter (by its index; empty when
-		// the menu is shut or the parameter has a lane already)
-		enum class SeqButton { AddLock, Lanes, Live, Vel, Accent, Slide, PatLength };
-		juce::Rectangle<int> seqButtonArea(SeqButton _button) const;
-		juce::Rectangle<int> trigRowArea() const;
-		juce::Rectangle<int> laneArea(int _row) const;
-		juce::Rectangle<int> laneDeleteArea(int _row) const;
-		juce::Rectangle<int> lockMenuArea(int _parameter) const;
-		bool lockMenuOpen() const { return m_lockMenu; }
-		int lockLanes() const { return static_cast<int>(lockLineList().size()); }
-		int lockScroll() const { return m_lockScroll; }
 		// The step of the Track shown whose sample Lock Browse chooses, -1 for none: a click on a step of the SAMPLE
 		// lane opens Browse on the Locker's samples, where the pointer over a row auditions it and a double-click or
 		// LOCK ON STEP locks it there, then shows Seq again; another page, or another Track, gives it up
 		int pickStep() const { return m_pickStep; }
-		// What a lane draws: the parameter _line (its index) on each step of the Track shown, normalised, at the step's
-		// start and end (they differ where a slide glides), and whether the step holds its own Lock; a step whose condition
-		// may not play it holds none, and may: its Lock's value would. _locks, where given, gets the steps of the 64 that
-		// hold a Lock of it. A sample's lane (isSampleLock): whether each step locks a sample, its value 0
-		using LaneStep = Locks::LaneStep;
-		std::vector<LaneStep> laneSteps(int _line, int* _locks = nullptr) const;
 		// The timer's work, once
 		void tick();
 		// The areas the last tick repainted, the whole window counting one
@@ -185,20 +160,6 @@ namespace elektron::drums
 			std::vector<juce::Colour> swatches;	// a swatch before each entry where given (COLOR)
 		};
 
-		// The press under way
-		struct Press
-		{
-			int hit = -1;
-			juce::Point<float> down, last;	// mm
-			bool moved = false;
-			float accumulated = 0;			// mm not yet turned into steps
-			float value = 0;				// a cell's value as the drag goes, normalised
-			bool gesture = false;			// a parameter's gesture begun
-			int armed = -1;					// the line armed before the press, which a lane's X keeps
-			int assign = -1;				// the LFO ASSIGN armed before the press, which ASSIGN's click disarms
-			juce::ModifierKeys mods;		// at the press, then at each drag: Shift, Alt, the right button
-		};
-
 		// A block's title line: a rule in its hue, its name; rank 0 a block, 1 the page's first, 2 one that matters less
 		struct Block
 		{
@@ -206,18 +167,6 @@ namespace elektron::drums
 			juce::String title, section;
 			const ui::Hue* hue;
 			int rank;
-		};
-
-		// A gesture on Detail's trig row or a lock line: a click toggles, the first 2 mm fix the direction, horizontal
-		// paints, vertical sets the velocity or the Lock's value. _line -1: the trigs, else a parameter's index
-		struct GridGesture
-		{
-			int line = -1;
-			int step = -1, last = -1;
-			bool was = false, to = false;
-			char direction = 0;
-			float start = 0;
-			juce::Point<float> travel;
 		};
 
 		void timerCallback() override { tick(); }
@@ -250,6 +199,16 @@ namespace elektron::drums
 		Processor& drumsProcessor() const override { return m_processor; }
 		void pageChanged() override;
 		void redraw() override { repaint(); }
+		const ui::Press& press() const override { return m_press; }
+		int stepPage() const override { return m_stepPage; }
+		void showStepPage(int _page) override { m_stepPage = _page; }
+		bool following() const override { return m_follow; }
+		void follow(bool _on) override { m_follow = _on; }
+		void exportPatternMidi(int _pattern) override;
+		void dragFileOut(const juce::File& _file) override
+		{
+			juce::DragAndDropContainer::performExternalDragDropOfFiles({_file.getFullPathName()}, false, this);
+		}
 		// PageHost's: the sample chosen in Browse, or dropped from it, where the editor sends it
 		int pickingStep() const override { return m_pickStep; }
 		bool pickingLayer() const override { return m_pickLayer; }
@@ -258,11 +217,6 @@ namespace elektron::drums
 		void dropSample(int _track, const SampleLibrary::Entry& _entry) override;
 		void buildHardware();
 		void buildSound();
-		void buildSeq();
-		// Seq's header: the tabs, or the way back on a Track's detail; the pattern's values; the actions
-		void buildSeqTop(bool _detail);
-		void buildOverview();
-		void buildPatterns();
 		void buildMenu();
 		void buildSelector();
 		// A block: its title line, and a press anywhere in its _h mm gives it the focus
@@ -306,10 +260,6 @@ namespace elektron::drums
 		std::vector<SoundItem> soundItems(int _section) const;
 		int addSoundCell(const SoundItem& _item, ui::Cell::Look _look, juce::Rectangle<float> _r, juce::Colour _accent,
 			int _px = 64) override;
-		void drawSeq(ui::Painter& _p);
-		void drawSeqTop(ui::Painter& _p, bool _detail);
-		void drawOverview(ui::Painter& _p);
-		void drawPatterns(ui::Painter& _p);
 		void drawMenu(ui::Painter& _p);
 		void drawSelector(ui::Painter& _p);
 		void drawButton(ui::Painter& _p, float _x, float _y, float _w, float _h, const juce::String& _text, bool _on,
@@ -327,7 +277,7 @@ namespace elektron::drums
 		int choiceOf(const juce::String& _id) const override;
 		static int choiceOf(const juce::RangedAudioParameter& _p) { return juce::roundToInt(_p.convertFrom0to1(_p.getValue())); }
 		// The machine _track's Machine parameter chooses
-		const Machine& trackMachine(int _track) const;
+		const Machine& trackMachine(int _track) const override;
 		// _track's Machine 9, the Sampler's GRAIN (edDrumsVintage.h); and what its page follows, the grain, MODE and GRID
 		int trackGrain(int _track) const;
 		vintage::SamplerPage samplerPage(int _track) const;
@@ -341,25 +291,13 @@ namespace elektron::drums
 		bool lockEdit() const { return !m_lockSteps.empty() && m_page == Page::Sound; }
 		juce::String machineName(int _track) const override;
 		// What Seq names a Track's parameter: its name after "T01 ", Machine 1-24 as the Track's machine names them
-		juce::String lockName(const juce::RangedAudioParameter& _parameter) const;
+		juce::String lockName(const juce::RangedAudioParameter& _parameter) const override;
 
 		// The sequencer, the pattern playing
-		const Pattern& pattern() const;
-		void editPattern(const std::function<void(Pattern&)>& _edit);
-		void toggleTrig(int _track, int _step);
+		const Pattern& pattern() const override;
+		void editPattern(const std::function<void(Pattern&)>& _edit) override;
+		void toggleTrig(int _track, int _step) override;
 		int trackLength(int _track) const;
-		std::vector<int> lockLineList() const;	// Detail's lines: the parameters the Track shown locks, then the added
-		// The + LOCK menu: each parameter of the Track that takes a Lock (Machine 1-24 its machine uses), in its block's
-		// column, its box, its block's hue and name, whether it has a lane already
-		struct MenuEntry
-		{
-			int parameter;
-			juce::Rectangle<float> r;
-			const ui::Hue* hue;
-			juce::String section, name;
-			bool taken;
-		};
-		std::vector<MenuEntry> lockMenuEntries() const;
 		void toast(const juce::String& _text) override;
 		// PageHost's list: openSelector's, without its options
 		void select(float _x, float _y, const juce::StringArray& _items, std::function<bool(int)> _current,
@@ -369,7 +307,7 @@ namespace elektron::drums
 			std::function<void(int)> _choose, std::function<bool(int)> _disabled = {}, bool _stays = false,
 			std::vector<juce::Colour> _swatches = {});
 		// The colours' list for Track _track, opened at _x, _y as openSelector's
-		void chooseColour(int _track, float _x, float _y);
+		void chooseColour(int _track, float _x, float _y) override;
 		// _track a sample slot, as Processor's: a Track's, or its layer's (Processor::layerSlot)
 		void loadSample(int _track, const juce::File& _file);
 		void loadSample(int _track, const SampleLibrary::Entry& _entry);
@@ -377,7 +315,7 @@ namespace elektron::drums
 		void chooseSample(int _track);
 		// Step _step of a SAMPLE lane (_line SampleLock or SampleLayerLock): Browse chosen for it (pickStep); the
 		// sample of _entry locked there
-		void pickSample(int _step, int _line);
+		void pickSample(int _step, int _line) override;
 		// The sample of _entry locked on step _step of the Track shown, _layer its layer's, told in a toast
 		bool lockEntry(int _pattern, int _step, const SampleLibrary::Entry& _entry, bool _layer);
 		// A Browse row dropped on step _step's strip (ticket 08): the Sampler's sample on a Sampler Track, else the
@@ -420,11 +358,6 @@ namespace elektron::drums
 		int m_stepPage = 0;
 		bool m_follow = false;
 		std::set<int> m_lockSteps;			// the steps of the Track shown whose Locks a cell writes
-		int m_seqStep = 0;					// Detail's step
-		int m_seqMode = 0;					// VEL, ACCENT, SLIDE
-		std::array<std::vector<int>, 16> m_lockLines;	// Detail's lines added without a Lock yet, parameter indices
-		int m_lockScroll = 0;				// the first lane shown, a multiple of five
-		bool m_lockMenu = false;			// + LOCK's menu open
 		int m_pickStep = -1;				// pickStep()
 		int m_pickPattern = 0;				// ... its pattern
 		int m_pickLine = SampleLock;		// ... and its lane
@@ -437,26 +370,10 @@ namespace elektron::drums
 		BrowsePage m_browse{*this};
 		juce::String m_toast;
 		double m_toastUntil = 0;
-		std::unique_ptr<Pattern> m_trackClipboard;
-		// Seq's Overview and Patterns: the tab, Overview's page of 32 steps, the pattern chosen, the chain's page and
-		// APPEND ON; the clipboards of a pattern and of a step with its Locks; what a Patterns drag carries (a pattern,
-		// or a chain entry as -1 - its index)
-		int m_seqTab = 1;
 		MasterPage m_master{*this};
-		int m_overviewPage = 0;
-		int m_patternSel = 0;
-		int m_chainPage = 0;
-		std::unique_ptr<Pattern> m_patternClipboard;
-		bool m_stepCopied = false;
-		Step m_stepClipboard;
-		std::vector<Lock> m_stepLocksClipboard;
-		int m_patternDrag = -1000;
-		// Overview: what the first click of a double-click took off, which the second puts back
-		int m_undoTrack = -1, m_undoStep = -1;
-		Step m_undo;
-		std::vector<Lock> m_undoLocks;
+		SeqPage m_seq{*this};
 		Selector m_selector;
-		Press m_press;
+		ui::Press m_press;
 		int m_sliceMark = -1;				// the slice mark the press in VOICE's picture holds, -1 for none
 
 		// SLICE's editor in VOICE's picture (ticket 12 of the v2 map): the Track shown on the Sampler's CLEAN grain in
@@ -473,12 +390,6 @@ namespace elektron::drums
 				*note, *gapSync, *lfo1Target, *tune;
 		};
 		std::array<KeyChoices, 16> m_keyChoices{};
-		// Seq's Detail, as layout() built it: its lines (lockLineList), refreshed by an edit of the pattern too; + LOCK's
-		// entries while its menu is open
-		std::vector<int> m_lines;
-		std::vector<MenuEntry> m_menuEntries;
-		GridGesture m_grid;
-		int m_armedLine = -1;				// Detail's line whose X asks AGAIN
 		bool m_stripDragOn = false;			// a drag over the strips adds steps, else takes them off
 		int m_stripFrom = -1;
 		std::vector<Block> m_blocks;

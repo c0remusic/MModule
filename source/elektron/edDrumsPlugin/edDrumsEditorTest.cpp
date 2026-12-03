@@ -256,7 +256,7 @@ namespace
 		const auto lockOf = [](juce::RangedAudioParameter* _p) { return static_cast<uint16_t>(_p->getParameterIndex()); };
 		m1->setValueNotifyingHost(m1->convertTo0to1(40));
 		const auto lap = [&](const std::function<void(Pattern&)>& _set, const juce::String& _what)
-			-> std::vector<Editor::LaneStep>
+			-> std::vector<SeqPage::LaneStep>
 		{
 			processor.editSequencer([&](Sequencer& _s)
 			{
@@ -265,7 +265,7 @@ namespace
 				_set(p);
 			});
 			editor.tick();
-			const auto drawn = editor.laneSteps(m1->getParameterIndex());
+			const auto drawn = editor.seqPage().laneSteps(m1->getParameterIndex());
 			Transport transport;
 			processor.setPlayHead(&transport);
 			constexpr int Block = 256;
@@ -337,7 +337,7 @@ namespace
 		}, "a Lock of a condition that fails");
 		const auto& six = may[6];
 		check(six.may && !six.locked && juce::roundToInt(m1->convertFrom0to1(six.would)) == 20
-			&& std::count_if(may.begin(), may.end(), [](const Editor::LaneStep& _s) { return _s.may; }) == 1,
+			&& std::count_if(may.begin(), may.end(), [](const SeqPage::LaneStep& _s) { return _s.may; }) == 1,
 			"a Lock that plays in a fill alone: drawn as one that may, of 20, the others not");
 		editor.showPage(Editor::Page::Seq);
 		snapshot(editor, _folder.getChildFile("seq-lane-may.png"));
@@ -352,7 +352,7 @@ namespace
 			p.setLock(0, 3, lockOf(type), 2);
 			p.setTrig(0, 8, true);
 		});
-		const auto list = editor.laneSteps(type->getParameterIndex());
+		const auto list = editor.seqPage().laneSteps(type->getParameterIndex());
 		bool held = true;
 		for(int s = 0; s < 16; ++s)
 			held = held && juce::roundToInt(type->convertFrom0to1(list[static_cast<size_t>(s)].from)) == (s >= 3 && s < 8 ? 2
@@ -370,7 +370,7 @@ namespace
 			p.setLock(0, 2, lockOf(note), 50);
 			p.setTrig(0, 6, true);
 		});
-		const auto notes = editor.laneSteps(note->getParameterIndex());
+		const auto notes = editor.seqPage().laneSteps(note->getParameterIndex());
 		const auto plain = [&](const int _s) { return juce::roundToInt(note->convertFrom0to1(notes[static_cast<size_t>(_s)].from)); };
 		check(plain(2) == 72 && plain(5) == 72 && plain(6) == juce::roundToInt(note->convertFrom0to1(note->getValue())),
 			"NOTE: the trig's note 72 over its Lock of 50, held to the next trig");
@@ -673,7 +673,7 @@ namespace
 	// sequencer plays
 	void stepGestures(Editor& _editor, Processor& _processor)
 	{
-		using SB = Editor::SeqButton;
+		using SB = SeqPage::SeqButton;
 		const auto pattern = [&]() -> const Pattern& { return _processor.sequencer().pattern(_processor.currentPattern()); };
 		const auto st = [&](const int _s) -> const Step& { return pattern().step(0, _s); };
 		const auto index = [&](const juce::String& _id) { return _processor.parameter(_id)->getParameterIndex(); };
@@ -698,7 +698,7 @@ namespace
 		_editor.showSeqTab(0);
 		_editor.tick();
 		const float mm = static_cast<float>(_editor.getWidth()) / ui::UnitWidth;
-		const auto row = _editor.trigRowArea();
+		const auto row = _editor.seqPage().trigRowArea();
 		const float pitch = static_cast<float>(row.getWidth()) / 16;
 		// Step _s's middle in a row of 16: the steps' row (in groups, near enough) or a lane
 		const auto at = [&](const juce::Rectangle<int> _r, const int _s)
@@ -710,7 +710,7 @@ namespace
 		const auto down = [&](const float _mm) { return juce::Point<int>(0, juce::roundToInt(_mm * mm)); };
 
 		// VEL: a click sets a trig at the highest velocity, a second takes it off
-		click(_editor, _editor.seqButtonArea(SB::Vel).getCentre());
+		click(_editor, _editor.seqPage().seqButtonArea(SB::Vel).getCentre());
 		click(_editor, at(row, 2));
 		check(st(2).trig && st(2).velocity == 127, "VEL: a click on step 3 sets a trig at 127");
 		click(_editor, at(row, 2));
@@ -730,7 +730,7 @@ namespace
 		check(!st(7).trig, "VEL: a vertical drag on an empty step sets no trig");
 
 		// ACCENT and SLIDE: a click toggles the step's, a drag paints or erases, the trigs left as they are
-		click(_editor, _editor.seqButtonArea(SB::Accent).getCentre());
+		click(_editor, _editor.seqPage().seqButtonArea(SB::Accent).getCentre());
 		click(_editor, at(row, 1));
 		check(st(1).accent && st(1).trig, "ACCENT: a click accents step 2, its trig kept");
 		click(_editor, at(row, 1));
@@ -741,22 +741,22 @@ namespace
 		drag(_editor, at(row, 3), steps(2));
 		check(all(0, 2, [&](int s) { return st(s).accent; }) && all(3, 5, [&](int s) { return !st(s).accent; }),
 			"ACCENT: a drag from the accent on 4 erases 4-6");
-		click(_editor, _editor.seqButtonArea(SB::Slide).getCentre());
+		click(_editor, _editor.seqPage().seqButtonArea(SB::Slide).getCentre());
 		click(_editor, at(row, 5));
 		check(st(5).slide && st(5).trig && !st(5).accent, "SLIDE: a click slides step 6");
 		drag(_editor, at(row, 8), steps(2));
 		check(all(8, 10, [&](int s) { return st(s).slide; }) && !st(11).slide, "SLIDE: a drag paints slides on 9-11");
-		click(_editor, _editor.seqButtonArea(SB::Vel).getCentre());
+		click(_editor, _editor.seqPage().seqButtonArea(SB::Vel).getCentre());
 		click(_editor, at(row, 9));
 		check(st(9).trig && st(9).slide, "VEL again: a click sets a trig, the step's slide kept");
 
 		// A lane (RESO), drawn on (ticket 36): a press locks its step at the height pointed, trig or not; a drag locks
 		// each step crossed at the pointer's height; Alt takes them off; Shift moves the pressed step's Lock finely; a
 		// double-click takes a Lock off
-		click(_editor, _editor.seqButtonArea(SB::AddLock).getCentre());
-		click(_editor, _editor.lockMenuArea(index("t01_flt_res")).getCentre());
-		check(_editor.lockLanes() == 1, "+ LOCK: RESO's lane");
-		const auto lane = _editor.laneArea(0);
+		click(_editor, _editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
+		click(_editor, _editor.seqPage().lockMenuArea(index("t01_flt_res")).getCentre());
+		check(_editor.seqPage().lockLanes() == 1, "+ LOCK: RESO's lane");
+		const auto lane = _editor.seqPage().laneArea(0);
 		auto* reso = _processor.parameter("t01_flt_res");
 		const float resoWas = reso->getValue();
 		// Step _s's centre at height _f of the lane, as the lane draws a value (0.6 mm inside its top and bottom)
@@ -844,7 +844,7 @@ namespace
 		Editor editor(processor);
 		editor.showPage(Editor::Page::Seq);
 		editor.tick();
-		click(editor, editor.seqButtonArea(Editor::SeqButton::Live).getCentre());
+		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
 		check(processor.live(), "LIVE: a click turns it on");
 		Transport transport;
 		processor.setPlayHead(&transport);
@@ -875,7 +875,7 @@ namespace
 			+ juce::String(step + 1) + " plays is its Lock, FREQ moved too");
 		editor.showPage(Editor::Page::Seq);
 		editor.tick();
-		click(editor, editor.seqButtonArea(Editor::SeqButton::Live).getCentre());
+		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
 		check(!processor.live(), "LIVE: a second click turns it off");
 	}
 
@@ -892,7 +892,7 @@ namespace
 		});
 		editor.showPage(Editor::Page::Seq);
 		editor.tick();
-		const auto at = editor.seqButtonArea(Editor::SeqButton::PatLength).getCentre();
+		const auto at = editor.seqPage().seqButtonArea(SeqPage::SeqButton::PatLength).getCentre();
 		doubleClick(editor, at);
 		editor.tick();
 		const auto& p = processor.sequencer().pattern(pattern);
@@ -1793,7 +1793,7 @@ namespace
 			// double-click locks it there and shows Seq again; a double-click on the lane is a click and no Lock; a
 			// drag across the lane's Locks takes them off, its X the lane; another page gives the choice up
 			{
-				using SB = Editor::SeqButton;
+				using SB = SeqPage::SeqButton;
 				const auto sampleLock = [&](const int _step)
 				{
 					return lockAt(processor.sequencer().pattern(processor.currentPattern()), 0, _step, SampleLock);
@@ -1801,18 +1801,19 @@ namespace
 				editor.showPage(Editor::Page::Seq);
 				editor.showSeqTab(0);
 				editor.tick();
-				click(editor, editor.seqButtonArea(SB::AddLock).getCentre());
+				click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
 				editor.tick();
-				const auto entry = editor.lockMenuArea(SampleLock);
+				const auto entry = editor.seqPage().lockMenuArea(SampleLock);
 				check(!entry.isEmpty(), "+ LOCK lists SAMPLE on the Sampler's Track");
 				click(editor, entry.getCentre());
 				editor.tick();
 				const auto laneStep = [&](const int _step)
 				{
-					const auto lane = editor.laneArea(editor.lockLanes() - 1 - editor.lockScroll());
+					const auto& seq = editor.seqPage();
+					const auto lane = seq.laneArea(seq.lockLanes() - 1 - seq.lockScroll());
 					return juce::Point<int>(lane.getX() + lane.getWidth() * (2 * _step + 1) / 32, lane.getCentreY());
 				};
-				check(editor.lockLanes() >= 1 && !editor.lockMenuOpen(), "SAMPLE adds its lane");
+				check(editor.seqPage().lockLanes() >= 1 && !editor.seqPage().lockMenuOpen(), "SAMPLE adds its lane");
 				doubleClick(editor, laneStep(2));
 				editor.tick();
 				check(editor.page() == Editor::Page::Browse && editor.pickStep() == 2 && !sampleLock(2),
@@ -1835,14 +1836,15 @@ namespace
 				const auto* chosen = locked ? library.find(SampleLibrary::fingerprintText(locked->sample)) : nullptr;
 				check(editor.page() == Editor::Page::Seq && editor.pickStep() < 0 && chosen
 					&& processor.lockSampleName(locked->sample) == chosen->name
-					&& editor.laneSteps(SampleLock)[2].locked, "LOCK ON STEP locks the sample pointed at on step 3 ("
+					&& editor.seqPage().laneSteps(SampleLock)[2].locked,
+						"LOCK ON STEP locks the sample pointed at on step 3 ("
 					+ (chosen ? chosen->name : juce::String("none")) + ") and shows Seq, its lane holding it");
 				click(editor, laneStep(4));
 				editor.tick();
 				doubleClick(editor, editor.browsePage().rowArea(1).getCentre());
 				editor.tick();
 				int count = 0;
-				editor.laneSteps(SampleLock, &count);
+				editor.seqPage().laneSteps(SampleLock, &count);
 				check(editor.page() == Editor::Page::Seq && sampleLock(4) && count == 2,
 					"a double-click on a row locks it on step 5: " + juce::String(count) + " sample Locks");
 				snapshot(editor, _folder.getChildFile("seq-sample-lane.png"));
@@ -1855,31 +1857,32 @@ namespace
 				check(editor.pickStep() < 0, "another page gives the choice up");
 				editor.showPage(Editor::Page::Seq);
 				editor.tick();
-				const int lanes = editor.lockLanes();
-				click(editor, editor.laneDeleteArea(lanes - 1 - editor.lockScroll()).getCentre());
+				const int lanes = editor.seqPage().lockLanes();
+				click(editor, editor.seqPage().laneDeleteArea(lanes - 1 - editor.seqPage().lockScroll()).getCentre());
 				editor.tick();
-				check(editor.lockLanes() == lanes - 1, "the lane's X takes SAMPLE's lane off");
+				check(editor.seqPage().lockLanes() == lanes - 1, "the lane's X takes SAMPLE's lane off");
 				// Ticket 08: LAYER SAMPLE, the sample layer's, on the same step as the Sampler's
-				click(editor, editor.seqButtonArea(SB::AddLock).getCentre());
+				click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
 				editor.tick();
-				click(editor, editor.lockMenuArea(SampleLock).getCentre());
-				click(editor, editor.seqButtonArea(SB::AddLock).getCentre());
+				click(editor, editor.seqPage().lockMenuArea(SampleLock).getCentre());
+				click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
 				editor.tick();
-				check(!editor.lockMenuArea(SampleLayerLock).isEmpty(), "+ LOCK lists LAYER SAMPLE");
-				click(editor, editor.lockMenuArea(SampleLayerLock).getCentre());
+				check(!editor.seqPage().lockMenuArea(SampleLayerLock).isEmpty(), "+ LOCK lists LAYER SAMPLE");
+				click(editor, editor.seqPage().lockMenuArea(SampleLayerLock).getCentre());
 				editor.tick();
 				// Lane _row's step _step, LANES turned to the lane's page (three a page)
 				const auto laneOf = [&](const int _row, const int _step)
 				{
-					for(int g = 0; g < 8 && (_row < editor.lockScroll() || _row >= editor.lockScroll() + 3); ++g)
+					for(int g = 0; g < 8
+						&& (_row < editor.seqPage().lockScroll() || _row >= editor.seqPage().lockScroll() + 3); ++g)
 					{
-						click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
+						click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
 						editor.tick();
 					}
-					const auto lane = editor.laneArea(_row - editor.lockScroll());
+					const auto lane = editor.seqPage().laneArea(_row - editor.seqPage().lockScroll());
 					return juce::Point<int>(lane.getX() + lane.getWidth() * (2 * _step + 1) / 32, lane.getCentreY());
 				};
-				const int layerRow = editor.lockLanes() - 1;
+				const int layerRow = editor.seqPage().lockLanes() - 1;
 				click(editor, laneOf(layerRow - 1, 6));
 				editor.tick();
 				doubleClick(editor, editor.browsePage().rowArea(0).getCentre());
@@ -1892,7 +1895,8 @@ namespace
 				const auto* machineLock = lockAt(pattern, 0, 6, SampleLock);
 				const auto* layerLock = lockAt(pattern, 0, 6, SampleLayerLock);
 				check(machineLock && layerLock && machineLock->sample != layerLock->sample
-					&& editor.laneSteps(SampleLayerLock)[6].locked, "step 7 locks the Sampler's sample and its "
+					&& editor.seqPage().laneSteps(SampleLayerLock)[6].locked,
+						"step 7 locks the Sampler's sample and its "
 					"layer's, each from its own lane");
 				snapshot(editor, _folder.getChildFile("seq-sample-layer-lane.png"));
 				processor.editSequencer([](Sequencer& _s)
@@ -1904,10 +1908,11 @@ namespace
 				editor.tick();
 				for(int k = 0; k < 2; ++k)
 				{
-					click(editor, editor.laneDeleteArea(editor.lockLanes() - 1 - editor.lockScroll()).getCentre());
+					const auto& seq = editor.seqPage();
+					click(editor, seq.laneDeleteArea(seq.lockLanes() - 1 - seq.lockScroll()).getCentre());
 					editor.tick();
 				}
-				check(editor.lockLanes() == lanes - 1, "their X take both lanes off");
+				check(editor.seqPage().lockLanes() == lanes - 1, "their X take both lanes off");
 
 				// A Browse row dropped on step 10's strip: the Sampler's sample on Track 1, the layer's on Track 2,
 				// which another machine plays
@@ -2372,7 +2377,7 @@ namespace
 			snapshot(editor, _folder.getChildFile("sound-colours.png"));
 			editor.showPage(Editor::Page::Seq);
 			editor.showSeqTab(1);
-			click(editor, editor.overviewNumberArea(2).getCentre());
+			click(editor, editor.seqPage().overviewNumberArea(2).getCentre());
 			click(editor, editor.selectorItemArea(6).getCentre());
 			check(processor.trackColour(2) == 6, "Overview's number 3, then the seventh entry: Track 3 BLUE, "
 				+ juce::String(processor.trackColour(2)));
@@ -2392,7 +2397,7 @@ namespace
 		// Lock, one with a lane greyed and inert, and a press beside it shuts it; past five lanes LANES turns the page; a
 		// lane's X asks again where it holds Locks, any other press disarms it
 		{
-			using SB = Editor::SeqButton;
+			using SB = SeqPage::SeqButton;
 			const auto index = [&](const juce::String& _id) { return processor.parameter(_id)->getParameterIndex(); };
 			const auto locksOf = [&](const juce::String& _id)
 			{
@@ -2411,10 +2416,11 @@ namespace
 						p.removeLock(0, s, p.locks(0, s)[0].parameter);
 			});
 			editor.tick();
-			check(editor.lockLanes() == 0 && !editor.lockMenuOpen(), "Track 1 without a Lock: no lane");
+			check(editor.seqPage().lockLanes() == 0 && !editor.seqPage().lockMenuOpen(),
+				"Track 1 without a Lock: no lane");
 			snapshot(editor, _folder.getChildFile("seq-empty-lanes.png"));
-			click(editor, editor.laneArea(1).getCentre());
-			check(editor.lockMenuOpen(), "a click on an empty lane opens + LOCK's menu");
+			click(editor, editor.seqPage().laneArea(1).getCentre());
+			check(editor.seqPage().lockMenuOpen(), "a click on an empty lane opens + LOCK's menu");
 			int listed = 0, expected = 0;
 			const auto* machine = dynamic_cast<juce::AudioParameterChoice*>(processor.parameter("t01_machine"));
 			const int used = machineParameters(processor.machines()[static_cast<size_t>(machine->getIndex())]);
@@ -2425,7 +2431,7 @@ namespace
 				if(id.endsWith("_machine") || id.endsWith("_output") || id.endsWith("_chokes") || id.endsWith("_gap_sync")
 					|| id.endsWith("_gap_note"))
 				{
-					check(editor.lockMenuArea(index(id)).isEmpty(), id + " is not in the menu");
+					check(editor.seqPage().lockMenuArea(index(id)).isEmpty(), id + " is not in the menu");
 					continue;
 				}
 				const auto suffix = id.substring(4);
@@ -2433,7 +2439,7 @@ namespace
 					&& suffix.substring(1).getIntValue() > used)
 					continue;
 				++expected;
-				const auto area = editor.lockMenuArea(index(id));
+				const auto area = editor.seqPage().lockMenuArea(index(id));
 				if(area.isEmpty())
 					continue;
 				++listed;
@@ -2443,34 +2449,37 @@ namespace
 			}
 			// The samples, Locks of no parameter: the Sampler's SAMPLE, LAYER SAMPLE
 			for(const uint16_t parameter : {SampleLock, SampleLayerLock})
-				if(const auto area = editor.lockMenuArea(parameter); !area.isEmpty())
+				if(const auto area = editor.seqPage().lockMenuArea(parameter); !area.isEmpty())
 				{
 					for(const auto& other : areas)
 						check(!area.intersects(other), "a sample's entry lies over another");
 					areas.push_back(area);
 				}
-			check(!editor.lockMenuArea(SampleLayerLock).isEmpty(), "+ LOCK lists LAYER SAMPLE");
+			check(!editor.seqPage().lockMenuArea(SampleLayerLock).isEmpty(), "+ LOCK lists LAYER SAMPLE");
 			check(listed == expected && expected > 50, "the menu lists " + juce::String(listed) + " of the Track's "
 				+ juce::String(expected) + " parameters that take a Lock, the sample layer's 14 among them, none over "
 				"another");
 			snapshot(editor, _folder.getChildFile("seq-lock-menu.png"));
-			click(editor, editor.lockMenuArea(index("t01_flt_res")).getCentre());
-			check(editor.lockLanes() == 1 && !editor.lockMenuOpen(), "an entry adds its lane and shuts the menu");
-			click(editor, editor.seqButtonArea(SB::AddLock).getCentre());
-			check(editor.lockMenuOpen() && editor.lockMenuArea(index("t01_flt_res")).isEmpty(), "+ LOCK opens it again, "
+			click(editor, editor.seqPage().lockMenuArea(index("t01_flt_res")).getCentre());
+			check(editor.seqPage().lockLanes() == 1 && !editor.seqPage().lockMenuOpen(),
+				"an entry adds its lane and shuts the menu");
+			click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
+			check(editor.seqPage().lockMenuOpen() && editor.seqPage().lockMenuArea(index("t01_flt_res")).isEmpty(),
+				"+ LOCK opens it again, "
 				"RESO's entry greyed and inert");
 			const float s = static_cast<float>(editor.getWidth()) / ui::UnitWidth;
 			click(editor, {juce::roundToInt(470 * s), juce::roundToInt(236 * s)});
-			check(!editor.lockMenuOpen(), "a press beside the entries shuts it");
+			check(!editor.seqPage().lockMenuOpen(), "a press beside the entries shuts it");
 			for(const char* id : {"t01_flt_type", "t01_flt_freq", "t01_amp_decay", "t01_lfo1_depth", "t01_send_delay",
 				"t01_drv1_amount"})
 			{
-				click(editor, editor.seqButtonArea(SB::AddLock).getCentre());
-				click(editor, editor.lockMenuArea(index(id)).getCentre());
+				click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
+				click(editor, editor.seqPage().lockMenuArea(index(id)).getCentre());
 			}
-			check(editor.lockLanes() == 7 && editor.lockScroll() == 6, "seven lanes, the page of the last added shown");
-			click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
-			check(editor.lockScroll() == 0, "LANES turns back to lanes 1-3");
+			check(editor.seqPage().lockLanes() == 7 && editor.seqPage().lockScroll() == 6,
+				"seven lanes, the page of the last added shown");
+			click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
+			check(editor.seqPage().lockScroll() == 0, "LANES turns back to lanes 1-3");
 
 			// Locks to draw: RESO on trigs 5 and 9, 5 sliding to 9; the filter's TYPE on 9
 			processor.editSequencer([&](Sequencer& _s)
@@ -2486,26 +2495,28 @@ namespace
 			});
 			editor.tick();
 			snapshot(editor, _folder.getChildFile("seq-lanes.png"));
-			click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
+			click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
 			snapshot(editor, _folder.getChildFile("seq-lanes-p2.png"));
-			click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
-			click(editor, editor.seqButtonArea(SB::Lanes).getCentre());
+			click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
+			click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
 
 			// RESO's lane, first: its X asks again; another press disarms; the X twice takes its two Locks off
 			check(locksOf("t01_flt_res") == 2, "RESO holds 2 Locks");
-			click(editor, editor.laneDeleteArea(0).getCentre());
+			click(editor, editor.seqPage().laneDeleteArea(0).getCentre());
 			snapshot(editor, _folder.getChildFile("seq-delete-armed.png"));
-			check(locksOf("t01_flt_res") == 2 && editor.lockLanes() == 7, "a first click on RESO's X keeps its Locks");
+			check(locksOf("t01_flt_res") == 2 && editor.seqPage().lockLanes() == 7,
+				"a first click on RESO's X keeps its Locks");
 			click(editor, {juce::roundToInt(20 * s), juce::roundToInt(75 * s)});	// on the screen, nothing there
-			click(editor, editor.laneDeleteArea(0).getCentre());
+			click(editor, editor.seqPage().laneDeleteArea(0).getCentre());
 			check(locksOf("t01_flt_res") == 2, "a press elsewhere disarms it: the next click asks again");
-			click(editor, editor.laneDeleteArea(0).getCentre());
-			check(locksOf("t01_flt_res") == 0 && editor.lockLanes() == 6, "the second click in a row takes RESO's Locks "
+			click(editor, editor.seqPage().laneDeleteArea(0).getCentre());
+			check(locksOf("t01_flt_res") == 0 && editor.seqPage().lockLanes() == 6,
+				"the second click in a row takes RESO's Locks "
 				"and its lane off");
 			// The rest: a lane without a Lock goes at one click
-			for(int guard = 0; editor.lockLanes() > 0 && guard < 20; ++guard)
-				click(editor, editor.laneDeleteArea(0).getCentre());
-			check(editor.lockLanes() == 0, "every lane taken off");
+			for(int guard = 0; editor.seqPage().lockLanes() > 0 && guard < 20; ++guard)
+				click(editor, editor.seqPage().laneDeleteArea(0).getCentre());
+			check(editor.seqPage().lockLanes() == 0, "every lane taken off");
 		}
 		// Ticket 17: Overview's rows take a click as a trig; Patterns shows the chain
 		{
@@ -2522,7 +2533,7 @@ namespace
 			editor.showSeqTab(1);
 			const int pattern = processor.currentPattern();
 			const bool before = processor.sequencer().pattern(pattern).step(7, 3).trig;
-			click(editor, editor.overviewStepArea(7, 3).getCentre());
+			click(editor, editor.seqPage().overviewStepArea(7, 3).getCentre());
 			check(processor.sequencer().pattern(pattern).step(7, 3).trig != before,
 				"a click on tracks' row 8 toggles step 4");
 			snapshot(editor, _folder.getChildFile("seq-overview.png"));
@@ -2532,7 +2543,7 @@ namespace
 			// it; an entry dragged onto another moves there, dragged out of the chain it leaves; REQUEST asks for the
 			// pattern chosen; EMPTY empties the chain
 			{
-				using PB = Editor::PatternButton;
+				using PB = SeqPage::PatternButton;
 				const auto chain = [&]
 				{
 					std::vector<int> c;
@@ -2546,24 +2557,24 @@ namespace
 					drag(editor, _from.getCentre(), _to.getCentre() - _from.getCentre());
 					editor.tick();
 				};
-				click(editor, editor.patternCellArea(18).getCentre());
-				check(editor.patternChosen() == 18, "a click on B03 chooses it");
-				click(editor, editor.patternButtonArea(PB::Add).getCentre());
+				click(editor, editor.seqPage().patternCellArea(18).getCentre());
+				check(editor.seqPage().patternChosen() == 18, "a click on B03 chooses it");
+				click(editor, editor.seqPage().patternButtonArea(PB::Add).getCentre());
 				check(chain() == std::vector<int>{0, 5, 18}, "+ adds B03 at the chain's end");
-				across(editor.patternCellArea(33), editor.chainEntryArea(1));
+				across(editor.seqPage().patternCellArea(33), editor.seqPage().chainEntryArea(1));
 				check(chain() == std::vector<int>{0, 33, 5, 18}, "C02 dragged onto the second entry goes before it");
-				across(editor.chainEntryArea(3), editor.chainEntryArea(0));
+				across(editor.seqPage().chainEntryArea(3), editor.seqPage().chainEntryArea(0));
 				check(chain() == std::vector<int>{18, 0, 33, 5}, "the fourth entry dragged onto the first moves there");
 				snapshot(editor, _folder.getChildFile("seq-patterns-chain.png"));
-				drag(editor, editor.chainEntryArea(1).getCentre(), {0, -200});
+				drag(editor, editor.seqPage().chainEntryArea(1).getCentre(), {0, -200});
 				editor.tick();
 				check(chain() == std::vector<int>{18, 33, 5}, "an entry dragged out of the chain leaves it");
 				auto* asked = processor.parameter("pattern");
 				const float askedWas = asked->getValue();
-				click(editor, editor.patternButtonArea(PB::Request).getCentre());
+				click(editor, editor.seqPage().patternButtonArea(PB::Request).getCentre());
 				check(juce::roundToInt(asked->convertFrom0to1(asked->getValue())) == 19, "REQUEST asks for B03");
 				asked->setValueNotifyingHost(askedWas);
-				click(editor, editor.patternButtonArea(PB::Empty).getCentre());
+				click(editor, editor.seqPage().patternButtonArea(PB::Empty).getCentre());
 				check(chain().empty(), "EMPTY empties the chain");
 			}
 			editor.showSeqTab(0);
@@ -2917,6 +2928,20 @@ namespace
 		snapshot(editor, _folder.getChildFile("sound-1280.png"));
 		editor.showPage(Editor::Page::Seq);
 		snapshot(editor, _folder.getChildFile("seq-1280.png"));
+		{
+			// The tracks: a double click on a trig of another Track puts back the trig its first click took off, with
+			// its velocity, and opens the step in that Track's Detail (the Track shown changing lays the page out
+			// again under the double click)
+			const int t = (editor.track() + 3) % 16;
+			const int pattern = processor.currentPattern();
+			processor.editSequencer([&](Sequencer& _s) { _s.editPattern(pattern).setTrig(t, 2, true, 77); });
+			editor.showSeqTab(1);
+			doubleClick(editor, editor.seqPage().overviewStepArea(t, 2).getCentre());
+			editor.tick();
+			const auto& s = processor.sequencer().pattern(pattern).step(t, 2);
+			check(s.trig && s.velocity == 77 && editor.track() == t && editor.seqPage().tab() == 0,
+				"a double click on a trig of Track " + juce::String(t + 1) + " puts it back and opens its Detail");
+		}
 	}
 }
 

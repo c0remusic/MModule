@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "LockstepAssets.h"
+#include "edDrumsEditorScreen.h"
 #include "edDrumsNames.h"
 #include "edDrumsParameters.h"
 #include "edDrumsRytmSound.h"
@@ -196,7 +197,7 @@ namespace elektron::drums
 		m_page = _page;
 		m_menu = false;
 		m_selector.open = false;
-		m_lockMenu = false;
+		m_seq.shutMenu();
 		if(_page != Page::Sound)
 			m_lockSteps.clear();
 		if(_page != Page::Browse)
@@ -216,9 +217,7 @@ namespace elektron::drums
 		m_processor.setShownTrack(m_track);
 		m_lockSteps.clear();
 		m_selector.open = false;
-		m_armedLine = -1;
-		m_lockScroll = 0;
-		m_lockMenu = false;
+		m_seq.trackChanged();
 		m_pickStep = -1;
 		m_pickLayer = false;
 		layout();
@@ -235,7 +234,7 @@ namespace elektron::drums
 
 	void Editor::showSeqTab(const int _tab)
 	{
-		m_seqTab = juce::jlimit(0, 2, _tab);
+		m_seq.showTab(_tab);
 		layout();
 		repaint();
 	}
@@ -348,8 +347,7 @@ namespace elektron::drums
 		juce::String key;
 		key << static_cast<int>(m_page) << "/" << m_track << "/" << (m_menu ? 1 : 0) << "/"
 			<< m_machinePage << "/" << m_focus << "/" << m_stepPage << "/" << (m_follow ? 1 : 0) << "/"
-			<< (m_selector.open ? 1 : 0) << "/" << m_seqStep << "/" << m_seqMode << "/" << m_lockScroll << "/"
-			<< m_armedLine << "/" << (m_lockMenu ? 1 : 0) << "/" << getWidth() << "/" << m_browse.key() << "/"
+			<< (m_selector.open ? 1 : 0) << "/" << m_seq.key() << "/" << getWidth() << "/" << m_browse.key() << "/"
 			<< m_pickStep << "/" << m_master.key() << "/" << m_soundSection << "/" << m_soundRows << "/"
 			<< m_fx.key() << "/"
 			<< m_kits.key() << "/"
@@ -383,14 +381,7 @@ namespace elektron::drums
 			key << choiceOf(*t.machine) << ",";
 		key << "/";
 		if(m_page == Page::Seq)
-		{
-			// The lines as the pattern has them now, not m_lines: this is what tells layout() to rebuild them
-			for(const int l : lockLineList())
-				key << l << ",";
-			key << "/" << m_seqTab << "/" << m_overviewPage << "/" << m_patternSel << "/" << m_chainPage << "/"
-				<< m_processor.sequencer().chainLength() << "/"
-				<< m_processor.chainSlot() << "/" << pattern().masterLength << "/" << m_processor.currentPattern();
-		}
+			key << m_seq.contentKey();
 		return key;
 	}
 
@@ -401,14 +392,11 @@ namespace elektron::drums
 		m_hits.clear();
 		m_regions.clear();
 		m_blocks.clear();
-		m_menuEntries.clear();
-		if(m_page == Page::Seq)
-			m_lines = lockLineList();
 		buildHardware();
 		switch(m_page)
 		{
 		case Page::Sound: buildSound(); break;
-		case Page::Seq: buildSeq(); break;
+		case Page::Seq: m_seq.build(); break;
 		case Page::Master: m_master.build(); break;
 		case Page::Fx: m_fx.build(); break;
 		case Page::Kits: m_kits.build(); break;
@@ -549,8 +537,8 @@ namespace elektron::drums
 			if(step >= 0)
 				m_stepPage = juce::jlimit(0, 3, step / 16);
 			// Overview's page follows the Track shown's row
-			if(const int row = m_processor.playingRowStep(m_track); row >= 0 && m_page == Page::Seq && m_seqTab == 1)
-				m_overviewPage = row / 32;
+			if(const int row = m_processor.playingRowStep(m_track); row >= 0 && m_page == Page::Seq && m_seq.tab() == 1)
+				m_seq.followRow(row);
 		}
 		// The Hit of the Track shown, rendered apart for VOICE's picture, asked again as its sound changes (ticket 37);
 		// Browse's machines, each once (ticket 08 of .scratch/lockstep-redesign)
@@ -986,8 +974,7 @@ namespace elektron::drums
 		}
 		// A press disarms a lane's X; an X's press arms the line again (Press::armed)
 		m_press = {};
-		m_press.armed = m_armedLine;
-		m_armedLine = -1;
+		m_press.armed = m_seq.takeArmed();
 		m_press.assign = m_assign;
 		if(m_assign >= 0)
 		{
@@ -1002,7 +989,9 @@ namespace elektron::drums
 		const auto& hit = m_hits[static_cast<size_t>(found)];
 		if(_e.getNumberOfClicks() >= 2 && samePage && hit.doubleClick)
 		{
-			hit.doubleClick();
+			// A copy: a double click that shows another Track lays out again, which frees the hits
+			const auto doubleClick = hit.doubleClick;
+			doubleClick();
 			m_press.hit = -1;
 			return;
 		}
@@ -1427,7 +1416,7 @@ namespace elektron::drums
 		m_processor.editSequencer([&](Sequencer& _s) { _edit(_s.editPattern(current)); });
 		// Detail draws its lanes as the pattern has them at once, a drag's edits too, before the release lays it out
 		if(m_page == Page::Seq)
-			m_lines = lockLineList();
+			m_seq.refreshLines();
 		repaint();
 	}
 
@@ -1611,8 +1600,7 @@ namespace elektron::drums
 		const int step = m_pickStep;
 		if(!lockEntry(m_pickPattern, step, _entry, m_pickLine == SampleLayerLock))
 			return;
-		m_seqStep = step;
-		m_seqTab = 0;
+		m_seq.showStep(step);
 		showPage(Page::Seq);
 	}
 
@@ -1820,6 +1808,23 @@ namespace elektron::drums
 		toast(_file.getFileNameWithoutExtension() + " on Track " + juce::String(_track + 1));
 		layout();
 		repaint();
+	}
+
+	void Editor::exportPatternMidi(const int _pattern)
+	{
+		const auto name = "Pattern " + screen::patternName(_pattern) + ".mid";
+		m_chooser = std::make_unique<juce::FileChooser>("Export the pattern as MIDI",
+			juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile(name), "*.mid");
+		m_chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+			| juce::FileBrowserComponent::warnAboutOverwriting, [this, _pattern](const juce::FileChooser& _c)
+			{
+				const auto file = _c.getResult();
+				if(file == juce::File())
+					return;
+				const auto mid = file.withFileExtension("mid");
+				toast(m_processor.exportPatternMidi(_pattern, mid) ? "Exported " + mid.getFileName()
+					: "Could not write " + mid.getFileName());
+			});
 	}
 
 	void Editor::chooseFile(const juce::String& _title, const juce::String& _pattern, const bool _save,

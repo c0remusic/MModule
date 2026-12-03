@@ -93,11 +93,6 @@ namespace elektron::drums
 				_text = _text.dropLastCharacters(1);
 			return _text + "...";
 		}
-
-		int choiceOf(const juce::RangedAudioParameter& _p)
-		{
-			return juce::roundToInt(_p.convertFrom0to1(_p.getValue()));
-		}
 	}
 
 	float BrowsePage::titleY() const

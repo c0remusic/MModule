@@ -1,7 +1,7 @@
 # Les pages de l'éditeur, des modules
 
 Type: AFK
-Status: en cours : FX, Kits, Master et Browse faits (2026-12-03), Seq et Sound restent
+Status: en cours : FX, Kits, Master, Browse et Seq faits (2026-12-03), Sound reste
 Blocked by: aucun
 
 ## Quoi
@@ -66,10 +66,26 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
   lignes de Locks, listes d'un pas, conditions). Tel quel, sauf 19 lignes repliées à 120 colonnes. `patternName` et
   `soundColour`, que Sound ou d'autres lisent aussi, passent dans `edDrumsEditorScreen.h`. L'état de Seq reste membre
   d'`Editor`, à sortir à l'étape suivante. Les 67 PNG identiques pixel pour pixel. Restent dans l'espace anonyme de
-  `edDrumsEditorScreen.cpp` `SG`, `SC`, `beatA`, `beatB`, `beat`, `fitted` et `dashed`, que rien ne lit : code mort antérieur, signalé.
-- `PageHost` compte 22 méthodes après trois pages, une seule implémentation : à surveiller avec Browse, Seq et Sound,
-  qui demanderont plus (les gestes d'une cellule, le glisser vers une Track, les Locks).
-- Interface `Page` commune pas encore écrite : tant que quatre pages restent des fonctions d'`Editor`, le `switch` de
+  `edDrumsEditorScreen.cpp` `SG`, `SC`, `beatA`, `beatB`, `beat`, `fitted` et `dashed`, que rien ne lit : code mort
+  antérieur, signalé.
+- 2026-12-03, Seq module : `SeqPage` (`edDrumsEditorSeq.h`) garde son état (le pas et la vue du Detail, les lignes de
+  Locks et leur défilement, le menu + LOCK, la ligne armée, l'onglet, la page de l'Overview, le pattern choisi et la
+  page de la chaîne, les presse-papiers et l'annulation, le geste sur la grille, les lignes et les entrées
+  construites), sorti d'`Editor` (`edDrumsEditor.h` passe de 497 à 408 lignes). Sa part de clé : `key()` toujours,
+  `contentKey()` quand la page est montrée. `Editor` garde `showSeqTab` et `seqPage()` ; il appelle la page quand la
+  Track montrée change (`trackChanged`), au changement de page (`shutMenu`), au tick (`followRow`), au clic (la ligne
+  armée), quand le pattern change (`refreshLines`) et quand un Lock est choisi (`showStep`). `ui::Press` passe dans
+  `PageHost` avec `press()` ; `PageHost` gagne aussi le pattern et son édition, un trig, la page de pas et le suivi,
+  l'export MIDI d'un pattern (son FileChooser reste à l'`Editor`) et le glisser d'un fichier hors de la fenêtre, la
+  Machine d'une Track, le nom d'un Lock, les couleurs, le choix d'un sample pour un Lock (47 méthodes). `choiceOf`
+  passe dans `edDrumsEditorScreen.h` (Browse en gardait une copie). Un comportement change : le double-clic qui annule
+  sur la vue des Tracks montre la Track par `showTrack`, qui ferme aussi le menu + LOCK et remet le défilement des
+  Locks à zéro, comme tout autre changement de Track. Ce changement relance le layout sous le double-clic, qui
+  libérait la fonction en cours d'appel (`mouseDown` l'appelait dans `m_hits`) : `mouseDown` en appelle maintenant une
+  copie, et un test nouveau rejoue ce double-clic sur une autre Track. Les 67 PNG identiques pixel pour pixel.
+- `PageHost` compte 47 méthodes après cinq pages, une seule implémentation : large, mais chaque méthode sert une page.
+  Sound la fera grossir encore ; à regrouper après Sound, quand on verra ce que les pages partagent.
+- Interface `Page` commune pas encore écrite : tant que Sound reste des fonctions d'`Editor`, le `switch` de
   `layout` et de `drawPage` ne s'en simplifie pas. Elle viendra quand les pages seront toutes des modules.
 
 ## Critère de fin

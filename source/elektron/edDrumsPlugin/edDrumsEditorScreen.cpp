@@ -493,7 +493,7 @@ namespace elektron::drums
 		switch(m_page)
 		{
 		case Page::Sound: drawSound(_p); break;
-		case Page::Seq: drawSeq(_p); break;
+		case Page::Seq: m_seq.draw(_p); break;
 		case Page::Master: m_master.draw(_p); break;
 		case Page::Fx: m_fx.draw(_p); break;
 		case Page::Kits: m_kits.draw(_p); break;

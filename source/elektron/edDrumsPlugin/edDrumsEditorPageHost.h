@@ -26,7 +26,24 @@ namespace elektron::drums
 			Cell::Format format = Cell::Format::Plain;
 			int shift = 0;
 		};
+
+		// The press under way, in the page's mm: the hit pressed, where it went down and is now, whether it moved
+		struct Press
+		{
+			int hit = -1;
+			juce::Point<float> down, last;	// mm
+			bool moved = false;
+			float accumulated = 0;			// mm not yet turned into steps
+			float value = 0;				// a cell's value as the drag goes, normalised
+			bool gesture = false;			// a parameter's gesture begun
+			int armed = -1;					// the line armed before the press, which a lane's X keeps
+			int assign = -1;				// the LFO ASSIGN armed before the press, which ASSIGN's click disarms
+			juce::ModifierKeys mods;		// at the press, then at each drag: Shift, Alt, the right button
+		};
 	}
+
+	struct Machine;
+	class Pattern;
 
 	class PageHost
 	{
@@ -47,6 +64,21 @@ namespace elektron::drums
 		// A page's state changed by a click: the editor lays out again and repaints; what it draws changed alone
 		virtual void pageChanged() = 0;
 		virtual void redraw() = 0;
+		// The press under way, which a drag reads
+		virtual const ui::Press& press() const = 0;
+
+		// The pattern playing, and an edit of it; a trig toggled; the steps' page shown under the screen (0 to 3),
+		// whether it follows the step playing; a pattern written as a MIDI file the user chooses
+		virtual const Pattern& pattern() const = 0;
+		virtual void editPattern(const std::function<void(Pattern&)>& _edit) = 0;
+		virtual void toggleTrig(int _track, int _step) = 0;
+		virtual int stepPage() const = 0;
+		virtual void showStepPage(int _page) = 0;
+		virtual bool following() const = 0;
+		virtual void follow(bool _on) = 0;
+		virtual void exportPatternMidi(int _pattern) = 0;
+		// Drags _file out of the window, to the host or the desktop
+		virtual void dragFileOut(const juce::File& _file) = 0;
 
 		// The Track shown, and a Track's parameter by its ID's suffix (_track -1: the Track shown); a parameter set as
 		// one host gesture; what _track's machine is called
@@ -54,10 +86,15 @@ namespace elektron::drums
 		virtual juce::RangedAudioParameter* trackParameter(const juce::String& _suffix, int _track) const = 0;
 		virtual void setNormalised(juce::RangedAudioParameter& _p, float _value) = 0;
 		virtual juce::String machineName(int _track) const = 0;
+		// The machine _track plays; what Seq names a Track's parameter; the colours' list for _track at _x, _y
+		virtual const Machine& trackMachine(int _track) const = 0;
+		virtual juce::String lockName(const juce::RangedAudioParameter& _parameter) const = 0;
+		virtual void chooseColour(int _track, float _x, float _y) = 0;
 
 		// A sample chosen in Browse: the Lock of the step that asks for one (pickingStep, -1 none), the sample of the
 		// layer that asks (pickingLayer), else the Track shown's; a sample dropped on Track _track, which dropTrack
 		// gives where the drag ended (-1 none): a Lock where it ended on a step's strip, else the Track's sample
+		virtual void pickSample(int _step, int _line) = 0;
 		virtual int pickingStep() const = 0;
 		virtual bool pickingLayer() const = 0;
 		virtual void putSample(const SampleLibrary::Entry& _entry) = 0;

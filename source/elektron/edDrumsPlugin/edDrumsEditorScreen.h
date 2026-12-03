@@ -53,6 +53,11 @@ namespace elektron::drums::screen
 				h = ui::mixFloat(h, p->getValue());
 		return h;
 	}
+	// A parameter's choice, its plain value rounded
+	inline int choiceOf(const juce::RangedAudioParameter& _p)
+	{
+		return juce::roundToInt(_p.convertFrom0to1(_p.getValue()));
+	}
 	// A pattern's name, A01 to H16
 	inline juce::String patternName(const int _index)
 	{
