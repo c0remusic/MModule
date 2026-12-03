@@ -154,9 +154,7 @@ namespace elektron::drums
 		m_search.setSelectAllWhenFocused(true);
 		m_search.onTextChange = [this]
 		{
-			m_browseSearch = m_search.getText().trim();
-			m_browseItem = -1;
-			m_browseScroll = 0;
+			m_browse.search(m_search.getText().trim());
 			layout();
 			repaint();
 		};
@@ -193,7 +191,7 @@ namespace elektron::drums
 			m_master.show(false);
 			m_fx.show(-1);
 			m_kits.close();
-			m_browseDetail = false;
+			m_browse.close();
 		}
 		m_page = _page;
 		m_menu = false;
@@ -288,6 +286,12 @@ namespace elektron::drums
 		pageChanged();
 	}
 
+	void Editor::showBrowseLibrary(const int _tree)
+	{
+		m_browse.show(_tree);
+		pageChanged();
+	}
+
 	void Editor::showSoundRows(const int _page)
 	{
 		m_soundSection = -1;
@@ -345,29 +349,15 @@ namespace elektron::drums
 		key << static_cast<int>(m_page) << "/" << m_track << "/" << (m_menu ? 1 : 0) << "/"
 			<< m_machinePage << "/" << m_focus << "/" << m_stepPage << "/" << (m_follow ? 1 : 0) << "/"
 			<< (m_selector.open ? 1 : 0) << "/" << m_seqStep << "/" << m_seqMode << "/" << m_lockScroll << "/"
-			<< m_armedLine << "/" << (m_lockMenu ? 1 : 0) << "/" << m_browseItem << "/" << m_browseScroll << "/" << getWidth() << "/" << m_browseTree << "/"
-			<< m_browseFilter << "/" << m_machineFamily << "/" << m_machineSource << "/" << m_browseSearch << "/"
-			<< (m_browseDetail ? 1 : 0) << "," << m_browseSort << "," << (m_browseSortUp ? 1 : 0) << "/"
+			<< m_armedLine << "/" << (m_lockMenu ? 1 : 0) << "/" << getWidth() << "/" << m_browse.key() << "/"
 			<< m_pickStep << "/" << m_master.key() << "/" << m_soundSection << "/" << m_soundRows << "/"
 			<< m_fx.key() << "/"
 			<< m_kits.key() << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
 			<< static_cast<int>(m_processor.trackSounds().generation()) << "/";
-		// The LOCKER: FACTORY, IN THIS SET, the source whose REMOVE asks again, the walks ended
-		if(m_page == Page::Browse && browseSamples())
-			key << m_processor.factorySamples().size() << "," << m_processor.setSamples().size() << "," << m_removeArmed
-				<< "," << static_cast<int>(m_processor.imports()) << "/";
-		// Browse's rows (built by the layout): what each Track plays, their ON TRACK; KITS' a row each Slot that holds
-		// a Kit, the one played and whether it was edited
+		// What of the libraries Browse's rows show
 		if(m_page == Page::Browse)
-			for(int t = 0; t < 16; ++t)
-				key << m_processor.sampleFingerprint(t) << "," << choiceOf(*trackParameter("machine", t)) << ",";
-		if(m_page == Page::Browse && m_browseTree == 0)
-		{
-			for(int i = 0; i < Processor::KitSlots; ++i)
-				key << (m_processor.kitSlot(i).empty() ? "0" : "1");
-			key << m_processor.currentKit() << (m_processor.kitDiffers() ? "e" : "");
-		}
+			key << m_browse.contentKey();
 		for(const int s : m_lockSteps)
 			key << s << ",";
 		const auto& shown = m_keyChoices[static_cast<size_t>(m_track)];
@@ -422,15 +412,15 @@ namespace elektron::drums
 		case Page::Master: m_master.build(); break;
 		case Page::Fx: m_fx.build(); break;
 		case Page::Kits: m_kits.build(); break;
-		case Page::Browse: buildBrowse(); break;
+		case Page::Browse: m_browse.build(); break;
 		}
 		if(m_menu)
 			buildMenu();
 		if(m_selector.open)
 			buildSelector();
-		m_search.setVisible(m_page == Page::Browse && (browseSamples() || m_browseTree == 1) && !m_menu
-			&& !m_browseDetail);
-		if(m_rename.isVisible() && (m_menu || !(m_page == Page::Kits || (m_page == Page::Browse && browseSamples()))))
+		m_search.setVisible(m_page == Page::Browse && m_browse.searches() && !m_menu);
+		if(m_rename.isVisible()
+			&& (m_menu || !(m_page == Page::Kits || (m_page == Page::Browse && m_browse.samples()))))
 			endRename(false);
 		for(auto& r : m_regions)
 			r.last = r.state();
@@ -566,8 +556,8 @@ namespace elektron::drums
 		// Browse's machines, each once (ticket 08 of .scratch/lockstep-redesign)
 		if(m_page == Page::Sound)
 			m_processor.previewTrack(m_track);
-		if(m_page == Page::Browse && m_browseTree == 3)
-			m_processor.previewMachines(machinesWanted());
+		if(m_page == Page::Browse && m_browse.tree() == 3)
+			m_processor.previewMachines(m_browse.machinesWanted());
 		m_repainted = 0;
 		m_repaintedAreas.clear();
 		if(m_press.hit < 0 && layoutKey() != m_key)
@@ -897,23 +887,10 @@ namespace elektron::drums
 			drawSelector(p);
 		// A sample dragged from Browse: its name under the mouse, a frame on the Track it would load on
 		// ... or a Track sound
-		const auto dragged = [this]() -> juce::String
+		if(const auto dragged = m_browse.dragged(); m_press.moved && dragged.isNotEmpty())
 		{
-			const auto at = static_cast<size_t>(m_browseDrag);
-			if(m_browseTree == 1)
-				return at < m_processor.trackSounds().entries().size() ? m_processor.trackSounds().entries()[at].name : "";
-			if(m_browseTree == 3)
-			{
-				const auto* c = dynamic_cast<const juce::AudioParameterChoice*>(trackParameter("machine"));
-				return c && at < static_cast<size_t>(c->choices.size()) ? c->choices[static_cast<int>(at)].toUpperCase()
-					: juce::String();
-			}
-			return at < m_processor.sampleLibrary().entries().size() + m_processor.factorySamples().size()
-				+ m_processor.setSamples().size() ? browseEntry(m_browseDrag).name : "";
-		};
-		if(m_browseDrag >= 0 && m_press.moved && dragged().isNotEmpty())
-		{
-			const auto& h = m_browseTree == 1 ? hue::a : m_browseTree == 3 ? hue::k : m_browseTree == 4 ? hue::p : hue::g;
+			const int tree = m_browse.tree();
+			const auto& h = tree == 1 ? hue::a : tree == 3 ? hue::k : tree == 4 ? hue::p : hue::g;
 			const auto at = m_press.last;
 			// The Track it would go on framed, its column from the name to the Lock strip (the unit's frame, drawn
 			// here in the pages')
@@ -922,7 +899,7 @@ namespace elektron::drums
 					1.8f, 0.6f);
 			p.rect(at.x - 17, at.y - 5, 34, 10, juce::Colour(0xff2b2a26), 0.8f);
 			p.frame(at.x - 17, at.y - 5, 34, 10, h.c[0], 0.8f, 0.3f);
-			p.text(at.x, at.y + 1.4f, dragged().substring(0, 14), 3.2f, colour::ink,
+			p.text(at.x, at.y + 1.4f, dragged.substring(0, 14), 3.2f, colour::ink,
 				600, Painter::Align::Centre);
 		}
 		if(lockEdit())
@@ -958,12 +935,10 @@ namespace elektron::drums
 			return;
 		// A Browse row's click opened its detail: the second press of the double-click puts its entry on the Track
 		// shown, as a double-click on the row does, and shows the rows again
-		const int opener = m_browseOpener;
-		m_browseOpener = -1;
-		if(opener >= 0 && _e.getNumberOfClicks() >= 2 && m_page == Page::Browse && m_browseDetail)
+		const int opener = m_browse.takeOpener();
+		if(opener >= 0 && _e.getNumberOfClicks() >= 2 && m_page == Page::Browse && m_browse.detail())
 		{
-			m_browseDetail = false;
-			browsePut(opener);
+			m_browse.putOpened(opener);
 			layout();
 			repaint();
 			return;
@@ -1129,18 +1104,15 @@ namespace elektron::drums
 	{
 		if(m_page != Page::Browse)
 			return;
-		if(m_browseDetail)
+		if(m_browse.detail())
 			return;
 		// Only the scroll moves where nothing else waits for the next frame's layout: the rows as they were, and only
 		// they drawn again
 		const bool scrollOnly = layoutKey() == m_key;
-		const int n = browseCount(), rows = browseRowsShown();
-		m_browseScroll = juce::jlimit(0, std::max(0, n - rows), m_browseScroll + (_wheel.deltaY < 0 ? 4 : -4));
-		m_scrolling = scrollOnly;
+		m_browse.scroll(_wheel.deltaY < 0 ? 4 : -4, scrollOnly);
 		layout();
-		m_scrolling = false;
 		if(scrollOnly)
-			repaint(browseRowsArea());
+			repaint(m_browse.rowsArea());
 		else
 			repaint();
 	}
@@ -1229,15 +1201,7 @@ namespace elektron::drums
 			}
 			else if(p == trackParameter("machine"))
 			{
-				m_browseTree = 3;
-				m_browseFilter = 0;
-				m_machineFamily = -1;
-				m_machineSource = 0;
-				m_browseDetail = false;
-				m_browseSort = -1;
-				m_browseItem = _cell.index();
-				m_browseScroll = juce::jlimit(0, std::max(0, static_cast<int>(m_processor.machines().size()) - 15),
-					m_browseItem - 8);
+				m_browse.showMachine(_cell.index());
 				showPage(Page::Browse);
 			}
 			else if(_cell.isList() && count > 2 && _cell.look != Cell::Look::Segments
@@ -1593,15 +1557,7 @@ namespace elektron::drums
 	void Editor::pickSample(const int _step, const int _line)
 	{
 		// Browse on the Locker's samples, unless it lists samples already (SAMPLES BY TYPE)
-		if(!browseSamples())
-		{
-			m_browseTree = 2;
-			m_browseFilter = 0;
-			m_browseScroll = 0;
-			m_browseSort = -1;
-		}
-		m_browseItem = -1;
-		m_browseDetail = false;
+		m_browse.showSamples();
 		// Before showPage, which keeps it on Browse: one layout
 		m_pickStep = _step;
 		m_pickLine = _line;
@@ -1624,6 +1580,29 @@ namespace elektron::drums
 	{
 		// The Sampler's sample on a Sampler Track, else its layer's
 		lockEntry(m_processor.currentPattern(), _step, _entry, !(trackMachine(m_track) == Sampler));
+	}
+
+	void Editor::putSample(const SampleLibrary::Entry& _entry)
+	{
+		if(m_pickStep >= 0)
+			lockPicked(_entry);
+		else if(m_pickLayer)
+			layerPicked(_entry);
+		else
+			loadSample(m_track, _entry);
+	}
+
+	void Editor::dropSample(const int _track, const SampleLibrary::Entry& _entry)
+	{
+		// On a step's strip, a Lock of it there (ticket 08); on a Track's pad or keys, its sample, which gives up
+		// choosing the layer's (a Rytm sound imported)
+		if(onStrip(unitOf(m_press.last)))
+			lockDropped(m_stepPage * 16 + _track, _entry);
+		else
+		{
+			m_pickLayer = false;
+			loadSample(_track, _entry);
+		}
 	}
 
 	void Editor::lockPicked(const SampleLibrary::Entry& _entry)
@@ -1665,15 +1644,7 @@ namespace elektron::drums
 		// Without LOOP it ends as the Rytm's
 		m_processor.setRytmEnd(_track, true);
 		// Its sample from the Locker: the dump holds the +Drive's slot alone
-		if(!browseSamples())
-		{
-			m_browseTree = 2;
-			m_browseFilter = 0;
-			m_browseScroll = 0;
-			m_browseSort = -1;
-		}
-		m_browseItem = -1;
-		m_browseDetail = false;
+		m_browse.showSamples();
 		showTrack(_track);
 		showPage(Page::Browse);
 		m_pickLayer = true;
@@ -1731,35 +1702,6 @@ namespace elektron::drums
 			});
 	}
 
-	void Editor::audition(const juce::File& _file)
-	{
-		juce::String error;
-		if(!m_processor.auditionSample(_file, error))
-			toast(error);
-		m_auditionFile = _file;
-		m_auditionRef.clear();
-		repaint();
-	}
-
-	void Editor::audition(const SampleLibrary::Entry& _entry)
-	{
-		if(_entry.folder >= 0)
-		{
-			audition(_entry.file);
-			return;
-		}
-		juce::String error;
-		const bool played = _entry.folder == SampleLibrary::SetFolder
-			? m_processor.auditionSetSample(_entry.fingerprint, error)
-			: m_processor.auditionFactorySample(_entry.fingerprint.fromFirstOccurrenceOf(":", false, false).getIntValue(),
-				error);
-		if(!played)
-			toast(error);
-		m_auditionFile = juce::File();
-		m_auditionRef = _entry.fingerprint;
-		repaint();
-	}
-
 	void Editor::chooseFolder(const bool _copy)
 	{
 		m_chooser = std::make_unique<juce::FileChooser>(_copy ? "Import a pack into the Locker: its samples are copied"
@@ -1781,12 +1723,7 @@ namespace elektron::drums
 				: _folder.getFileName() + " cannot be read");
 			return;
 		}
-		m_browseTree = 2;
-		m_browseFilter = 0;
-		m_browseItem = -1;
-		m_browseScroll = 0;
-		m_browseDetail = false;
-		m_browseSort = -1;
+		m_browse.showLocker();
 		toast((_copy ? "Importing " : "Reading ") + _folder.getFileName());
 		layout();
 		repaint();
@@ -1882,15 +1819,6 @@ namespace elektron::drums
 		}
 		toast(_file.getFileNameWithoutExtension() + " on Track " + juce::String(_track + 1));
 		layout();
-		repaint();
-	}
-
-	void Editor::auditionSound(const juce::File& _file)
-	{
-		if(!m_processor.auditionTrackSound(_file))
-			toast(_file.getFileNameWithoutExtension() + " could not be read");
-		m_auditionFile = _file;
-		m_auditionRef.clear();
 		repaint();
 	}
 

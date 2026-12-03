@@ -243,7 +243,7 @@ namespace
 				editor->tick();
 				laid += usSince(t);
 				// What the wheel repaints
-				editor->createComponentSnapshot(editor->browseRowsArea(), true, 1.0f);
+				editor->createComponentSnapshot(editor->browsePage().rowsArea(), true, 1.0f);
 				const double us = usSince(t);
 				sum += us;
 				worst = std::max(worst, us);

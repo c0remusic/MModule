@@ -1,9 +1,10 @@
-#include "edDrumsEditor.h"
+#include "edDrumsEditorBrowse.h"
 
 #include <cmath>
 
 #include "edDrumsEditorScreen.h"
 #include "edDrumsNames.h"
+#include "edDrumsProcessor.h"
 
 // The Browse page: the libraries (Kits, Track sounds, the Locker, Machines, samples by type) as lists, or an entry's
 // detail: its geometry, its areas for tests, its rows, its words and what they do, its drawing
@@ -92,85 +93,90 @@ namespace elektron::drums
 				_text = _text.dropLastCharacters(1);
 			return _text + "...";
 		}
+
+		int choiceOf(const juce::RangedAudioParameter& _p)
+		{
+			return juce::roundToInt(_p.convertFrom0to1(_p.getValue()));
+		}
 	}
 
-	float Editor::browseTitleY() const
+	float BrowsePage::titleY() const
 	{
-		return m_browseTree == 3 ? BrowseLineC + 30 : BrowseLineA + 30;
+		return m_tree == 3 ? BrowseLineC + 30 : BrowseLineA + 30;
 	}
 
-	int Editor::browseRowsShown() const
+	int BrowsePage::rowsShown() const
 	{
-		return static_cast<int>((674 - (browseTitleY() + 14)) / BrowseRowH);
+		return static_cast<int>((674 - (titleY() + 14)) / BrowseRowH);
 	}
 
-	juce::Rectangle<float> Editor::browseRowBox(const int _row) const
+	juce::Rectangle<float> BrowsePage::rowBox(const int _row) const
 	{
-		return {sx(8), sy(browseTitleY() + 14 + static_cast<float>(_row) * BrowseRowH), (1398.0f - 16) / 3,
+		return {sx(8), sy(titleY() + 14 + static_cast<float>(_row) * BrowseRowH), (1398.0f - 16) / 3,
 			(BrowseRowH - 4) / 3};
 	}
 
-	juce::Rectangle<int> Editor::browseRowsArea() const
+	juce::Rectangle<int> BrowsePage::rowsArea() const
 	{
-		return toPx(browseRowBox(0).getUnion(browseRowBox(browseRowsShown() - 1)));
+		return m_host.toPx(rowBox(0).getUnion(rowBox(rowsShown() - 1)));
 	}
 
-	juce::Rectangle<int> Editor::browseTreeArea(const int _tree) const
+	juce::Rectangle<int> BrowsePage::treeArea(const int _tree) const
 	{
-		return toPx(libraryBox(juce::jlimit(0, 4, _tree)));
+		return m_host.toPx(libraryBox(juce::jlimit(0, 4, _tree)));
 	}
 
-	juce::Rectangle<int> Editor::browseRowArea(const int _row) const
+	juce::Rectangle<int> BrowsePage::rowArea(const int _row) const
 	{
-		return m_browseDetail ? juce::Rectangle<int>() : toPx(browseRowBox(_row));
+		return m_detail ? juce::Rectangle<int>() : m_host.toPx(rowBox(_row));
 	}
 
-	juce::Rectangle<int> Editor::browsePlayArea(const int _row) const
+	juce::Rectangle<int> BrowsePage::playArea(const int _row) const
 	{
-		if(m_browseDetail)
-			return toPx(BrowsePlay);
-		const auto r = browseRowBox(_row);
-		return toPx({r.getX() + 4.0f / 3, r.getY() + 4.0f / 3, 28.0f / 3, 28.0f / 3});
+		if(m_detail)
+			return m_host.toPx(BrowsePlay);
+		const auto r = rowBox(_row);
+		return m_host.toPx({r.getX() + 4.0f / 3, r.getY() + 4.0f / 3, 28.0f / 3, 28.0f / 3});
 	}
 
-	juce::Rectangle<int> Editor::browseSortArea(const int _column) const
+	juce::Rectangle<int> BrowsePage::sortArea(const int _column) const
 	{
-		const auto columns = browseColumns();
-		if(m_browseDetail || _column < 0 || _column >= static_cast<int>(columns.size()))
+		const auto columns = listColumns();
+		if(m_detail || _column < 0 || _column >= static_cast<int>(columns.size()))
 			return {};
 		const auto& c = columns[static_cast<size_t>(_column)];
-		return toPx({sx(c.x), sy(browseTitleY()) - 4, Painter::textWidth(c.title + " ^", Px{12}, 600) + 1, 5});
+		return m_host.toPx({sx(c.x), sy(titleY()) - 4, Painter::textWidth(c.title + " ^", Px{12}, 600) + 1, 5});
 	}
 
-	juce::Rectangle<int> Editor::browseBackArea() const
+	juce::Rectangle<int> BrowsePage::backArea() const
 	{
-		return m_browseDetail ? toPx(BrowseBack) : juce::Rectangle<int>();
+		return m_detail ? m_host.toPx(BrowseBack) : juce::Rectangle<int>();
 	}
 
-	juce::Rectangle<int> Editor::browseListenArea() const
+	juce::Rectangle<int> BrowsePage::listenArea() const
 	{
-		return m_browseDetail ? juce::Rectangle<int>() : toPx(listenBox());
+		return m_detail ? juce::Rectangle<int>() : m_host.toPx(listenBox());
 	}
 
-	juce::Rectangle<float> Editor::listenBox() const
+	juce::Rectangle<float> BrowsePage::listenBox() const
 	{
 		const float w = Painter::textWidth("listen while choosing off", Px{14}, 600) + 1;
 		return {sx(1382) - w, sy(BrowseLineA) - 4.5f, w, 6};
 	}
 
-	std::vector<juce::Rectangle<float>> Editor::categoryBoxes() const
+	std::vector<juce::Rectangle<float>> BrowsePage::categoryBoxes() const
 	{
-		return Painter::wordBoxes(sx(16), sy(BrowseLineA), browseFilters(), Px{14}, WordGap);
+		return Painter::wordBoxes(sx(16), sy(BrowseLineA), filters(), Px{14}, WordGap);
 	}
 
-	std::vector<juce::Rectangle<float>> Editor::gestureBoxes() const
+	std::vector<juce::Rectangle<float>> BrowsePage::gestureBoxes() const
 	{
 		const auto cats = categoryBoxes();
 		const float x = cats.empty() ? sx(16) : cats.back().getRight() + 30.0f / 3;
 		return Painter::wordBoxes(x, sy(BrowseLineA), LockerGestures, Px{14}, WordGap);
 	}
 
-	std::vector<juce::Rectangle<float>> Editor::familyBoxes() const
+	std::vector<juce::Rectangle<float>> BrowsePage::familyBoxes() const
 	{
 		juce::StringArray families{"all"};
 		for(const auto& f : machineFamilies())
@@ -178,32 +184,32 @@ namespace elektron::drums
 		return Painter::wordBoxes(sx(16), sy(BrowseLineB), families, Px{14}, WordGap);
 	}
 
-	juce::Rectangle<int> Editor::machineFamilyArea(const int _chip) const
+	juce::Rectangle<int> BrowsePage::machineFamilyArea(const int _chip) const
 	{
 		const auto boxes = familyBoxes();
-		return m_browseDetail || m_browseTree != 3 || _chip < 0 || _chip >= static_cast<int>(boxes.size())
-			? juce::Rectangle<int>() : toPx(boxes[static_cast<size_t>(_chip)]);
+		return m_detail || m_tree != 3 || _chip < 0 || _chip >= static_cast<int>(boxes.size())
+			? juce::Rectangle<int>() : m_host.toPx(boxes[static_cast<size_t>(_chip)]);
 	}
 
-	juce::Rectangle<int> Editor::machineSourceArea(const int _chip) const
+	juce::Rectangle<int> BrowsePage::machineSourceArea(const int _chip) const
 	{
 		const auto boxes = Painter::wordBoxes(sx(16), sy(BrowseLineC), MachineSources, Px{14}, WordGap);
-		return m_browseDetail || m_browseTree != 3 || _chip < 0 || _chip > 2 ? juce::Rectangle<int>()
-			: toPx(boxes[static_cast<size_t>(_chip)]);
+		return m_detail || m_tree != 3 || _chip < 0 || _chip > 2 ? juce::Rectangle<int>()
+			: m_host.toPx(boxes[static_cast<size_t>(_chip)]);
 	}
 
-	std::vector<juce::String> Editor::machineFamilies() const
+	std::vector<juce::String> BrowsePage::machineFamilies() const
 	{
 		std::vector<juce::String> families;
-		for(const auto& m : m_processor.machines())
+		for(const auto& m : processor().machines())
 			if(const char* f = names::family(m); f && std::find(families.begin(), families.end(), f) == families.end())
 				families.emplace_back(f);
 		return families;
 	}
 
-	std::vector<int> Editor::machineList() const
+	std::vector<int> BrowsePage::machineList() const
 	{
-		const auto& machines = m_processor.machines();
+		const auto& machines = processor().machines();
 		const auto families = machineFamilies();
 		const juce::String family = m_machineFamily >= 0 && m_machineFamily < static_cast<int>(families.size())
 			? families[static_cast<size_t>(m_machineFamily)] : juce::String();
@@ -211,7 +217,7 @@ namespace elektron::drums
 		for(size_t i = 0; i < machines.size(); ++i)
 		{
 			const auto& m = machines[i];
-			if(m_browseFilter > 0 && static_cast<int>(names::type(m)) != m_browseFilter - 1)
+			if(m_filter > 0 && static_cast<int>(names::type(m)) != m_filter - 1)
 				continue;
 			if(family.isNotEmpty() && family != juce::String(names::family(m)))
 				continue;
@@ -222,71 +228,71 @@ namespace elektron::drums
 		return list;
 	}
 
-	juce::Rectangle<int> Editor::browseButtonArea(const BrowseButton _button) const
+	juce::Rectangle<int> BrowsePage::buttonArea(const Button _button) const
 	{
-		const auto word = [&](const std::vector<BrowseWord>& _words, const int _action)
+		const auto word = [&](const std::vector<Word>& _words, const int _action)
 		{
 			for(const auto& w : _words)
 				if(w.action == _action)
-					return toPx(w.box);
+					return m_host.toPx(w.box);
 			return juce::Rectangle<int>();
 		};
 		switch(_button)
 		{
-		case BrowseButton::AddFolder:
-		case BrowseButton::ImportPack:
-			if(m_browseDetail || m_browseTree != 2)
+		case Button::AddFolder:
+		case Button::ImportPack:
+			if(m_detail || m_tree != 2)
 				return {};
-			return toPx(gestureBoxes()[_button == BrowseButton::AddFolder ? 0 : 1]);
-		case BrowseButton::Type:
-			return m_browseDetail && browseSamples() && m_browseItem >= 0 ? toPx(factBox(4)) : juce::Rectangle<int>();
-		case BrowseButton::Rename: return m_browseDetail ? word(browseWords(), 0) : juce::Rectangle<int>();
-		case BrowseButton::Remove: return m_browseDetail ? word(browseWords(), 1) : juce::Rectangle<int>();
-		case BrowseButton::Load: return m_browseDetail ? word(browseWords(), 2) : juce::Rectangle<int>();
+			return m_host.toPx(gestureBoxes()[_button == Button::AddFolder ? 0 : 1]);
+		case Button::Type:
+			return m_detail && samples() && m_item >= 0 ? m_host.toPx(factBox(4)) : juce::Rectangle<int>();
+		case Button::Rename: return m_detail ? word(footWords(), 0) : juce::Rectangle<int>();
+		case Button::Remove: return m_detail ? word(footWords(), 1) : juce::Rectangle<int>();
+		case Button::Load: return m_detail ? word(footWords(), 2) : juce::Rectangle<int>();
 		}
 		return {};
 	}
 
-	juce::Rectangle<int> Editor::browseSegmentArea(const int _segment) const
+	juce::Rectangle<int> BrowsePage::segmentArea(const int _segment) const
 	{
 		const auto boxes = categoryBoxes();
-		return m_browseDetail || _segment < 0 || _segment >= static_cast<int>(boxes.size()) ? juce::Rectangle<int>()
-			: toPx(boxes[static_cast<size_t>(_segment)]);
+		return m_detail || _segment < 0 || _segment >= static_cast<int>(boxes.size()) ? juce::Rectangle<int>()
+			: m_host.toPx(boxes[static_cast<size_t>(_segment)]);
 	}
 
-	std::vector<int> Editor::browseList() const
+	std::vector<int> BrowsePage::listed() const
 	{
 		std::vector<int> list;
-		if(m_browseTree == 0)
+		if(m_tree == 0)
 		{
 			for(int i = 0; i < Processor::KitSlots; ++i)
-				if(!m_processor.kitSlot(i).empty())
+				if(!processor().kitSlot(i).empty())
 					list.push_back(i);
 			return list;
 		}
-		if(m_browseTree == 1)
+		if(m_tree == 1)
 		{
-			const auto& sounds = m_processor.trackSounds().entries();
+			const auto& sounds = processor().trackSounds().entries();
 			for(size_t i = 0; i < sounds.size(); ++i)
-				if(m_browseSearch.isEmpty() || sounds[i].name.containsIgnoreCase(m_browseSearch)
-					|| m_processor.trackSoundMachine(sounds[i]).containsIgnoreCase(m_browseSearch))
+				if(m_search.isEmpty() || sounds[i].name.containsIgnoreCase(m_search)
+					|| processor().trackSoundMachine(sounds[i]).containsIgnoreCase(m_search))
 					list.push_back(static_cast<int>(i));
 			return list;
 		}
-		if(m_browseTree == 3)
+		if(m_tree == 3)
 			return machineList();
 		// The sources' entries, then FACTORY's, then IN THIS SET's (browseEntry): ALL and the types hold the first two
-		const auto& entries = m_processor.sampleLibrary().entries();
-		const auto& factory = m_processor.factorySamples();
+		const auto& entries = processor().sampleLibrary().entries();
+		const auto& factory = processor().factorySamples();
 		const int segment = lockerSegment();
 		const auto add = [&](const SampleLibrary::Entry& _e, const size_t _index)
 		{
-			if(m_browseSearch.isEmpty() || _e.name.containsIgnoreCase(m_browseSearch))
+			if(m_search.isEmpty() || _e.name.containsIgnoreCase(m_search))
 				list.push_back(static_cast<int>(_index));
 		};
 		if(segment == SetSegment)
 		{
-			const auto& set = m_processor.setSamples();
+			const auto& set = processor().setSamples();
 			for(size_t i = 0; i < set.size(); ++i)
 				add(set[i], entries.size() + factory.size() + i);
 			return list;
@@ -294,7 +300,7 @@ namespace elektron::drums
 		for(size_t i = 0; i < entries.size() + factory.size(); ++i)
 		{
 			const auto& e = i < entries.size() ? entries[i] : factory[i - entries.size()];
-			if(m_browseTree == 4 ? m_browseFilter > 0 && static_cast<int>(e.type) != m_browseFilter - 1
+			if(m_tree == 4 ? m_filter > 0 && static_cast<int>(e.type) != m_filter - 1
 				: segment != AllSegment
 					&& e.folder != (segment == FactorySegment ? SampleLibrary::FactoryFolder : segment))
 				continue;
@@ -303,58 +309,58 @@ namespace elektron::drums
 		return list;
 	}
 
-	std::vector<int> Editor::lockerSegments() const
+	std::vector<int> BrowsePage::lockerSegments() const
 	{
 		std::vector<int> segments{AllSegment};
-		const int sources = static_cast<int>(m_processor.sampleLibrary().sources().size());
+		const int sources = static_cast<int>(processor().sampleLibrary().sources().size());
 		for(int s = 0; s < std::min(sources, BrowseFolderSegments); ++s)
 			segments.push_back(s);
-		if(!m_processor.factorySamples().empty())
+		if(!processor().factorySamples().empty())
 			segments.push_back(FactorySegment);
-		if(!m_processor.setSamples().empty())
+		if(!processor().setSamples().empty())
 			segments.push_back(SetSegment);
 		return segments;
 	}
 
-	int Editor::lockerSegment() const
+	int BrowsePage::lockerSegment() const
 	{
-		if(m_browseTree != 2)
+		if(m_tree != 2)
 			return AllSegment;
 		const auto segments = lockerSegments();
-		return m_browseFilter >= 0 && m_browseFilter < static_cast<int>(segments.size())
-			? segments[static_cast<size_t>(m_browseFilter)] : AllSegment;
+		return m_filter >= 0 && m_filter < static_cast<int>(segments.size())
+			? segments[static_cast<size_t>(m_filter)] : AllSegment;
 	}
 
-	const SampleLibrary::Entry& Editor::browseEntry(const int _index) const
+	const SampleLibrary::Entry& BrowsePage::entryAt(const int _index) const
 	{
-		const auto& entries = m_processor.sampleLibrary().entries();
-		const auto& factory = m_processor.factorySamples();
+		const auto& entries = processor().sampleLibrary().entries();
+		const auto& factory = processor().factorySamples();
 		const auto i = static_cast<size_t>(_index);
 		return i < entries.size() ? entries[i] : i < entries.size() + factory.size() ? factory[i - entries.size()]
-			: m_processor.setSamples()[i - entries.size() - factory.size()];
+			: processor().setSamples()[i - entries.size() - factory.size()];
 	}
 
-	juce::StringArray Editor::browseFilters() const
+	juce::StringArray BrowsePage::filters() const
 	{
 		juce::StringArray filters;
-		if(m_browseTree == 3)
+		if(m_tree == 3)
 		{
 			filters.add("all");
 			for(int t = 0; t < names::Types; ++t)
 				filters.add(juce::String(names::typeName(static_cast<names::Type>(t))).toLowerCase());
 			return filters;
 		}
-		if(m_browseTree == 4)
+		if(m_tree == 4)
 		{
 			filters.add("all");
 			for(int t = 0; t < SampleLibrary::Types; ++t)
 				filters.add(juce::String(SampleLibrary::typeName(static_cast<SampleLibrary::Type>(t))).toLowerCase());
 			return filters;
 		}
-		if(m_browseTree != 2)
+		if(m_tree != 2)
 			return filters;
 		// A source's name cut to 16 characters: the line holds several
-		const auto& sources = m_processor.sampleLibrary().sources();
+		const auto& sources = processor().sampleLibrary().sources();
 		for(const int s : lockerSegments())
 			filters.add(s == AllSegment ? juce::String("all") : s == FactorySegment ? juce::String("factory")
 				: s == SetSegment ? juce::String("in this set") : sources[static_cast<size_t>(s)].name.substring(0,
@@ -362,9 +368,9 @@ namespace elektron::drums
 		return filters;
 	}
 
-	std::vector<Editor::BrowseColumn> Editor::browseColumns() const
+	std::vector<BrowsePage::Column> BrowsePage::listColumns() const
 	{
-		switch(m_browseTree)
+		switch(m_tree)
 		{
 		case 0: return {{"name", 52}, {"slot", 420}, {"saved", 520}, {"state", 840}};
 		case 1: return {{"name", 52}, {"machine", 420}, {"saved", 680}};
@@ -375,25 +381,25 @@ namespace elektron::drums
 		}
 	}
 
-	std::vector<Editor::BrowseRow> Editor::browseRows() const
+	std::vector<BrowsePage::Row> BrowsePage::listRows() const
 	{
 		const double text = std::numeric_limits<double>::quiet_NaN();
-		std::vector<BrowseRow> rows;
-		const auto* choice = dynamic_cast<const juce::AudioParameterChoice*>(trackParameter("machine"));
-		const auto& machines = m_processor.machines();
-		const auto& library = m_processor.sampleLibrary();
-		for(const int entry : browseList())
+		std::vector<Row> rows;
+		const auto* choice = dynamic_cast<const juce::AudioParameterChoice*>(m_host.trackParameter("machine", -1));
+		const auto& machines = processor().machines();
+		const auto& library = processor().sampleLibrary();
+		for(const int entry : listed())
 		{
-			BrowseRow r;
+			Row r;
 			r.entry = entry;
-			switch(m_browseTree)
+			switch(m_tree)
 			{
 			case 0:
 			{
-				const auto& s = m_processor.kitSlot(entry);
-				const bool played = entry == m_processor.currentKit();
+				const auto& s = processor().kitSlot(entry);
+				const bool played = entry == processor().currentKit();
 				r.cells = {s.name, slotNumber(entry), s.written.toString(true, true, false), played
-					? (m_processor.kitDiffers() ? juce::String::fromUTF8("playing \xc2\xb7 edited")
+					? (processor().kitDiffers() ? juce::String::fromUTF8("playing \xc2\xb7 edited")
 						: juce::String("playing"))
 					: juce::String()};
 				r.keys = {text, static_cast<double>(entry), static_cast<double>(s.written.toMilliseconds()), played
@@ -402,8 +408,8 @@ namespace elektron::drums
 			}
 			case 1:
 			{
-				const auto& e = m_processor.trackSounds().entries()[static_cast<size_t>(entry)];
-				r.cells = {e.name, sentence(m_processor.trackSoundMachine(e)), e.written.toString(true, true, false)};
+				const auto& e = processor().trackSounds().entries()[static_cast<size_t>(entry)];
+				r.cells = {e.name, sentence(processor().trackSoundMachine(e)), e.written.toString(true, true, false)};
 				r.keys = {text, text, static_cast<double>(e.written.toMilliseconds())};
 				break;
 			}
@@ -418,7 +424,7 @@ namespace elektron::drums
 					: names::playsSamples(m) ? juce::String("samples") : juce::String("synthesis"), juce::String()};
 				r.keys = {text, text, text, text, 99.0};
 				for(int t = 0; t < 16; ++t)
-					if(choiceOf(*trackParameter("machine", t)) == entry)
+					if(choiceOf(*m_host.trackParameter("machine", t)) == entry)
 					{
 						r.track = t;
 						r.keys[4] = t;
@@ -428,7 +434,7 @@ namespace elektron::drums
 			}
 			default:
 			{
-				const auto& e = browseEntry(entry);
+				const auto& e = entryAt(entry);
 				const auto source = e.folder == SampleLibrary::FactoryFolder ? juce::String("factory")
 					: e.folder == SampleLibrary::SetFolder ? juce::String("in this set")
 					: library.sources()[static_cast<size_t>(e.folder)].name;
@@ -439,7 +445,7 @@ namespace elektron::drums
 				r.keys = {text, text, text, e.rate > 0 ? static_cast<double>(e.length) / e.rate : 0, e.rate,
 					static_cast<double>(e.channels), 99.0};
 				for(int t = 0; t < 16; ++t)
-					if(m_processor.sampleFingerprint(t) == e.fingerprint)
+					if(processor().sampleFingerprint(t) == e.fingerprint)
 					{
 						r.track = t;
 						r.keys[6] = t;
@@ -451,230 +457,377 @@ namespace elektron::drums
 			rows.push_back(std::move(r));
 		}
 		// A column chosen: its numbers in order, its words alphabetically; the list's own order breaks ties
-		if(m_browseSort >= 0 && !rows.empty() && m_browseSort < rows.front().cells.size())
+		if(m_sort >= 0 && !rows.empty() && m_sort < rows.front().cells.size())
 		{
-			const auto k = static_cast<size_t>(m_browseSort);
-			std::stable_sort(rows.begin(), rows.end(), [this, k](const BrowseRow& _a, const BrowseRow& _b)
+			const auto k = static_cast<size_t>(m_sort);
+			std::stable_sort(rows.begin(), rows.end(), [this, k](const Row& _a, const Row& _b)
 			{
 				const double a = _a.keys[k], b = _b.keys[k];
 				const int d = std::isnan(a) || std::isnan(b)
 					? _a.cells[static_cast<int>(k)].compareNatural(_b.cells[static_cast<int>(k)])
 					: (a < b ? -1 : a > b ? 1 : 0);
-				return m_browseSortUp ? d < 0 : d > 0;
+				return m_sortUp ? d < 0 : d > 0;
 			});
 		}
 		return rows;
 	}
 
-	bool Editor::browsePlayable() const
+	bool BrowsePage::playable() const
 	{
-		return m_browseTree == 1 || m_browseTree == 3 || browseSamples();
+		return m_tree == 1 || m_tree == 3 || samples();
 	}
 
-	bool Editor::browseValid(const int _entry) const
+	bool BrowsePage::valid(const int _entry) const
 	{
 		if(_entry < 0)
-			return m_browseTree == 2;
-		switch(m_browseTree)
+			return m_tree == 2;
+		switch(m_tree)
 		{
-		case 0: return _entry < Processor::KitSlots && !m_processor.kitSlot(_entry).empty();
-		case 1: return _entry < static_cast<int>(m_processor.trackSounds().entries().size());
-		case 3: return _entry < static_cast<int>(m_processor.machines().size());
+		case 0: return _entry < Processor::KitSlots && !processor().kitSlot(_entry).empty();
+		case 1: return _entry < static_cast<int>(processor().trackSounds().entries().size());
+		case 3: return _entry < static_cast<int>(processor().machines().size());
 		default:
-			return _entry < static_cast<int>(m_processor.sampleLibrary().entries().size()
-				+ m_processor.factorySamples().size() + m_processor.setSamples().size());
+			return _entry < static_cast<int>(processor().sampleLibrary().entries().size()
+				+ processor().factorySamples().size() + processor().setSamples().size());
 		}
 	}
 
-	bool Editor::browsePlaying(const int _entry) const
+	bool BrowsePage::sounding(const int _entry) const
 	{
-		if(m_processor.auditionProgress() < 0 || !browsePlayable())
+		if(processor().auditionProgress() < 0 || !playable())
 			return false;
-		if(m_browseTree == 3)
+		if(m_tree == 3)
 			return m_auditionRef == "machine:" + juce::String(_entry);
-		if(m_browseTree == 1)
-			return m_auditionFile == m_processor.trackSounds().entries()[static_cast<size_t>(_entry)].file;
-		const auto& e = browseEntry(_entry);
+		if(m_tree == 1)
+			return m_auditionFile == processor().trackSounds().entries()[static_cast<size_t>(_entry)].file;
+		const auto& e = entryAt(_entry);
 		return e.folder < 0 ? m_auditionRef == e.fingerprint : m_auditionFile == e.file;
 	}
 
-	const Sample* Editor::browseSound(const int _entry) const
+	const Sample* BrowsePage::soundOf(const int _entry) const
 	{
 		// A machine's rendered apart (ticket 08); another's, what the audition played of it
-		if(m_browseTree == 3)
-			return m_processor.machinePreview(_entry);
-		const auto* heard = m_processor.auditioned();
-		if(!heard || heard->pcm.empty() || !browsePlayable())
+		if(m_tree == 3)
+			return processor().machinePreview(_entry);
+		const auto* heard = processor().auditioned();
+		if(!heard || heard->pcm.empty() || !playable())
 			return nullptr;
-		if(m_browseTree == 1)
-			return m_auditionFile == m_processor.trackSounds().entries()[static_cast<size_t>(_entry)].file ? heard
+		if(m_tree == 1)
+			return m_auditionFile == processor().trackSounds().entries()[static_cast<size_t>(_entry)].file ? heard
 				: nullptr;
-		const auto& e = browseEntry(_entry);
+		const auto& e = entryAt(_entry);
 		return (e.folder < 0 ? m_auditionRef == e.fingerprint : m_auditionFile == e.file) ? heard : nullptr;
 	}
 
-	std::vector<int> Editor::machinesWanted() const
+	std::vector<int> BrowsePage::machinesWanted() const
 	{
 		// The machine opened first, then the rows shown, then the rest in the rows' order
 		std::vector<int> wanted;
-		if(m_browseDetail && m_browseItem >= 0)
-			wanted.push_back(m_browseItem);
-		const int shown = browseRowsShown();
-		for(int i = 0; i < shown && m_browseScroll + i < static_cast<int>(m_rows.size()); ++i)
-			wanted.push_back(m_rows[static_cast<size_t>(m_browseScroll + i)].entry);
+		if(m_detail && m_item >= 0)
+			wanted.push_back(m_item);
+		const int shown = rowsShown();
+		for(int i = 0; i < shown && m_scroll + i < static_cast<int>(m_rows.size()); ++i)
+			wanted.push_back(m_rows[static_cast<size_t>(m_scroll + i)].entry);
 		for(const auto& r : m_rows)
 			wanted.push_back(r.entry);
 		return wanted;
 	}
 
-	void Editor::browsePlay(const int _entry)
+	void BrowsePage::playEntry(const int _entry)
 	{
-		if(!browsePlayable())
+		if(!playable())
 			return;
 		// A second press on what plays stops it
-		if(browsePlaying(_entry))
+		if(sounding(_entry))
 		{
-			m_processor.stopAudition();
-			repaint();
+			processor().stopAudition();
+			m_host.redraw();
 			return;
 		}
-		if(m_browseTree == 3)
+		if(m_tree == 3)
 		{
-			if(!m_processor.auditionMachine(_entry))
+			if(!processor().auditionMachine(_entry))
 			{
-				toast(m_processor.machinePreview(_entry) ? "No sound at its defaults" : "Its sound is on its way");
+				m_host.toast(processor().machinePreview(_entry) ? "No sound at its defaults"
+					: "Its sound is on its way");
 				return;
 			}
 			m_auditionRef = "machine:" + juce::String(_entry);
 			m_auditionFile = juce::File();
-			repaint();
+			m_host.redraw();
 		}
-		else if(m_browseTree == 1)
-			auditionSound(m_processor.trackSounds().entries()[static_cast<size_t>(_entry)].file);
+		else if(m_tree == 1)
+			auditionSound(processor().trackSounds().entries()[static_cast<size_t>(_entry)].file);
 		else
-			audition(browseEntry(_entry));
+			audition(entryAt(_entry));
 	}
 
-	void Editor::browsePut(const int _entry)
+	void BrowsePage::putEntry(const int _entry)
 	{
-		switch(m_browseTree)
+		switch(m_tree)
 		{
 		case 0:
-			if(m_processor.loadKit(_entry))
-				toast("Loaded " + m_processor.kitSlot(_entry).name);
+			if(processor().loadKit(_entry))
+				m_host.toast("Loaded " + processor().kitSlot(_entry).name);
 			return;
 		case 1:
-			loadTrackSound(m_track, m_processor.trackSounds().entries()[static_cast<size_t>(_entry)].file);
+			m_host.loadTrackSound(m_host.track(),
+				processor().trackSounds().entries()[static_cast<size_t>(_entry)].file);
 			return;
 		case 3:
 		{
-			auto* p = trackParameter("machine");
-			setNormalised(*p, p->convertTo0to1(static_cast<float>(_entry)));
-			toast(sentence(machineName(m_track)) + " on Track " + juce::String(m_track + 1));
+			auto* p = m_host.trackParameter("machine", -1);
+			m_host.setNormalised(*p, p->convertTo0to1(static_cast<float>(_entry)));
+			const int track = m_host.track();
+			m_host.toast(sentence(m_host.machineName(track)) + " on Track " + juce::String(track + 1));
 			return;
 		}
 		default:
 		{
-			const auto e = browseEntry(_entry);
-			if(m_pickStep >= 0)
-				lockPicked(e);
-			else if(m_pickLayer)
-				layerPicked(e);
-			else
-				loadSample(m_track, e);
+			m_host.putSample(entryAt(_entry));
 			return;
 		}
 		}
 	}
 
-	void Editor::browseDropped(const int _entry)
+	void BrowsePage::dropEntry(const int _entry)
 	{
-		const auto at = unitOf(m_press.last);
-		const int k = trackAt(at);
+		const int k = m_host.dropTrack();
 		if(k < 0)
 			return;
-		switch(m_browseTree)
+		switch(m_tree)
 		{
 		case 0:
 			return;
 		case 1:
-			loadTrackSound(k, m_processor.trackSounds().entries()[static_cast<size_t>(_entry)].file);
+			m_host.loadTrackSound(k, processor().trackSounds().entries()[static_cast<size_t>(_entry)].file);
 			return;
 		case 3:
 		{
-			auto* p = trackParameter("machine", k);
-			setNormalised(*p, p->convertTo0to1(static_cast<float>(_entry)));
-			toast(sentence(machineName(k)) + " on Track " + juce::String(k + 1));
+			auto* p = m_host.trackParameter("machine", k);
+			m_host.setNormalised(*p, p->convertTo0to1(static_cast<float>(_entry)));
+			m_host.toast(sentence(m_host.machineName(k)) + " on Track " + juce::String(k + 1));
 			return;
 		}
 		default:
 		{
-			// On a step's strip, a Lock of it there (ticket 08); on a Track's pad or keys, its sample, which gives up
-			// choosing the layer's (a Rytm sound imported)
-			const auto e = browseEntry(_entry);
-			if(onStrip(at))
-				lockDropped(m_stepPage * 16 + k, e);
-			else
-			{
-				m_pickLayer = false;
-				loadSample(k, e);
-			}
+			m_host.dropSample(k, entryAt(_entry));
 			return;
 		}
 		}
 	}
 
-	void Editor::showBrowseLibrary(const int _tree)
+	void BrowsePage::show(const int _tree)
 	{
-		m_browseTree = juce::jlimit(0, 4, _tree);
-		m_browseItem = -1;
-		m_browseScroll = m_browseFilter = 0;
+		m_tree = juce::jlimit(0, 4, _tree);
+		m_item = -1;
+		m_scroll = m_filter = 0;
 		m_machineFamily = -1;
 		m_machineSource = 0;
 		m_removeArmed = AllSegment;
-		m_browseDetail = false;
-		m_browseSort = -1;
-		m_browseSortUp = true;
-		layout();
-		repaint();
+		m_detail = false;
+		m_sort = -1;
+		m_sortUp = true;
 	}
 
-	void Editor::showBrowseEntry(const int _entry)
+	void BrowsePage::choose(const int _tree)
 	{
-		m_browseItem = _entry;
-		m_browseDetail = _entry >= 0 || m_browseTree == 2;
-		layout();
-		repaint();
+		show(_tree);
+		m_host.pageChanged();
 	}
 
-	std::vector<Editor::BrowseWord> Editor::browseWords() const
+	void BrowsePage::open(const int _entry)
+	{
+		m_item = _entry;
+		m_detail = _entry >= 0 || m_tree == 2;
+		m_host.pageChanged();
+	}
+
+	void BrowsePage::showMachine(const int _machine)
+	{
+		m_tree = 3;
+		m_filter = 0;
+		m_machineFamily = -1;
+		m_machineSource = 0;
+		m_detail = false;
+		m_sort = -1;
+		m_item = _machine;
+		m_scroll = juce::jlimit(0, std::max(0, static_cast<int>(processor().machines().size()) - 15), m_item - 8);
+	}
+
+	void BrowsePage::showSamples()
+	{
+		// The Locker's samples, unless it lists samples already (SAMPLES BY TYPE)
+		if(!samples())
+		{
+			m_tree = 2;
+			m_filter = 0;
+			m_scroll = 0;
+			m_sort = -1;
+		}
+		m_item = -1;
+		m_detail = false;
+	}
+
+	void BrowsePage::showLocker()
+	{
+		m_tree = 2;
+		m_filter = 0;
+		m_item = -1;
+		m_scroll = 0;
+		m_detail = false;
+		m_sort = -1;
+	}
+
+	void BrowsePage::search(const juce::String& _text)
+	{
+		m_search = _text;
+		m_item = -1;
+		m_scroll = 0;
+	}
+
+	void BrowsePage::scroll(const int _rows, const bool _rowsOnly)
+	{
+		m_scroll = juce::jlimit(0, std::max(0, count() - rowsShown()), m_scroll + _rows);
+		m_scrolling = _rowsOnly;
+	}
+
+	int BrowsePage::takeOpener()
+	{
+		const int opener = m_opener;
+		m_opener = -1;
+		return opener;
+	}
+
+	void BrowsePage::putOpened(const int _entry)
+	{
+		m_detail = false;
+		putEntry(_entry);
+	}
+
+	juce::String BrowsePage::dragged() const
+	{
+		if(m_drag < 0)
+			return {};
+		const auto at = static_cast<size_t>(m_drag);
+		auto& p = processor();
+		if(m_tree == 1)
+			return at < p.trackSounds().entries().size() ? p.trackSounds().entries()[at].name : "";
+		if(m_tree == 3)
+		{
+			const auto* c = dynamic_cast<const juce::AudioParameterChoice*>(m_host.trackParameter("machine", -1));
+			return c && at < static_cast<size_t>(c->choices.size()) ? c->choices[static_cast<int>(at)].toUpperCase()
+				: juce::String();
+		}
+		return at < p.sampleLibrary().entries().size() + p.factorySamples().size() + p.setSamples().size()
+			? entryAt(m_drag).name : "";
+	}
+
+	juce::String BrowsePage::key() const
+	{
+		juce::String key;
+		key << m_item << "/" << m_scroll << "/" << m_tree << "/" << m_filter << "/" << m_machineFamily << "/"
+			<< m_machineSource << "/" << m_search << "/" << (m_detail ? 1 : 0) << "," << m_sort << ","
+			<< (m_sortUp ? 1 : 0);
+		return key;
+	}
+
+	juce::String BrowsePage::contentKey() const
+	{
+		juce::String key;
+		auto& p = processor();
+		// The LOCKER: FACTORY, IN THIS SET, the source whose REMOVE asks again, the walks ended
+		if(samples())
+			key << p.factorySamples().size() << "," << p.setSamples().size() << "," << m_removeArmed << ","
+				<< static_cast<int>(p.imports()) << "/";
+		// The rows (built by the layout): what each Track plays, their ON TRACK; KITS' a row each Slot that holds a
+		// Kit, the one played and whether it was edited
+		for(int t = 0; t < 16; ++t)
+			key << p.sampleFingerprint(t) << "," << choiceOf(*m_host.trackParameter("machine", t)) << ",";
+		if(m_tree == 0)
+		{
+			for(int i = 0; i < Processor::KitSlots; ++i)
+				key << (p.kitSlot(i).empty() ? "0" : "1");
+			key << p.currentKit() << (p.kitDiffers() ? "e" : "");
+		}
+		return key;
+	}
+
+	std::vector<int> BrowsePage::order() const
+	{
+		std::vector<int> order;
+		for(const auto& r : listRows())
+			order.push_back(r.entry);
+		return order;
+	}
+
+	void BrowsePage::audition(const juce::File& _file)
+	{
+		juce::String error;
+		if(!processor().auditionSample(_file, error))
+			m_host.toast(error);
+		m_auditionFile = _file;
+		m_auditionRef.clear();
+		m_host.redraw();
+	}
+
+	void BrowsePage::audition(const SampleLibrary::Entry& _entry)
+	{
+		if(_entry.folder >= 0)
+		{
+			audition(_entry.file);
+			return;
+		}
+		juce::String error;
+		const bool played = _entry.folder == SampleLibrary::SetFolder
+			? processor().auditionSetSample(_entry.fingerprint, error)
+			: processor().auditionFactorySample(
+				_entry.fingerprint.fromFirstOccurrenceOf(":", false, false).getIntValue(), error);
+		if(!played)
+			m_host.toast(error);
+		m_auditionFile = juce::File();
+		m_auditionRef = _entry.fingerprint;
+		m_host.redraw();
+	}
+
+	void BrowsePage::auditionSound(const juce::File& _file)
+	{
+		if(!processor().auditionTrackSound(_file))
+			m_host.toast(_file.getFileNameWithoutExtension() + " could not be read");
+		m_auditionFile = _file;
+		m_auditionRef.clear();
+		m_host.redraw();
+	}
+
+	std::vector<BrowsePage::Word> BrowsePage::footWords() const
 	{
 		// 0 RENAME, 1 REMOVE SOURCE or KEEP IN LOCKER, 2 PUT ON TRACK (or LOAD KIT, LOCK ON STEP, LOAD ON LAYER)
-		std::vector<BrowseWord> words;
+		std::vector<Word> words;
 		const auto add = [&](const int _action, const juce::String& _label, const float _x, const Px _size)
 		{
 			const auto box = Painter::wordBoxes(sx(_x), sy(692 - 18), {_label}, _size, WordGap)[0];
 			words.push_back({_action, _label, box});
 		};
-		if(!m_browseDetail)
+		if(!m_detail)
 			return words;
-		if(m_browseItem < 0)
+		if(m_item < 0)
 		{
 			// A source's card: RENAME a folder's; REMOVE a folder's, FACTORY's where the Locker keeps it
 			const int s = lockerSegment();
 			if(s >= 0)
 				add(0, "rename", BrowsePutX, Px{16});
-			if(s >= 0 || (s == FactorySegment && m_processor.libraryFromWords()))
+			if(s >= 0 || (s == FactorySegment && processor().libraryFromWords()))
 				add(1, m_removeArmed == s ? "remove source?" : "remove source", s >= 0 ? 110 : BrowsePutX, Px{16});
 			return words;
 		}
-		const juce::String put = m_browseTree == 0 ? "load kit" : m_pickStep >= 0 && browseSamples()
-			? "lock on step " + juce::String(m_pickStep + 1) : m_pickLayer && browseSamples() ? "load on layer"
+		const int step = m_host.pickingStep();
+		const juce::String put = m_tree == 0 ? "load kit" : step >= 0 && samples()
+			? "lock on step " + juce::String(step + 1) : m_host.pickingLayer() && samples() ? "load on layer"
 			: "put on Track";
 		add(2, put, BrowsePutX, Px{20});
-		if(browseSamples())
+		if(samples())
 		{
-			const bool set = browseEntry(m_browseItem).folder == SampleLibrary::SetFolder;
+			const bool set = entryAt(m_item).folder == SampleLibrary::SetFolder;
 			if(!set)
 				add(0, "rename", BrowseWordsX, Px{16});
 			else
@@ -683,57 +836,60 @@ namespace elektron::drums
 		return words;
 	}
 
-	void Editor::buildBrowse()
+	void BrowsePage::build()
 	{
 		for(int tree = 0; tree < 5; ++tree)
 		{
 			Hit library;
 			library.r = libraryBox(tree);
-			library.click = [this, tree] { showBrowseLibrary(tree); };
-			addHit(std::move(library));
+			library.click = [this, tree] { choose(tree); };
+			m_host.addHit(std::move(library));
 		}
+		// The wheel's flag, this layout's alone
+		const bool scrolling = m_scrolling;
+		m_scrolling = false;
 		// The Locker scanned once Browse shows it
-		if(browseSamples())
-			m_processor.sampleLibrary().scanOnce();
-		if(m_browseDetail && !browseValid(m_browseItem))
-			m_browseDetail = false;
+		if(samples())
+			processor().sampleLibrary().scanOnce();
+		if(m_detail && !valid(m_item))
+			m_detail = false;
 		// What the page shows changes: the Kits, the audition and where it stands, the Track's sample and machine, the
 		// Locker's scan and import
-		watch({ScreenX, ScreenY, ScreenW, ScreenH}, [this]
+		m_host.watch({ScreenX, ScreenY, ScreenW, ScreenH}, [this]
 		{
-			uint64_t h = mix(0, static_cast<uint64_t>(m_processor.currentKit() + 1));
-			h = mix(h, m_processor.kitDiffers() ? 1 : 0);
-			h = mix(h, reinterpret_cast<uintptr_t>(m_processor.auditioned()));
-			h = mix(h, m_processor.auditionProgress() < 0 ? 0 : 1);
+			uint64_t h = mix(0, static_cast<uint64_t>(processor().currentKit() + 1));
+			h = mix(h, processor().kitDiffers() ? 1 : 0);
+			h = mix(h, reinterpret_cast<uintptr_t>(processor().auditioned()));
+			h = mix(h, processor().auditionProgress() < 0 ? 0 : 1);
 			for(int t = 0; t < 16; ++t)
 			{
-				h = mix(h, static_cast<uint64_t>(m_processor.sampleFingerprint(t).hashCode64()));
-				h = mix(h, static_cast<uint64_t>(choiceOf(*trackParameter("machine", t))));
+				h = mix(h, static_cast<uint64_t>(processor().sampleFingerprint(t).hashCode64()));
+				h = mix(h, static_cast<uint64_t>(choiceOf(*m_host.trackParameter("machine", t))));
 			}
-			h = mix(h, m_processor.sampleLibrary().scanning() ? 1 : 0);
-			h = mix(h, static_cast<uint64_t>(m_processor.importing() ? 1 : 0));
-			h = mix(h, m_processor.sampleLibrary().generation());
-			if(m_browseTree == 3)
-				for(int i = 0; i < static_cast<int>(m_processor.machines().size()); ++i)
-					h = mix(h, reinterpret_cast<uintptr_t>(m_processor.machinePreview(i)));
+			h = mix(h, processor().sampleLibrary().scanning() ? 1 : 0);
+			h = mix(h, static_cast<uint64_t>(processor().importing() ? 1 : 0));
+			h = mix(h, processor().sampleLibrary().generation());
+			if(m_tree == 3)
+				for(int i = 0; i < static_cast<int>(processor().machines().size()); ++i)
+					h = mix(h, reinterpret_cast<uintptr_t>(processor().machinePreview(i)));
 			for(int i = 0; i < Processor::KitSlots; ++i)
-				h = mix(h, static_cast<uint64_t>(m_processor.kitSlot(i).written.toMilliseconds()));
+				h = mix(h, static_cast<uint64_t>(processor().kitSlot(i).written.toMilliseconds()));
 			return h;
 		});
 
 		// Where the audition stands, a frame each: the rows' drawings, or the detail's play and drawing
-		const auto progress = [this] { return static_cast<uint64_t>(juce::roundToInt(m_processor.auditionProgress()
+		const auto progress = [this] { return static_cast<uint64_t>(juce::roundToInt(processor().auditionProgress()
 			* 400) + 1); };
-		if(m_browseDetail)
+		if(m_detail)
 		{
-			watch(BrowsePlay.getUnion(BrowseDrawing), progress);
+			m_host.watch(BrowsePlay.getUnion(BrowseDrawing), progress);
 			{
 				Hit back;
 				back.r = BrowseBack;
-				back.click = [this] { m_browseDetail = false; m_removeArmed = AllSegment; };
-				addHit(std::move(back));
+				back.click = [this] { m_detail = false; m_removeArmed = AllSegment; };
+				m_host.addHit(std::move(back));
 			}
-			for(const auto& w : browseWords())
+			for(const auto& w : footWords())
 			{
 				Hit word;
 				word.r = w.box;
@@ -742,49 +898,49 @@ namespace elektron::drums
 				case 0:
 					word.click = [this]
 					{
-						placeRename(BrowseName);
-						if(m_browseItem >= 0)
+						if(m_item >= 0)
 						{
-							const auto fingerprint = browseEntry(m_browseItem).fingerprint;
-							startRename(browseEntry(m_browseItem).name, [this, fingerprint](const juce::String& _name)
-							{
-								if(!m_processor.sampleLibrary().renameSample(fingerprint, _name))
-									toast("The name could not be kept");
-							});
+							const auto fingerprint = entryAt(m_item).fingerprint;
+							m_host.rename(BrowseName, entryAt(m_item).name,
+								[this, fingerprint](const juce::String& _name)
+								{
+									if(!processor().sampleLibrary().renameSample(fingerprint, _name))
+										m_host.toast("The name could not be kept");
+								});
 							return;
 						}
 						const int s = lockerSegment();
-						startRename(m_processor.sampleLibrary().sources()[static_cast<size_t>(s)].name,
+						m_host.rename(BrowseName, processor().sampleLibrary().sources()[static_cast<size_t>(s)].name,
 							[this, s](const juce::String& _n)
 							{
-								if(!m_processor.sampleLibrary().renameSource(s, _n))
-									toast("The name could not be kept");
+								if(!processor().sampleLibrary().renameSource(s, _n))
+									m_host.toast("The name could not be kept");
 							});
 					};
 					break;
 				case 1:
 					word.click = [this]
 					{
-						if(m_browseItem >= 0)
+						if(m_item >= 0)
 						{
 							// KEEP IN LOCKER one of the set
-							const auto& e = browseEntry(m_browseItem);
+							const auto& e = entryAt(m_item);
 							const auto name = e.name;
 							juce::String error;
-							if(!m_processor.keepInLocker(e.fingerprint, error))
+							if(!processor().keepInLocker(e.fingerprint, error))
 							{
-								toast(error);
+								m_host.toast(error);
 								return;
 							}
-							m_browseFilter = m_browseScroll = 0;
-							m_browseItem = -1;
-							m_browseDetail = false;
-							toast(name + " kept in the Locker, in FROM SETS");
+							m_filter = m_scroll = 0;
+							m_item = -1;
+							m_detail = false;
+							m_host.toast(name + " kept in the Locker, in FROM SETS");
 							return;
 						}
 						// REMOVE SOURCE, a second click where it erases the Locker's copy
 						const int s = lockerSegment();
-						auto& library = m_processor.sampleLibrary();
+						auto& library = processor().sampleLibrary();
 						const bool erases = s == FactorySegment
 							|| library.sources()[static_cast<size_t>(s)].kind == SampleLibrary::Kind::Imported;
 						if(erases && m_removeArmed != s)
@@ -795,42 +951,42 @@ namespace elektron::drums
 						m_removeArmed = AllSegment;
 						const auto name = s == FactorySegment ? juce::String("factory")
 							: library.sources()[static_cast<size_t>(s)].name;
-						const bool removed = s == FactorySegment ? m_processor.removeFactory()
+						const bool removed = s == FactorySegment ? processor().removeFactory()
 							: library.removeSource(s);
 						if(!removed)
 						{
-							toast(name + " could not be removed");
+							m_host.toast(name + " could not be removed");
 							return;
 						}
-						m_browseFilter = m_browseScroll = 0;
-						m_browseDetail = false;
-						toast(erases ? name + " left the Locker, its copy erased"
+						m_filter = m_scroll = 0;
+						m_detail = false;
+						m_host.toast(erases ? name + " left the Locker, its copy erased"
 							: name + " left the Locker, its files stay on the disk");
 					};
 					break;
 				default:
-					word.click = [this] { browsePut(m_browseItem); };
+					word.click = [this] { putEntry(m_item); };
 					break;
 				}
-				addHit(std::move(word));
+				m_host.addHit(std::move(word));
 			}
-			if(m_browseItem < 0)
+			if(m_item < 0)
 				return;
 			// The large play, the drawing replays; a sample's TYPE: a click opens the types, the one chosen kept as the
 			// user's, by fingerprint, a factory sample's too; one of the set has no file to keep it by
-			if(browsePlayable())
+			if(playable())
 			{
 				for(const auto& r : {BrowsePlay, BrowseDrawing})
 				{
 					Hit play;
 					play.r = r;
-					play.click = [this] { browsePlay(m_browseItem); };
-					addHit(std::move(play));
+					play.click = [this] { playEntry(m_item); };
+					m_host.addHit(std::move(play));
 				}
 			}
-			if(browseSamples() && browseEntry(m_browseItem).folder != SampleLibrary::SetFolder)
+			if(samples() && entryAt(m_item).folder != SampleLibrary::SetFolder)
 			{
-				const auto fingerprint = browseEntry(m_browseItem).fingerprint;
+				const auto fingerprint = entryAt(m_item).fingerprint;
 				Hit type;
 				type.r = factBox(4);
 				type.click = [this, fingerprint]
@@ -839,20 +995,20 @@ namespace elektron::drums
 					for(int t = 0; t < SampleLibrary::Types; ++t)
 						types.add(SampleLibrary::typeName(static_cast<SampleLibrary::Type>(t)));
 					const auto b = factBox(4);
-					openSelector(b.getX() + 20, b.getY() + 6, types, [this, fingerprint](const int _t)
+					m_host.select(b.getX() + 20, b.getY() + 6, types, [this, fingerprint](const int _t)
 					{
-						const auto* e = m_processor.sampleLibrary().find(fingerprint);
-						for(const auto& f : m_processor.factorySamples())
+						const auto* e = processor().sampleLibrary().find(fingerprint);
+						for(const auto& f : processor().factorySamples())
 							if(f.fingerprint == fingerprint)
 								e = &f;
 						return e && static_cast<int>(e->type) == _t;
 					}, [this, fingerprint](const int _t)
 					{
-						if(!m_processor.sampleLibrary().setType(fingerprint, static_cast<SampleLibrary::Type>(_t)))
-							toast("The type could not be kept");
+						if(!processor().sampleLibrary().setType(fingerprint, static_cast<SampleLibrary::Type>(_t)))
+							m_host.toast("The type could not be kept");
 					});
 				};
-				addHit(std::move(type));
+				m_host.addHit(std::move(type));
 			}
 			return;
 		}
@@ -865,154 +1021,154 @@ namespace elektron::drums
 			cat.r = cats[i];
 			cat.click = [this, i = static_cast<int>(i)]
 			{
-				if(m_browseTree == 2 && m_browseFilter == i && i > 0)
+				if(m_tree == 2 && m_filter == i && i > 0)
 				{
-					m_browseItem = -1;
-					m_browseDetail = true;
+					m_item = -1;
+					m_detail = true;
 					return;
 				}
-				m_browseFilter = i;
-				m_browseScroll = 0;
+				m_filter = i;
+				m_scroll = 0;
 				m_removeArmed = AllSegment;
 			};
-			addHit(std::move(cat));
+			m_host.addHit(std::move(cat));
 		}
-		if(m_browseTree == 2)
+		if(m_tree == 2)
 		{
 			const auto gestures = gestureBoxes();
 			for(int i = 0; i < 2; ++i)
 			{
 				Hit gesture;
 				gesture.r = gestures[static_cast<size_t>(i)];
-				gesture.click = [this, i] { chooseFolder(i == 1); };
-				addHit(std::move(gesture));
+				gesture.click = [this, i] { m_host.chooseFolder(i == 1); };
+				m_host.addHit(std::move(gesture));
 			}
 		}
-		if(m_browseTree == 3)
+		if(m_tree == 3)
 		{
 			const auto families = familyBoxes();
 			for(size_t i = 0; i < families.size(); ++i)
 			{
 				Hit family;
 				family.r = families[i];
-				family.click = [this, i] { m_machineFamily = static_cast<int>(i) - 1; m_browseScroll = 0; };
-				addHit(std::move(family));
+				family.click = [this, i] { m_machineFamily = static_cast<int>(i) - 1; m_scroll = 0; };
+				m_host.addHit(std::move(family));
 			}
 			const auto sources = Painter::wordBoxes(sx(16), sy(BrowseLineC), MachineSources, Px{14}, WordGap);
 			for(int i = 0; i < 3; ++i)
 			{
 				Hit source;
 				source.r = sources[static_cast<size_t>(i)];
-				source.click = [this, i] { m_machineSource = i; m_browseScroll = 0; };
-				addHit(std::move(source));
+				source.click = [this, i] { m_machineSource = i; m_scroll = 0; };
+				m_host.addHit(std::move(source));
 			}
 		}
 		{
 			Hit listen;
 			listen.r = listenBox();
-			listen.click = [this] { m_listenChoosing = !m_listenChoosing; repaint(); };
-			addHit(std::move(listen));
+			listen.click = [this] { m_listenChoosing = !m_listenChoosing; m_host.redraw(); };
+			m_host.addHit(std::move(listen));
 		}
 		// The columns' titles: a click sorts by one, a second the other way
-		const auto columns = browseColumns();
+		const auto columns = listColumns();
 		for(int c = 0; c < static_cast<int>(columns.size()); ++c)
 		{
 			Hit sort;
-			sort.r = {sx(columns[static_cast<size_t>(c)].x), sy(browseTitleY()) - 4,
+			sort.r = {sx(columns[static_cast<size_t>(c)].x), sy(titleY()) - 4,
 				Painter::textWidth(columns[static_cast<size_t>(c)].title + " ^", Px{12}, 600) + 1, 5};
 			sort.click = [this, c]
 			{
-				m_browseSortUp = m_browseSort == c ? !m_browseSortUp : true;
-				m_browseSort = c;
-				m_browseScroll = 0;
+				m_sortUp = m_sort == c ? !m_sortUp : true;
+				m_sort = c;
+				m_scroll = 0;
 			};
-			addHit(std::move(sort));
+			m_host.addHit(std::move(sort));
 		}
 		// The rows: a click opens the entry (and plays it while LISTEN WHILE CHOOSING is on), a double-click puts it on
 		// the Track shown, a drag onto a Track there. Choosing a step's sample (pickStep): the pointer over a row
 		// plays it. The play triangle plays it without leaving the list
 		// The rows, built once a layout (but the wheel's, which keeps them): a frame draws them as they are
-		if(!m_scrolling)
-			m_rows = browseRows();
+		if(!scrolling)
+			m_rows = listRows();
 		const auto& rows = m_rows;
-		const bool picking = m_pickStep >= 0 && browseSamples();
-		watch({sx(250), sy(browseTitleY() + 14), 140.0f / 3, static_cast<float>(browseRowsShown()) * BrowseRowH / 3},
+		const bool picking = m_host.pickingStep() >= 0 && samples();
+		m_host.watch({sx(250), sy(titleY() + 14), 140.0f / 3, static_cast<float>(rowsShown()) * BrowseRowH / 3},
 			progress);
-		const int shown = browseRowsShown();
-		m_browseScroll = juce::jlimit(0, std::max(0, static_cast<int>(rows.size()) - shown), m_browseScroll);
-		for(int i = 0; i < shown && m_browseScroll + i < static_cast<int>(rows.size()); ++i)
+		const int shown = rowsShown();
+		m_scroll = juce::jlimit(0, std::max(0, static_cast<int>(rows.size()) - shown), m_scroll);
+		for(int i = 0; i < shown && m_scroll + i < static_cast<int>(rows.size()); ++i)
 		{
-			const int entry = rows[static_cast<size_t>(m_browseScroll + i)].entry;
+			const int entry = rows[static_cast<size_t>(m_scroll + i)].entry;
 			Hit row;
-			row.r = browseRowBox(i);
+			row.r = rowBox(i);
 			row.click = [this, entry]
 			{
-				m_browseOpener = entry;
-				if(m_listenChoosing && !browsePlaying(entry))
-					browsePlay(entry);
-				showBrowseEntry(entry);
+				m_opener = entry;
+				if(m_listenChoosing && !sounding(entry))
+					playEntry(entry);
+				open(entry);
 			};
 			if(picking)
 				row.hover = [this, entry]
 				{
-					if(m_browseItem == entry)
+					if(m_item == entry)
 						return;
-					m_browseItem = entry;
-					browsePlay(entry);
+					m_item = entry;
+					playEntry(entry);
 				};
-			row.doubleClick = [this, entry] { browsePut(entry); };
-			if(m_browseTree != 0)
+			row.doubleClick = [this, entry] { putEntry(entry); };
+			if(m_tree != 0)
 			{
-				row.drag = [this, entry](float, float) { m_browseDrag = entry; };
+				row.drag = [this, entry](float, float) { m_drag = entry; };
 				row.end = [this, entry]
 				{
-					m_browseDrag = -1;
-					browseDropped(entry);
+					m_drag = -1;
+					dropEntry(entry);
 				};
 			}
-			addHit(std::move(row));
-			if(browsePlayable())
+			m_host.addHit(std::move(row));
+			if(playable())
 			{
 				Hit play;
-				const auto r = browseRowBox(i);
+				const auto r = rowBox(i);
 				play.r = {r.getX() + 4.0f / 3, r.getY() + 4.0f / 3, 28.0f / 3, 28.0f / 3};
-				play.click = [this, entry] { m_browseItem = entry; browsePlay(entry); };
+				play.click = [this, entry] { m_item = entry; playEntry(entry); };
 				if(picking)
 					play.hover = [this, entry]
 					{
-						if(m_browseItem == entry)
+						if(m_item == entry)
 							return;
-						m_browseItem = entry;
-						browsePlay(entry);
+						m_item = entry;
+						playEntry(entry);
 					};
-				addHit(std::move(play));
+				m_host.addHit(std::move(play));
 			}
 		}
 	}
 
-	void Editor::drawBrowse(Painter& _p)
+	void BrowsePage::draw(Painter& _p)
 	{
-		drawTop(_p, "Browse");
+		m_host.drawTop(_p, "Browse");
 		const auto accent = look::blue;
-		if(m_browseDetail && browseValid(m_browseItem))
+		if(m_detail && valid(m_item))
 		{
-			drawBrowseDetail(_p);
+			drawDetail(_p);
 			return;
 		}
-		_p.words(sx(130), sy(31), BrowseLibraries, m_browseTree, Px{14}, accent, WordGap);
+		_p.words(sx(130), sy(31), BrowseLibraries, m_tree, Px{14}, accent, WordGap);
 		// The categories, the Locker's gestures, Machines' families and sources
-		const auto cats = browseFilters();
+		const auto cats = filters();
 		if(!cats.isEmpty())
-			_p.words(sx(16), sy(BrowseLineA), cats, m_browseFilter, Px{14}, accent, WordGap);
-		if(m_browseTree == 2)
+			_p.words(sx(16), sy(BrowseLineA), cats, m_filter, Px{14}, accent, WordGap);
+		if(m_tree == 2)
 		{
 			const auto g = gestureBoxes();
-			const bool reading = m_processor.importing();
+			const bool reading = processor().importing();
 			_p.words(g[0].getX(), sy(BrowseLineA), reading ? juce::StringArray{"reading the folder"} : LockerGestures,
 				-1,
 				Px{14}, accent, WordGap);
 		}
-		if(m_browseTree == 3)
+		if(m_tree == 3)
 		{
 			juce::StringArray families{"all"};
 			for(const auto& f : machineFamilies())
@@ -1029,12 +1185,12 @@ namespace elektron::drums
 				Align::Right);
 		}
 		// The columns' titles, the one sorted by in ink with its way
-		const float hy = browseTitleY();
-		const auto columns = browseColumns();
+		const float hy = titleY();
+		const auto columns = listColumns();
 		for(int c = 0; c < static_cast<int>(columns.size()); ++c)
 		{
-			const bool on = c == m_browseSort;
-			const auto title = columns[static_cast<size_t>(c)].title + (on ? juce::String::fromUTF8(m_browseSortUp
+			const bool on = c == m_sort;
+			const auto title = columns[static_cast<size_t>(c)].title + (on ? juce::String::fromUTF8(m_sortUp
 				? " \xe2\x96\xb4" : " \xe2\x96\xbe") : juce::String());
 			_p.text(sx(columns[static_cast<size_t>(c)].x), sy(hy), title, Px{12}, on ? look::ink : look::mid,
 				on ? 600 : 500);
@@ -1042,18 +1198,18 @@ namespace elektron::drums
 		_p.line(sx(8), sy(hy + 8), sx(1390), sy(hy + 8), look::hair, 0.33f);
 
 		const auto& rows = m_rows;
-		const int shown = browseRowsShown();
-		const float progress = m_processor.auditionProgress();
-		for(int i = 0; i < shown && m_browseScroll + i < static_cast<int>(rows.size()); ++i)
+		const int shown = rowsShown();
+		const float progress = processor().auditionProgress();
+		for(int i = 0; i < shown && m_scroll + i < static_cast<int>(rows.size()); ++i)
 		{
-			const auto& row = rows[static_cast<size_t>(m_browseScroll + i)];
-			const auto b = browseRowBox(i);
+			const auto& row = rows[static_cast<size_t>(m_scroll + i)];
+			const auto b = rowBox(i);
 			const float y = b.getY();
-			const bool sel = row.entry == m_browseItem, playing = browsePlaying(row.entry);
+			const bool sel = row.entry == m_item, playing = sounding(row.entry);
 			if(sel)
 				_p.rect(b.getX(), y, b.getWidth(), b.getHeight(), juce::Colour(0xff0F0F10), 2);
 			// The play triangle, or two bars while it plays
-			if(browsePlayable())
+			if(playable())
 			{
 				if(playing)
 				{
@@ -1071,7 +1227,7 @@ namespace elektron::drums
 			}
 			_p.text(sx(52), y + 24.0f / 3, cut(row.cells[0], Px{16}, (240.0f - 52) / 3), Px{16}, look::ink);
 			// Its drawing: what the audition played of it, a head where it plays
-			if(const auto* sound = browseSound(row.entry); sound && !sound->pcm.empty())
+			if(const auto* sound = soundOf(row.entry); sound && !sound->pcm.empty())
 			{
 				drawWave(_p, sx(250), y + 18.0f / 3, 140.0f / 3, 24.0f / 3, sound->pcm,
 					sel || playing ? accent : look::mid);
@@ -1094,25 +1250,25 @@ namespace elektron::drums
 		}
 		if(rows.empty())
 		{
-			const auto& library = m_processor.sampleLibrary();
-			const juce::String why = m_browseTree == 0 ? "No Kit saved: save one on the Kits page."
-				: m_browseTree == 1 ? (m_browseSearch.isNotEmpty() ? "Nothing matches."
+			const auto& library = processor().sampleLibrary();
+			const juce::String why = m_tree == 0 ? "No Kit saved: save one on the Kits page."
+				: m_tree == 1 ? (m_search.isNotEmpty() ? "Nothing matches."
 					: "No sound saved: save the Track's sound on the Kits page.")
-				: m_browseTree == 3 ? "No machine of these."
-				: library.sources().empty() && m_processor.factorySamples().empty()
+				: m_tree == 3 ? "No machine of these."
+				: library.sources().empty() && processor().factorySamples().empty()
 					? "Drop a folder of samples here, or add folder." : library.scanning() ? "Scanning the Locker."
-				: m_browseSearch.isEmpty() ? "No WAV, AIFF or FLAC file here." : "Nothing matches.";
+				: m_search.isEmpty() ? "No WAV, AIFF or FLAC file here." : "Nothing matches.";
 			_p.text(sx(52), sy(hy + 40), why, Px{14}, look::mid);
 		}
 	}
 
-	void Editor::drawBrowseDetail(Painter& _p)
+	void BrowsePage::drawDetail(Painter& _p)
 	{
 		const auto accent = look::blue;
-		const auto library = BrowseLibraries[m_browseTree];
+		const auto library = BrowseLibraries[m_tree];
 		_p.text(sx(110), sy(31), library, Px{16}, look::ink, 600);
 		_p.text(BrowseBack.getX(), sy(31), juce::String::fromUTF8("\xe2\x80\xb9 all ") + library, Px{14}, look::mid);
-		const auto words = browseWords();
+		const auto words = footWords();
 		for(const auto& w : words)
 		{
 			const bool put = w.action == 2;
@@ -1120,8 +1276,8 @@ namespace elektron::drums
 				: put ? look::ink : look::mid, put ? 600 : 500);
 			if(put)
 			{
-				_p.box(w.box.getRight() + 12.0f / 3, sy(692 - 25), juce::String(m_track + 1), look::ink);
-				_p.text(w.box.getRight() + 52.0f / 3, sy(692 - 18), m_browseTree == 0
+				_p.box(w.box.getRight() + 12.0f / 3, sy(692 - 25), juce::String(m_host.track() + 1), look::ink);
+				_p.text(w.box.getRight() + 52.0f / 3, sy(692 - 18), m_tree == 0
 					? "a double-click on a row loads it too"
 						: "a double-click on a row, or a drag onto a Track, does it too",
 					Px{14}, look::mid);
@@ -1146,7 +1302,7 @@ namespace elektron::drums
 			const auto c = BrowsePlay.getCentre();
 			_p.g.setColour(accent);
 			_p.g.drawEllipse(c.x - 28.0f / 3, c.y - 28.0f / 3, 56.0f / 3, 56.0f / 3, 2.5f / 3);
-			if(browsePlaying(m_browseItem))
+			if(sounding(m_item))
 			{
 				_p.rect(c.x - 7.0f / 3, c.y - 8.0f / 3, 4.0f / 3, 16.0f / 3, accent);
 				_p.rect(c.x + 3.0f / 3, c.y - 8.0f / 3, 4.0f / 3, 16.0f / 3, accent);
@@ -1157,22 +1313,22 @@ namespace elektron::drums
 				tri.addTriangle(c.x - 8.0f / 3, c.y - 14.0f / 3, c.x + 12.0f / 3, c.y, c.x - 8.0f / 3, c.y + 14.0f / 3);
 				_p.g.fillPath(tri);
 			}
-			_p.text(sx(88), sy(210), browsePlaying(m_browseItem) ? "stop" : "play", Px{16}, look::ink, 600);
+			_p.text(sx(88), sy(210), sounding(m_item) ? "stop" : "play", Px{16}, look::ink, 600);
 			_p.text(sx(88), sy(230), _sub, Px{14}, look::mid);
 		};
 		const auto drawing = [&]
 		{
 			const auto r = BrowseDrawing;
-			if(const auto* sound = browseSound(m_browseItem); sound && !sound->pcm.empty())
+			if(const auto* sound = soundOf(m_item); sound && !sound->pcm.empty())
 			{
 				drawWave(_p, r.getX(), r.getCentreY(), r.getWidth(), r.getHeight(), sound->pcm, accent);
-				if(browsePlaying(m_browseItem))
-					_p.rect(r.getX() + r.getWidth() * m_processor.auditionProgress(), r.getY(), 2.0f / 3, r.getHeight(),
+				if(sounding(m_item))
+					_p.rect(r.getX() + r.getWidth() * processor().auditionProgress(), r.getY(), 2.0f / 3, r.getHeight(),
 						look::ink);
 			}
 			else
-				_p.text(r.getCentreX(), r.getCentreY(), m_browseTree != 3 ? "play to see its sound"
-					: browseSound(m_browseItem) ? "no sound at its defaults" : "its sound on its way", Px{14},
+				_p.text(r.getCentreX(), r.getCentreY(), m_tree != 3 ? "play to see its sound"
+					: soundOf(m_item) ? "no sound at its defaults" : "its sound on its way", Px{14},
 						look::low,
 					500, Align::Centre);
 			_p.line(sx(420), sy(341), sx(1382), sy(341), look::hair, 0.5f);
@@ -1180,27 +1336,27 @@ namespace elektron::drums
 		// The name large, up to the drawing where there is one
 		const auto large = [&](const juce::String& _name, const juce::String& _sub)
 		{
-			const bool drawn = m_browseItem >= 0 && browsePlayable();
+			const bool drawn = m_item >= 0 && playable();
 			const float w = (drawn ? 400.0f - 16 : 1382.0f - 16) / 3;
 			auto name = _name;
 			while(name.length() > 1 && Painter::thinWidth(name, Px{64}) > w)
 				name = name.dropLastCharacters(1);
-			if(!m_rename.isVisible())
+			if(!m_host.renaming())
 				_p.thin(sx(16), sy(112), name, Px{64}, look::ink);
 			_p.text(sx(16), sy(142), _sub, Px{14}, look::mid);
 		};
 
-		if(m_browseItem < 0)
+		if(m_item < 0)
 		{
 			// A source's card
-			const auto& lib = m_processor.sampleLibrary();
+			const auto& lib = processor().sampleLibrary();
 			const int s = lockerSegment();
 			std::array<int, SampleLibrary::Types> types{};
 			int64_t bytes = 0;
-			const auto list = browseList();
+			const auto list = listed();
 			for(const int i : list)
 			{
-				const auto& e = browseEntry(i);
+				const auto& e = entryAt(i);
 				++types[static_cast<size_t>(e.type)];
 				bytes += e.bytes;
 			}
@@ -1218,13 +1374,13 @@ namespace elektron::drums
 			const bool erases = s == FactorySegment || (source && source->kind == SampleLibrary::Kind::Imported);
 			const juce::String name = s == AllSegment ? "Locker" : s == FactorySegment ? "factory" : s == SetSegment
 				? "in this set" : source->name;
-			const juce::String kind = s == FactorySegment ? (m_processor.libraryFromWords()
+			const juce::String kind = s == FactorySegment ? (processor().libraryFromWords()
 				? "the factory bank, kept by the Locker" : "the factory bank, read from your flash image")
 				: s == SetSegment ? "the samples this set holds; keep one in the Locker from its detail"
 				: s == AllSegment ? "every source" : erases ? "imported: the Locker keeps a copy"
 				: "linked: its files stay where they are";
 			large(name, kind);
-			const int64_t space = s == FactorySegment ? m_processor.factoryBytes() : bytes;
+			const int64_t space = s == FactorySegment ? processor().factoryBytes() : bytes;
 			fact(0, Icon::Wave, "samples", juce::String(static_cast<int>(list.size())));
 			fact(1, Icon::Level, "space", bytesText(space));
 			fact(2, Icon::Choice, "types", typeText.joinIntoString("  "));
@@ -1236,25 +1392,25 @@ namespace elektron::drums
 			return;
 		}
 
-		switch(m_browseTree)
+		switch(m_tree)
 		{
 		case 0:
 		{
-			const auto& s = m_processor.kitSlot(m_browseItem);
-			const bool played = m_browseItem == m_processor.currentKit();
-			large(s.name, played ? (m_processor.kitDiffers() ? juce::String::fromUTF8("playing \xc2\xb7 edited")
+			const auto& s = processor().kitSlot(m_item);
+			const bool played = m_item == processor().currentKit();
+			large(s.name, played ? (processor().kitDiffers() ? juce::String::fromUTF8("playing \xc2\xb7 edited")
 				: juce::String("playing")) : juce::String("not playing"));
-			fact(0, Icon::Choice, "slot", slotNumber(m_browseItem));
+			fact(0, Icon::Choice, "slot", slotNumber(m_item));
 			fact(1, Icon::Delay, "saved", s.written.toString(true, true, false));
 			break;
 		}
 		case 1:
 		{
-			const auto& e = m_processor.trackSounds().entries()[static_cast<size_t>(m_browseItem)];
-			large(e.name, sentence(m_processor.trackSoundMachine(e)));
+			const auto& e = processor().trackSounds().entries()[static_cast<size_t>(m_item)];
+			large(e.name, sentence(processor().trackSoundMachine(e)));
 			playButton("as it was saved");
 			drawing();
-			fact(0, Icon::Choice, "machine", sentence(m_processor.trackSoundMachine(e)));
+			fact(0, Icon::Choice, "machine", sentence(processor().trackSoundMachine(e)));
 			fact(1, Icon::Delay, "saved", e.written.toString(true, true, false));
 			fact(2, Icon::Choice, "file", e.file.getFileName());
 			break;
@@ -1262,14 +1418,14 @@ namespace elektron::drums
 		case 3:
 		{
 			// Its Hit rendered apart (ticket 08): at its defaults, velocity 127
-			const auto& m = m_processor.machines()[static_cast<size_t>(m_browseItem)];
-			const auto* choice = dynamic_cast<const juce::AudioParameterChoice*>(trackParameter("machine"));
+			const auto& m = processor().machines()[static_cast<size_t>(m_item)];
+			const auto* choice = dynamic_cast<const juce::AudioParameterChoice*>(m_host.trackParameter("machine", -1));
 			const char* family = names::family(m);
-			large(choice ? sentence(choice->choices[m_browseItem]) : juce::String(),
+			large(choice ? sentence(choice->choices[m_item]) : juce::String(),
 				family ? juce::String(family).toLowerCase() : juce::String());
 			playButton("at its defaults, velocity 127");
 			drawing();
-			if(const auto* sound = m_processor.machinePreview(m_browseItem); sound && !sound->pcm.empty())
+			if(const auto* sound = processor().machinePreview(m_item); sound && !sound->pcm.empty())
 			{
 				int peak = 0;
 				for(const auto v : sound->pcm)
@@ -1286,7 +1442,7 @@ namespace elektron::drums
 				: names::playsSamples(m) ? juce::String("samples") : juce::String("synthesis"));
 			juce::StringArray on;
 			for(int t = 0; t < 16; ++t)
-				if(choiceOf(*trackParameter("machine", t)) == m_browseItem)
+				if(choiceOf(*m_host.trackParameter("machine", t)) == m_item)
 					on.add(juce::String(t + 1));
 			fact(3, Icon::Choice, "plays on", on.isEmpty() ? juce::String::fromUTF8("\xe2\x80\x93")
 				: on.joinIntoString(" "));
@@ -1294,8 +1450,8 @@ namespace elektron::drums
 		}
 		default:
 		{
-			const auto& e = browseEntry(m_browseItem);
-			const auto& lib = m_processor.sampleLibrary();
+			const auto& e = entryAt(m_item);
+			const auto& lib = processor().sampleLibrary();
 			const bool set = e.folder == SampleLibrary::SetFolder, factory = e.folder == SampleLibrary::FactoryFolder;
 			const auto source = factory ? juce::String("factory") : set ? juce::String("in this set")
 				: lib.sources()[static_cast<size_t>(e.folder)].name;
@@ -1316,7 +1472,7 @@ namespace elektron::drums
 			fact(5, Icon::Choice, "source", source);
 			juce::StringArray on;
 			for(int t = 0; t < 16; ++t)
-				if(m_processor.sampleFingerprint(t) == e.fingerprint)
+				if(processor().sampleFingerprint(t) == e.fingerprint)
 					on.add(juce::String(t + 1));
 			fact(6, Icon::Choice, "plays on", on.isEmpty() ? juce::String::fromUTF8("\xe2\x80\x93")
 				: on.joinIntoString(" "));

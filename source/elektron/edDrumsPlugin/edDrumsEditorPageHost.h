@@ -3,6 +3,7 @@
 #include <functional>
 
 #include "edDrumsEditorPages.h"
+#include "edDrumsSampleLibrary.h"
 
 // What a page of the screen is given by the editor that shows it (ticket 05 of .scratch/lockstep-archi): its tools, not
 // the editor. A page keeps its own state, builds its cells and areas through these, and draws itself
@@ -43,12 +44,27 @@ namespace elektron::drums
 		virtual int addSoundCell(const ui::SoundItem& _item, ui::Cell::Look _look, juce::Rectangle<float> _r,
 			juce::Colour _accent, int _px = 64) = 0;
 		virtual void watch(juce::Rectangle<float> _r, std::function<uint64_t()> _state) = 0;
-		// A page's state changed by a click: the editor lays out again and repaints
+		// A page's state changed by a click: the editor lays out again and repaints; what it draws changed alone
 		virtual void pageChanged() = 0;
+		virtual void redraw() = 0;
 
-		// The Track shown, and a Track's parameter by its ID's suffix (_track -1: the Track shown)
+		// The Track shown, and a Track's parameter by its ID's suffix (_track -1: the Track shown); a parameter set as
+		// one host gesture; what _track's machine is called
 		virtual int track() const = 0;
 		virtual juce::RangedAudioParameter* trackParameter(const juce::String& _suffix, int _track) const = 0;
+		virtual void setNormalised(juce::RangedAudioParameter& _p, float _value) = 0;
+		virtual juce::String machineName(int _track) const = 0;
+
+		// A sample chosen in Browse: the Lock of the step that asks for one (pickingStep, -1 none), the sample of the
+		// layer that asks (pickingLayer), else the Track shown's; a sample dropped on Track _track, which dropTrack
+		// gives where the drag ended (-1 none): a Lock where it ended on a step's strip, else the Track's sample
+		virtual int pickingStep() const = 0;
+		virtual bool pickingLayer() const = 0;
+		virtual void putSample(const SampleLibrary::Entry& _entry) = 0;
+		virtual int dropTrack() const = 0;
+		virtual void dropSample(int _track, const SampleLibrary::Entry& _entry) = 0;
+		// ADD FOLDER (_copy false) or IMPORT PACK: a folder chosen joins the Locker
+		virtual void chooseFolder(bool _copy) = 0;
 
 		// A message shown a moment at the foot
 		virtual void toast(const juce::String& _text) = 0;

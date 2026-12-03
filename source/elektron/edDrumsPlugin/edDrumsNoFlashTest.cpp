@@ -345,7 +345,7 @@ int main()
 				// The Sound page's parameter names are ticket 27's table, still to approve: Browse alone is swept here
 				drawn.clear();
 				editor.showPage(Editor::Page::Browse);
-				const auto at = editor.browseTreeArea(2).getCentre().toFloat();
+				const auto at = editor.browsePage().treeArea(2).getCentre().toFloat();
 				const juce::MouseEvent click(juce::Desktop::getInstance().getMainMouseSource(), at,
 					juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &editor, &editor,
 					juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false);

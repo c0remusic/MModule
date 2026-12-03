@@ -798,7 +798,7 @@ namespace elektron::drums
 		case Page::Master: m_master.draw(_p); break;
 		case Page::Fx: m_fx.draw(_p); break;
 		case Page::Kits: m_kits.draw(_p); break;
-		case Page::Browse: drawBrowse(_p); break;
+		case Page::Browse: m_browse.draw(_p); break;
 		}
 		// The Menu panel's own cells after the panel, which covers the page's
 		for(const auto& c : m_cells)

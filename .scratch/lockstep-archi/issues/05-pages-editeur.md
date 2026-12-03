@@ -1,7 +1,7 @@
 # Les pages de l'éditeur, des modules
 
 Type: AFK
-Status: en cours : FX fait (2026-12-03), cinq pages restent
+Status: en cours : FX, Kits, Master et Browse faits (2026-12-03), Seq et Sound restent
 Blocked by: aucun
 
 ## Quoi
@@ -53,6 +53,14 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
   sélecteur qui étaient rangées là. L'état de Browse reste membre d'`Editor` : `Editor` le lit hors de la page (champ
   de recherche, molette, glisser vers une Track, double-clic, Locker, choix d'un sample pour un Lock ou un layer), à
   sortir à l'étape suivante. Les 67 PNG identiques pixel pour pixel.
+- 2026-12-03, Browse module : `BrowsePage` (`edDrumsEditorBrowse.h`) garde son état (la bibliothèque, le filtre, la
+  famille et la source de Machines, la recherche, le tri, l'entrée et son détail, le défilement, l'écoute, le glisser,
+  la source armée, ce que l'audition a joué, les rangées construites et le drapeau de la molette), sorti d'`Editor`.
+  `Editor` garde les champs de recherche et de nom, la lecture du Locker, le choix d'un sample pour un Lock ou un
+  layer et le dépôt sur une Track ; il appelle la page depuis la molette, la recherche, le double-clic, la cellule
+  Machine, `pickSample`, `importRytmSound` et `startLocker`. `PageHost` gagne `redraw`, `setNormalised`,
+  `machineName`, `pickingStep`, `pickingLayer`, `putSample`, `dropTrack`, `dropSample`, `chooseFolder` (31 méthodes).
+  Les tests lisent la page par `browsePage()`. Les 67 PNG identiques pixel pour pixel.
 - `PageHost` compte 22 méthodes après trois pages, une seule implémentation : à surveiller avec Browse, Seq et Sound,
   qui demanderont plus (les gestes d'une cellule, le glisser vers une Track, les Locks).
 - Interface `Page` commune pas encore écrite : tant que quatre pages restent des fonctions d'`Editor`, le `switch` de
