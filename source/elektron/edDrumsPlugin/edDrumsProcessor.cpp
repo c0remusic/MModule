@@ -1162,13 +1162,11 @@ namespace elektron::drums
 		{
 			if(m_locks.target(_lock.parameter).kind == LockKind::None)
 				return;
-			for(const auto& [pattern, track, step] : m_pushHolds)
+			for(const auto& [pattern, track, step] : m_companion.holds())
 				if(track == _lock.track)
 				{
 					addLiveLock({pattern, track, step, _lock.parameter, _lock.value});
-					if(std::find(m_pushLocked.begin(), m_pushLocked.end(), std::array{pattern, track, step})
-						== m_pushLocked.end())
-						m_pushLocked.push_back({pattern, track, step});
+					m_companion.locked(pattern, track, step);
 				}
 			return;
 		}
@@ -1235,74 +1233,34 @@ namespace elektron::drums
 
 	void Processor::serviceCompanion()
 	{
-		constexpr int PadSteps = 16;
-		bool resend = false;
+		std::vector<osc::Message> out;
 		if(const int port = m_pushHelloPort.exchange(0, std::memory_order_acquire))
 		{
 			if(!m_pushLink)
 				m_pushLink = std::make_unique<PushLink>();
-			// A companion's port changed: it was reloaded, and holds nothing
-			if(port != m_pushLink->companionPort())
-				m_pushHolds.clear();
-			m_pushHelloAt = juce::Time::getMillisecondCounter();
+			m_companion.hello(port, m_pushLink->port(), juce::Time::getMillisecondCounter(), out);
 			m_pushLink->setCompanionPort(port);
-			m_pushLink->send({"/lockstep/hello", {m_pushLink->port()}});
-			resend = true;
 		}
 		if(!m_pushLink)
 			return;
 
-		// Its writes, in their order, each in range or ignored: a trig set or removed on a step of a pattern, a Track
-		// muted or not (ticket 23), into the patterns at once; the Track shown, as the editor shows one
-		const auto inRange = [](const int _v, const int _end) { return _v >= 0 && _v < _end; };
-		std::vector<osc::Message> edits;
-		for(auto& m : m_pushLink->take())
+		// What it asks, as the editor asks it: the Track shown; the pattern, an edit from the end of the one playing
+		// (ticket 25); LIVE; its trigs and mutes into the patterns at once (ticket 23)
+		const auto asks = m_companion.take(m_pushLink->take());
+		if(asks.track >= 0)
+			setShownTrack(asks.track);
+		if(asks.pattern >= 0)
 		{
-			const auto& a = m.args;
-			if(m.address == "/lockstep/trig" && a.size() == 4 && inRange(a[0], SeqPatterns) && inRange(a[1], Tracks)
-				&& inRange(a[2], SeqSteps) && inRange(a[3], 128))
-				edits.push_back(std::move(m));
-			else if(m.address == "/lockstep/mute" && a.size() == 2 && inRange(a[0], Tracks) && inRange(a[1], 2))
-				edits.push_back(std::move(m));
-			else if(m.address == "/lockstep/track" && a.size() == 1 && inRange(a[0], Tracks))
-				setShownTrack(a[0]);
-			// A pattern asked for (ticket 25), as the editor asks: Pattern set as an edit, from the end of the one
-			// playing
-			else if(m.address == "/lockstep/pattern" && a.size() == 1 && inRange(a[0], SeqPatterns))
-			{
-				m_pattern->beginChangeGesture();
-				*m_pattern = a[0] + 1;
-				m_pattern->endChangeGesture();
-			}
-			else if(m.address == "/lockstep/live" && a.size() == 1 && inRange(a[0], 2))
-				setLive(a[0] != 0);
-			// A step held or let go (ticket 24): while one is held, the relays turned lock it
-			else if(m.address == "/lockstep/hold" && a.size() == 4 && inRange(a[0], SeqPatterns)
-				&& inRange(a[1], Tracks) && inRange(a[2], SeqSteps) && inRange(a[3], 2))
-			{
-				const std::array<int, 3> h{a[0], a[1], a[2]};
-				const auto at = std::find(m_pushHolds.begin(), m_pushHolds.end(), h);
-				if(a[3] && at == m_pushHolds.end())
-					m_pushHolds.push_back(h);
-				else if(!a[3] && at != m_pushHolds.end())
-					m_pushHolds.erase(at);
-			}
+			m_pattern->beginChangeGesture();
+			*m_pattern = asks.pattern + 1;
+			m_pattern->endChangeGesture();
 		}
-		// A companion silent past a few of its hellos (every 2 s) let go of what it held, whatever was lost on the way
-		if(juce::Time::getMillisecondCounter() - m_pushHelloAt > HoldTimeout)
-			m_pushHolds.clear();
-		// Only a step held on the Track shown, whose parameters the relays turn, keeps them from the Kit
-		const int shown = shownTrack();
-		m_holding.store(std::any_of(m_pushHolds.begin(), m_pushHolds.end(),
-			[&](const std::array<int, 3>& _h) { return _h[1] == shown; }), std::memory_order_release);
-		// The steps a relay locked, so that a short press there keeps its trig
-		for(const auto& [pattern, track, step] : m_pushLocked)
-			m_pushLink->send({"/lockstep/locked", {pattern, track, step}});
-		m_pushLocked.clear();
-		if(!edits.empty())
+		if(asks.live >= 0)
+			setLive(asks.live != 0);
+		if(!asks.edits.empty())
 			editSequencer([&](Sequencer& _s)
 			{
-				for(const auto& m : edits)
+				for(const auto& m : asks.edits)
 				{
 					const auto& a = m.args;
 					if(m.address == "/lockstep/mute")
@@ -1312,58 +1270,19 @@ namespace elektron::drums
 				}
 			});
 
-		// What its pads show, sent when it changes
-		const int pattern = currentPattern(), track = shownTrack();
-		const auto& p = m_edited->pattern(pattern);
-		// Each Track: 2 muted, 1 with a trig in its length in the pattern playing, else 0
-		std::vector<int> tracks;
-		for(int t = 0; t < Tracks; ++t)
-		{
-			bool trigs = false;
-			for(int s = 0; s < p.trackLength[static_cast<size_t>(t)] && !trigs; ++s)
-				trigs = p.step(t, s).trig;
-			tracks.push_back(m_edited->mute(t) ? 2 : trigs ? 1 : 0);
-		}
-		if(resend || tracks != m_pushTracks)
-		{
-			m_pushLink->send({"/lockstep/tracks", tracks});
-			m_pushTracks = std::move(tracks);
-		}
-		// The pattern playing, the one asked for (-1 none), LIVE on or not, then each pattern: 1 with a trig, else 0
-		std::vector<int> patterns{pattern, askedPattern(), live() ? 1 : 0};
-		for(int i = 0; i < SeqPatterns; ++i)
-		{
-			const auto& q = m_edited->pattern(i);
-			bool trigs = false;
-			for(int t = 0; t < Tracks && !trigs; ++t)
-				for(int s = 0; s < q.trackLength[static_cast<size_t>(t)] && !trigs; ++s)
-					trigs = q.step(t, s).trig;
-			patterns.push_back(trigs ? 1 : 0);
-		}
-		if(resend || patterns != m_pushPatterns)
-		{
-			m_pushLink->send({"/lockstep/patterns", patterns});
-			m_pushPatterns = std::move(patterns);
-		}
-		std::vector<int> view{pattern, track, p.trackLength[static_cast<size_t>(track)]};
-		for(int s = 0; s < PadSteps; ++s)
-		{
-			const auto& step = p.step(track, s);
-			view.push_back(step.trig ? step.velocity : 0);
-		}
-		if(resend || view != m_pushView)
-		{
-			m_pushLink->send({"/lockstep/view", view});
-			m_pushView = std::move(view);
-		}
-		int play = playingStep(track);
-		if(play >= PadSteps)
-			play = -1;
-		if(resend || play != m_pushPlay)
-		{
-			m_pushLink->send({"/lockstep/play", {play}});
-			m_pushPlay = play;
-		}
+		PushCompanion::Now now;
+		now.sequencer = m_edited.get();
+		now.pattern = currentPattern();
+		now.asked = askedPattern();
+		now.track = shownTrack();
+		now.playing = playingStep(now.track);
+		now.live = live();
+		now.ms = juce::Time::getMillisecondCounter();
+		m_companion.send(now, out);
+		// Only a step held on the Track shown, whose parameters the relays turn, keeps them from the Kit
+		m_holding.store(m_companion.holding(now.track), std::memory_order_release);
+		for(const auto& m : out)
+			m_pushLink->send(m);
 	}
 
 	bool Processor::loadSample(const int _track, const juce::File& _file, juce::String& _error)
@@ -2192,7 +2111,7 @@ namespace elektron::drums
 		// starts, and are left to the turns while it lasts; they reach the host as edits as a hold starts and ends, so
 		// that Push shows them
 		const std::array<int, 3>* hold = nullptr;
-		for(const auto& h : m_pushHolds)
+		for(const auto& h : m_companion.holds())
 			if(h[1] == shown)
 			{
 				hold = &h;

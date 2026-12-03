@@ -1,7 +1,7 @@
 # Les familles de machines dans l'Engine : mesurer d'abord
 
 Type: AFK
-Status: ready-for-agent
+Status: done (2026-12-03), sans interface : voir Fait
 Blocked by: aucun
 
 ## Quoi
@@ -16,6 +16,16 @@ calcule le rang d'une famille en soustrayant la taille des autres. FM DRUMS (be1
 - Une interface de famille (régler, rendre, se taire, nombre de machines, défauts) seulement si elle ne coûte rien au
   fil audio, mesuré : le pire kit et `edDrumsEngineTest` avant et après. Les voies SSE du Syntakt ne se découpent pas
   par Track : la famille garde ses voies.
+
+## Fait (2026-12-03)
+
+- `Engine::playKnob` : la chaîne qui donne une Machine à la voix de sa famille (chemin du Syntakt, OPEN DRUM, SOPHIE,
+  analogiques), en un seul endroit ; `setParameter` et le LFO l'appellent.
+- Pas d'interface de famille, sans la mesurer : les familles ne sont pas des voix par Track. Les machines du Syntakt,
+  FM DRUMS et le grain CLEAN du Sampler partagent les voies SSE d'un même bloc (`onLanes`, `syntaktPath`), les
+  Machinedrum les 16 voix du port (`prepareBlock`) ; une interface par Track couperait ces voies, une par famille
+  garderait les mêmes tests de famille au routage. Les rangs des familles dans la liste des machines (soustractions de
+  `Processor.h`) restent : la liste est construite dans cet ordre, une table ne dirait rien de plus.
 
 ## Critère de fin
 

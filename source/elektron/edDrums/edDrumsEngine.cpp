@@ -844,6 +844,12 @@ namespace elektron::drums
 		// The Machinedrum voice always, the Sampler's on its CLEAN grain too, idle: it plays again as it stands at a return
 		if(t.machine.family == Family::Machinedrum)
 			m_mdTracks[static_cast<size_t>(_track)].knob(static_cast<size_t>(_index), _value);
+		playKnob(_track, _index);
+	}
+
+	void Engine::playKnob(const int _track, const int _index)
+	{
+		const auto& t = m_tracks[static_cast<size_t>(_track)];
 		if(syntaktPath(t))
 			playSyntakt(_track, _index);
 		else if(t.machine.family == Family::OpenDrum)
@@ -1036,14 +1042,7 @@ namespace elektron::drums
 					continue;
 				if(t.machine.family == Family::Machinedrum)
 					m_mdTracks[static_cast<size_t>(_track)].modulate(static_cast<size_t>(index), offset);
-				if(syntaktPath(t))
-					playSyntakt(_track, index);
-				else if(t.machine.family == Family::OpenDrum)
-					playOpenDrum(_track, index);
-				else if(t.machine.family == Family::Sophie)
-					playSophie(_track, index);
-				else if(isAnalog(t.machine.family))
-					playAnalog(_track, index);
+				playKnob(_track, index);
 			}
 			else if(target == LfoTarget::Level)
 			{

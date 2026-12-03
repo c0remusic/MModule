@@ -510,6 +510,10 @@ namespace elektron::drums
 		void modulate(uint32_t _tracks, double _seconds);
 		// Machine _slot + 1 of a Syntakt Track to what plays it: its voice's index, or the OVERDRIVE stage
 		void playSyntakt(int _track, int _slot);
+		// Machine _index (a knob turned, an LFO's move) to the voice of the Track's family that reads it as it plays:
+		// the Syntakt's path, OPEN DRUM, SOPHIE, the analog machines (the Machinedrum's takes it before, as a knob or a
+		// modulation)
+		void playKnob(int _track, int _index);
 		void setOver(int _track, int _word);
 		// The ROM player's retrigger time word for the Track's REPEAT GAP in note values at m_tempo, or none
 		void applyRepeatNote(int _track);

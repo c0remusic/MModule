@@ -9,7 +9,8 @@ project(edDrumsPlugin VERSION ${CMAKE_PROJECT_VERSION})
 set(SOURCES edDrumsProcessor.cpp edDrumsProcessor.h edDrumsParameters.cpp edDrumsParameters.h edDrumsSampleFiles.cpp
 	edDrumsSampleFiles.h edDrumsSampleLibrary.cpp edDrumsSampleLibrary.h edDrumsKits.cpp edDrumsKits.h
 	edDrumsTrackSounds.cpp edDrumsTrackSounds.h edDrumsLockerImport.cpp edDrumsLockerImport.h edDrumsMachineFiles.cpp edDrumsMachineFiles.h edDrumsNames.cpp edDrumsNames.h
-	edDrumsLocks.cpp edDrumsLocks.h edDrumsPushLink.cpp edDrumsPushLink.h)
+	edDrumsLocks.cpp edDrumsLocks.h edDrumsPushLink.cpp edDrumsPushLink.h edDrumsPushCompanion.cpp
+	edDrumsPushCompanion.h)
 
 juce_add_plugin(edDrumsPlugin
 	COMPANY_NAME "c0remusic"
@@ -83,6 +84,15 @@ if(BUILD_TESTING)
 	add_test(NAME edDrumsPushLinkTest COMMAND edDrumsPushLinkTest)
 	set_tests_properties(edDrumsPushLinkTest PROPERTIES TIMEOUT 60)
 	set_property(TARGET edDrumsPushLinkTest PROPERTY FOLDER "Elektron/test")
+
+	# The companion's protocol without a socket or a Processor
+	add_executable(edDrumsPushCompanionTest edDrumsPushCompanionTest.cpp edDrumsPushCompanion.cpp edDrumsPushCompanion.h
+		edDrumsPushLink.cpp edDrumsPushLink.h)
+	target_link_libraries(edDrumsPushCompanionTest PRIVATE edDrums juce_plugin_modules)
+	target_compile_definitions(edDrumsPushCompanionTest PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1)
+	add_test(NAME edDrumsPushCompanionTest COMMAND edDrumsPushCompanionTest)
+	set_tests_properties(edDrumsPushCompanionTest PROPERTIES TIMEOUT 60)
+	set_property(TARGET edDrumsPushCompanionTest PROPERTY FOLDER "Elektron/test")
 
 	# The host's transport, the frozen IDs, every parameter against the engine, the state (GEARMULATOR_MD_FIRMWARE_BIN:
 	# exit 77 without it)

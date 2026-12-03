@@ -17,6 +17,7 @@
 #include "edDrumsLockerImport.h"
 #include "edDrumsLocks.h"
 #include "edDrumsParameters.h"
+#include "edDrumsPushCompanion.h"
 #include "edDrumsPushLink.h"
 #include "edDrumsSampleLibrary.h"
 #include "edDrumsSequencer.h"
@@ -770,16 +771,11 @@ namespace elektron::drums
 		PushHello m_pushHello;
 		std::atomic<int> m_pushHelloPort{0};
 		std::unique_ptr<PushLink> m_pushLink;
-		std::vector<int> m_pushView, m_pushTracks, m_pushPatterns;
-		// The steps the companion holds (ticket 24: pattern, Track, step), whose Locks the relays turn while any is
-		// held, which the audio thread reads; the steps given a Lock since the companion was last told; the hold the
-		// relays last showed, -1 for none
-		std::vector<std::array<int, 3>> m_pushHolds, m_pushLocked;
+		// Its protocol: the steps it holds (ticket 24), whose Locks the relays turn while one of the Track shown is
+		// held, which the audio thread reads (m_holding); the hold the relays last showed, -1 for none
+		PushCompanion m_companion;
 		std::atomic<bool> m_holding{false};
 		int m_relaysHold = -1;
-		juce::uint32 m_pushHelloAt = 0;				// the companion's last hello, in ms
-		static constexpr juce::uint32 HoldTimeout = 5000;
-		int m_pushPlay = -2;
 		std::atomic<uint32_t> m_liveTracks{0};
 		std::atomic<uint32_t> m_hostNotes{0};
 		std::array<std::atomic<float>, Outputs> m_outputPeak{};
