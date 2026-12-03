@@ -613,7 +613,7 @@ namespace elektron::drums
 		std::array<md::voice::Track, Tracks> m_mdTracks;
 		std::unique_ptr<md::voice::Shared> m_shared;
 		// The ROM player's bank: the Library's, then from SamplerAddr a slot of Sample::SlotWords per Track
-		std::vector<uint32_t> m_directory, m_bankData;
+		std::vector<uint32_t> m_directory, m_slots;
 		md::voice::RomBank m_bank;
 		std::vector<md::voice::Voice> m_voices;
 		uint32_t m_mdMask = 0;			// the Tracks on a Machinedrum machine

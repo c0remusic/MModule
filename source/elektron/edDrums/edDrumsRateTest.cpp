@@ -1065,7 +1065,7 @@ namespace
 		for(const double rate : Rates)
 		{
 			Sequencer s;
-			s.pattern(0).setTrig(0, 5, true);
+			s.editPattern(0).setTrig(0, 5, true);
 			Transport t;
 			t.playing = true;
 			t.bpm = 123;

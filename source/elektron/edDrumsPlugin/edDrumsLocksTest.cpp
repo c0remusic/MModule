@@ -170,7 +170,7 @@ namespace
 		const auto lap = [&](const std::function<void(Pattern&)>& _set, const std::string& _what)
 		{
 			Sequencer seq;
-			auto& p = seq.pattern(seq.currentPattern());
+			auto& p = seq.editPattern(seq.currentPattern());
 			_set(p);
 			Locks locks;
 			locks.setTargets(targets());

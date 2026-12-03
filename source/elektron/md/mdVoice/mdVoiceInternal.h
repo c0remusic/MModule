@@ -354,6 +354,8 @@ namespace md::voice
 			return bank->directory[addr - RomBank::DirectoryAddr] & 0xffffff;
 		if(bank && addr - RomBank::DataAddr < bank->dataWords)
 			return bank->data[addr - RomBank::DataAddr] & 0xffffff;
+		if(bank && addr - bank->slotsAddr < bank->slotsWords)
+			return bank->slots[addr - bank->slotsAddr] & 0xffffff;
 		if(const auto* e12 = _c.shared.e12; e12 && addr - E12Bank::Addr < E12Bank::Words)
 			return e12[addr - E12Bank::Addr] & 0xffffff;
 		if(const auto* pi = _c.shared.pi)

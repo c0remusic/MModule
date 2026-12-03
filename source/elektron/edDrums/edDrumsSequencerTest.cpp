@@ -132,7 +132,7 @@ namespace
 			auto run = [&](const int _block)
 			{
 				Sequencer s;
-				Pattern& p = s.pattern(0);
+				Pattern& p = s.editPattern(0);
 				for(int i = 0; i < 16; i += 4)
 					p.setTrig(0, i, true, 100 + i);
 				for(int i = 0; i < 16; ++i)
@@ -163,7 +163,7 @@ namespace
 		std::printf("scale and length per Track\n");
 		const double bpm = 120, sr = 48000;
 		Sequencer s;
-		Pattern& p = s.pattern(0);
+		Pattern& p = s.editPattern(0);
 		p.trackLength[2] = 3;
 		p.trackScale[2] = StepScale::Two;
 		p.setTrig(2, 0, true);
@@ -199,7 +199,7 @@ namespace
 		const double bpm = 120, sr = 44100;
 		{
 			Sequencer s;
-			Pattern& p = s.pattern(0);
+			Pattern& p = s.editPattern(0);
 			p.swing = 75;
 			for(int i = 0; i < 16; ++i)
 				p.setTrig(0, i, true);
@@ -210,15 +210,15 @@ namespace
 			check(ok, "swing 75 %: odd steps half a step late (step 1 at " + std::to_string(r[1].sample) + ", straight "
 				+ std::to_string(expected(0.25L, bpm, sr)) + ")");
 			Sequencer straight;
-			straight.pattern(0).swing = 50;
+			straight.editPattern(0).swing = 50;
 			for(int i = 0; i < 16; ++i)
-				straight.pattern(0).setTrig(0, i, true);
+				straight.editPattern(0).setTrig(0, i, true);
 			const Recs r50 = render(straight, bpm, sr, 512, samplesOf(4, bpm, sr));
 			check(r50[1].sample == expected(0.25L, bpm, sr) && r50[1].sample < r[1].sample, "swing 50 % is straight");
 		}
 		{
 			Sequencer s;
-			Pattern& p = s.pattern(0);
+			Pattern& p = s.editPattern(0);
 			p.setTrig(0, 0, true);
 			p.step(0, 0).timing = -12;			// before the pattern's start: it sounds at the start
 			p.setTrig(0, 4, true);
@@ -245,7 +245,7 @@ namespace
 		std::printf("ratchets\n");
 		const double bpm = 120, sr = 44100;
 		Sequencer s;
-		Pattern& p = s.pattern(0);
+		Pattern& p = s.editPattern(0);
 		p.setTrig(0, 0, true, 100);
 		p.step(0, 0).ratchets = 4;
 		p.step(0, 0).ratchetVelocity = -10;
@@ -278,10 +278,10 @@ namespace
 		std::printf("a small forward drift of the host's position\n");
 		const double sr = 44100;
 		Sequencer s;
-		s.pattern(0).masterLength = 12;
-		s.pattern(0).setTrig(0, 0, true, 50);
-		s.pattern(1).setTrig(0, 0, true, 77);
-		s.pattern(1).setTrig(0, 8, true, 77);
+		s.editPattern(0).masterLength = 12;
+		s.editPattern(0).setTrig(0, 0, true, 50);
+		s.editPattern(1).setTrig(0, 0, true, 77);
+		s.editPattern(1).setTrig(0, 8, true, 77);
 		// Pattern 0 (3 quarters), then pattern 1 from 3: its Hits at 3, 5, 7, 9, 11. The tempo goes from 120 to 130 BPM
 		// halfway through the block at 3.48 quarters, which the next block's position shows (a drift of ~20 samples)
 		constexpr int Block = 512;
@@ -332,7 +332,7 @@ namespace
 
 		{
 			Sequencer s;
-			Pattern& p = s.pattern(0);
+			Pattern& p = s.editPattern(0);
 			p.setTrig(0, 0, true);
 			p.step(0, 0).condition = {ConditionKind::Ratio, 1, 2};
 			p.setTrig(1, 0, true);
@@ -358,7 +358,7 @@ namespace
 			{
 				Sequencer s;
 				s.setSeed(_seed);
-				Pattern& p = s.pattern(0);
+				Pattern& p = s.editPattern(0);
 				for(int i = 0; i < 16; ++i)
 				{
 					p.setTrig(0, i, true);
@@ -379,7 +379,7 @@ namespace
 		{
 			// Pre, NotPre and Nei read earlier decisions
 			Sequencer s;
-			Pattern& p = s.pattern(0);
+			Pattern& p = s.editPattern(0);
 			p.setTrig(0, 0, true);
 			p.step(0, 0).condition = {ConditionKind::Probability, 50, 0};
 			p.setTrig(0, 1, true);
@@ -415,7 +415,7 @@ namespace
 		}
 		{
 			Sequencer s;
-			Pattern& p = s.pattern(0);
+			Pattern& p = s.editPattern(0);
 			p.setTrig(0, 0, true);
 			p.step(0, 0).condition = {ConditionKind::Fill, 0, 0};
 			p.setTrig(1, 0, true);
@@ -427,7 +427,7 @@ namespace
 			s.setFill(false);
 			const Recs off = render(s, bpm, sr, 512, samplesOf(12, bpm, sr));
 			Sequencer s2;
-			s2.pattern(0) = s.pattern(0);
+			s2.editPattern(0) = s.editPattern(0);
 			s2.setFill(true);
 			const Recs on = render(s2, bpm, sr, 512, samplesOf(12, bpm, sr));
 			check(ofTrack(off, 0).empty() && ofTrack(off, 1).size() == 3 && ofTrack(on, 0).size() == 3 && ofTrack(on, 1).empty(),
@@ -441,7 +441,7 @@ namespace
 		std::printf("locks\n");
 		const double bpm = 120, sr = 44100;
 		Sequencer s;
-		Pattern& p = s.pattern(0);
+		Pattern& p = s.editPattern(0);
 		p.setTrig(3, 2, true, 80);
 		p.setLock(3, 2, 5, 0.25f);
 		p.setLock(3, 6, 1, 0.5f);				// no trig: a lock without note
@@ -479,10 +479,10 @@ namespace
 		auto run = [&](const int _block)
 		{
 			Sequencer s;
-			s.pattern(0).setTrig(0, 0, true, 100);
-			s.pattern(0).setTrig(0, 8, true, 100);
-			s.pattern(1).masterLength = 8;
-			s.pattern(1).setTrig(0, 0, true, 77);
+			s.editPattern(0).setTrig(0, 0, true, 100);
+			s.editPattern(0).setTrig(0, 8, true, 100);
+			s.editPattern(1).masterLength = 8;
+			s.editPattern(1).setTrig(0, 0, true, 77);
 			const int64_t askAt = samplesOf(1.3, bpm, sr);
 			return render(s, bpm, sr, _block, samplesOf(12, bpm, sr), 0,
 				[&](const int64_t _at) { if(_at <= askAt && askAt < _at + _block) s.requestPattern(1); });
@@ -504,7 +504,7 @@ namespace
 		auto make = [](Sequencer& _s)
 		{
 			for(int i = 0; i < 16; ++i)
-				_s.pattern(0).setTrig(0, i, true, 10 + i);
+				_s.editPattern(0).setTrig(0, i, true, 10 + i);
 		};
 		const int64_t block = 4096;
 		{
@@ -565,7 +565,7 @@ namespace
 		std::printf("stopped transport\n");
 		Sequencer s;
 		for(int i = 0; i < 16; ++i)
-			s.pattern(0).setTrig(0, i, true);
+			s.editPattern(0).setTrig(0, i, true);
 		int events = 0;
 		Transport t;
 		t.playing = false;
@@ -590,7 +590,7 @@ namespace
 		std::printf("mutes, copy, clear\n");
 		const double bpm = 120, sr = 44100;
 		Sequencer s;
-		Pattern& p = s.pattern(0);
+		Pattern& p = s.editPattern(0);
 		p.setTrig(0, 0, true);
 		p.setTrig(0, 4, true);
 		p.setLock(0, 4, 3, 0.5f);
@@ -620,7 +620,7 @@ namespace
 		auto run = [&](const int _block)
 		{
 			Sequencer s;
-			Pattern& p = s.pattern(0);
+			Pattern& p = s.editPattern(0);
 			p.setTrig(0, 0, true);
 			p.step(0, 0).note = 48;
 			p.step(0, 0).gate = 4;			// half a step
@@ -644,8 +644,8 @@ namespace
 		check(sameWhateverBlock(run, r), "notes and gates identical at every block size");
 
 		Sequencer s;
-		s.pattern(0).setTrig(2, 0, true);
-		s.pattern(0).step(2, 0).gate = 128;
+		s.editPattern(0).setTrig(2, 0, true);
+		s.editPattern(0).step(2, 0).gate = 128;
 		render(s, bpm, sr, 512, 2048);
 		Transport stopped;
 		stopped.length = 512;
@@ -659,7 +659,7 @@ namespace
 		std::printf("solo\n");
 		Sequencer s;
 		for(int t = 0; t < 3; ++t)
-			s.pattern(0).setTrig(t, 0, true);
+			s.editPattern(0).setTrig(t, 0, true);
 		s.setSolo(1, true);
 		const Recs soloed = render(s, 120, 44100, 512, 1024);
 		check(soloed.size() == 1 && soloed[0].track == 1, "Track 1 soloed plays alone");
@@ -673,15 +673,15 @@ namespace
 		const double bpm = 120, sr = 44100;
 		const auto make = [](Sequencer& _s)
 		{
-			Pattern& a = _s.pattern(0);
+			Pattern& a = _s.editPattern(0);
 			a.masterLength = 4;
 			a.setTrig(0, 0, true, 10);
 			a.setTrig(0, 1, true, 11);
 			a.step(0, 1).condition = {ConditionKind::Fill, 0, 0};
-			Pattern& b = _s.pattern(1);
+			Pattern& b = _s.editPattern(1);
 			b.masterLength = 8;
 			b.setTrig(0, 0, true, 20);
-			_s.pattern(2).setTrig(0, 0, true, 30);
+			_s.editPattern(2).setTrig(0, 0, true, 30);
 			_s.setChain({{0, 2, true}, {1, 1, false}});		// 2 + 2 quarters, looping
 			_s.requestChain();
 		};
@@ -725,9 +725,9 @@ namespace
 		std::printf("a pattern of 128 steps\n");
 		const double bpm = 120, sr = 44100;
 		Sequencer s;
-		s.pattern(0).masterLength = 128;
-		s.pattern(0).setTrig(0, 0, true, 50);
-		s.pattern(1).setTrig(0, 0, true, 60);
+		s.editPattern(0).masterLength = 128;
+		s.editPattern(0).setTrig(0, 0, true, 50);
+		s.editPattern(1).setTrig(0, 0, true, 60);
 		const Recs r = render(s, bpm, sr, 512, samplesOf(36, bpm, sr), 0,
 			[&](const int64_t _at) { if(_at == 512) s.requestPattern(1); });
 		bool ok = r.size() == 9;
@@ -743,7 +743,7 @@ namespace
 		std::printf("the common length's automatic mode\n");
 		const double bpm = 120, sr = 44100;
 		Sequencer s;
-		Pattern& p = s.pattern(0);
+		Pattern& p = s.editPattern(0);
 		p.masterLength = Pattern::AutoLength;
 		check(p.length() == 16, "16 Tracks of 16 at 1x: 16, got " + std::to_string(p.length()));
 		p.trackLength[0] = 12;		// Hits at 0, 3 quarters, then the pattern's restart
@@ -772,7 +772,7 @@ namespace
 	{
 		std::printf("LIVE: the step nearest a note\n");
 		Sequencer s;
-		s.pattern(0).setTrig(0, 0, true);
+		s.editPattern(0).setTrig(0, 0, true);
 		int step = -1, timing = 0;
 		check(!s.nearestStep(0, 0.3, step, timing), "nothing while stopped");
 		render(s, 120, 44100, 512, 512);
@@ -791,7 +791,7 @@ namespace
 		const double bpm = 123, sr = 44100;
 		const auto make = [](Sequencer& _s)
 		{
-			Pattern& p = _s.pattern(0);
+			Pattern& p = _s.editPattern(0);
 			p.swing = 60;
 			for(int i = 0; i < 16; i += 4)
 				p.setTrig(0, i, true, 100);
@@ -816,7 +816,7 @@ namespace
 			p.trackLength[4] = 5;
 			p.trackScale[4] = StepScale::ThreeQuarters;
 			p.setTrig(4, 1, true, 70);
-			_s.pattern(1).setTrig(5, 0, true, 60);
+			_s.editPattern(1).setTrig(5, 0, true, 60);
 			_s.setSeed(0x5eed);
 		};
 		const int64_t total = samplesOf(14, bpm, sr);
@@ -930,7 +930,7 @@ namespace
 	{
 		std::printf("cost\n");
 		Sequencer s;
-		Pattern& p = s.pattern(0);
+		Pattern& p = s.editPattern(0);
 		for(int t = 0; t < 16; ++t)
 		{
 			p.trackScale[t] = StepScale::Two;
@@ -963,9 +963,28 @@ namespace
 	}
 }
 
+namespace
+{
+	// The patterns shared between copies until one is edited: an edit after copyEdits leaves the copy as it was, and
+	// a copy of an unedited sequencer holds no pattern of its own
+	void testSharedPatterns()
+	{
+		Sequencer a;
+		a.editPattern(0).setTrig(0, 0, true);
+		Sequencer b;
+		b.copyEdits(a);
+		const bool shared = &a.pattern(0) == &b.pattern(0) && &a.pattern(5) == &b.pattern(5);
+		a.editPattern(0).setTrig(0, 1, true);
+		check(shared && &a.pattern(0) != &b.pattern(0) && a.pattern(0).step(0, 1).trig && !b.pattern(0).step(0, 1).trig
+			&& b.pattern(0).step(0, 0).trig && &a.pattern(5) == &b.pattern(5),
+			"patterns shared by a copy until one is edited, the edit the editor's alone");
+	}
+}
+
 int main()
 {
 	setvbuf(stdout, nullptr, _IONBF, 0);
+	testSharedPatterns();
 	testGrid();
 	testScaleLength();
 	testSwingMicroTiming();

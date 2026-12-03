@@ -260,7 +260,7 @@ namespace
 		{
 			processor.editSequencer([&](Sequencer& _s)
 			{
-				auto& p = _s.pattern(_s.currentPattern());
+				auto& p = _s.editPattern(_s.currentPattern());
 				p.clearTrack(0);
 				_set(p);
 			});
@@ -347,7 +347,7 @@ namespace
 		auto* type = processor.parameter("t01_flt_type");
 		processor.editSequencer([&](Sequencer& _s)
 		{
-			auto& p = _s.pattern(_s.currentPattern());
+			auto& p = _s.editPattern(_s.currentPattern());
 			p.clearTrack(0);
 			p.setLock(0, 3, lockOf(type), 2);
 			p.setTrig(0, 8, true);
@@ -363,7 +363,7 @@ namespace
 		auto* note = processor.parameter("t01_note");
 		processor.editSequencer([&](Sequencer& _s)
 		{
-			auto& p = _s.pattern(_s.currentPattern());
+			auto& p = _s.editPattern(_s.currentPattern());
 			p.clearTrack(0);
 			p.setTrig(0, 2, true);
 			p.step(0, 2).note = 72;
@@ -605,7 +605,7 @@ namespace
 		_processor.editSequencer([&](Sequencer& _s)
 		{
 			for(int i = 0; i < 3; ++i)
-				_s.pattern(_s.currentPattern()).setLock(0, 4 + i, static_cast<uint16_t>(
+				_s.editPattern(_s.currentPattern()).setLock(0, 4 + i, static_cast<uint16_t>(
 					_processor.parameter("t01_m" + juce::String(i + 1))->getParameterIndex()), 30.0f);
 		});
 		_editor.showPage(Editor::Page::Seq);
@@ -692,7 +692,7 @@ namespace
 					return false;
 			return true;
 		};
-		_processor.editSequencer([](Sequencer& _s) { _s.pattern(_s.currentPattern()).clearTrack(0); });
+		_processor.editSequencer([](Sequencer& _s) { _s.editPattern(_s.currentPattern()).clearTrack(0); });
 		_editor.showTrack(0);
 		_editor.showPage(Editor::Page::Seq);
 		_editor.showSeqTab(0);
@@ -798,7 +798,7 @@ namespace
 		// each of them, a Lock without a note where there is no trig, FREQ itself unchanged
 		_processor.editSequencer([](Sequencer& _s)
 		{
-			auto& p = _s.pattern(_s.currentPattern());
+			auto& p = _s.editPattern(_s.currentPattern());
 			p.clearTrack(0);
 			p.setTrig(0, 2, true);
 		});
@@ -832,7 +832,7 @@ namespace
 		drag(_editor, _editor.cellArea("t01_flt_freq").getCentre(), {freqWas < 0.5f ? 50 : -50, 0});
 		check(freq->getValue() != freqWas && st(2).lockCount == locksBefore, "out of the edit, a drag on FREQ moves FREQ");
 		freq->setValueNotifyingHost(freqWas);
-		_processor.editSequencer([](Sequencer& _s) { _s.pattern(_s.currentPattern()).clearTrack(0); });
+		_processor.editSequencer([](Sequencer& _s) { _s.editPattern(_s.currentPattern()).clearTrack(0); });
 		_editor.tick();
 	}
 
@@ -887,8 +887,8 @@ namespace
 		const int pattern = processor.currentPattern();
 		processor.editSequencer([&](Sequencer& _s)
 		{
-			_s.pattern(pattern).masterLength = 48;
-			_s.pattern(pattern).trackLength[3] = 20;
+			_s.editPattern(pattern).masterLength = 48;
+			_s.editPattern(pattern).trackLength[3] = 20;
 		});
 		editor.showPage(Editor::Page::Seq);
 		editor.tick();
@@ -1893,7 +1893,7 @@ namespace
 				snapshot(editor, _folder.getChildFile("seq-sample-layer-lane.png"));
 				processor.editSequencer([](Sequencer& _s)
 				{
-					auto& p = _s.pattern(_s.currentPattern());
+					auto& p = _s.editPattern(_s.currentPattern());
 					p.removeLock(0, 6, SampleLock);
 					p.removeLock(0, 6, SampleLayerLock);
 				});
@@ -1932,7 +1932,7 @@ namespace
 					"on Track 2, it locks the layer's");
 				processor.editSequencer([](Sequencer& _s)
 				{
-					auto& p = _s.pattern(_s.currentPattern());
+					auto& p = _s.editPattern(_s.currentPattern());
 					p.removeLock(0, 9, SampleLock);
 					p.removeLock(1, 9, SampleLayerLock);
 				});
@@ -2395,7 +2395,7 @@ namespace
 			};
 			processor.editSequencer([](Sequencer& _s)
 			{
-				auto& p = _s.pattern(_s.currentPattern());
+				auto& p = _s.editPattern(_s.currentPattern());
 				for(int s = 0; s < SeqSteps; ++s)
 					while(p.step(0, s).lockCount)
 						p.removeLock(0, s, p.locks(0, s)[0].parameter);
@@ -2465,7 +2465,7 @@ namespace
 			// Locks to draw: RESO on trigs 5 and 9, 5 sliding to 9; the filter's TYPE on 9
 			processor.editSequencer([&](Sequencer& _s)
 			{
-				auto& p = _s.pattern(_s.currentPattern());
+				auto& p = _s.editPattern(_s.currentPattern());
 				for(const int t : {0, 4, 8, 12})
 					p.setTrig(0, t, true);
 				p.step(0, 4).slide = true;
@@ -2503,9 +2503,9 @@ namespace
 			{
 				for(int t = 0; t < 6; ++t)
 					for(int i = t % 3; i < 16; i += 3 + t)
-						_s.pattern(_s.currentPattern()).setTrig(t, i, true, 60 + 10 * t);
-				_s.pattern(_s.currentPattern()).trackLength[2] = 12;
-				_s.pattern(5).setTrig(0, 0, true);
+						_s.editPattern(_s.currentPattern()).setTrig(t, i, true, 60 + 10 * t);
+				_s.editPattern(_s.currentPattern()).trackLength[2] = 12;
+				_s.editPattern(5).setTrig(0, 0, true);
 				_s.setChain({{0, 2, false}, {5, 1, true}});
 				_s.setMute(4, true);
 			});

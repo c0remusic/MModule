@@ -1455,7 +1455,7 @@ namespace elektron::drums
 	void Editor::editPattern(const std::function<void(Pattern&)>& _edit)
 	{
 		const int current = m_processor.currentPattern();
-		m_processor.editSequencer([&](Sequencer& _s) { _edit(_s.pattern(current)); });
+		m_processor.editSequencer([&](Sequencer& _s) { _edit(_s.editPattern(current)); });
 		// Detail draws its lanes as the pattern has them at once, a drag's edits too, before the release lays it out
 		if(m_page == Page::Seq)
 			m_lines = lockLineList();

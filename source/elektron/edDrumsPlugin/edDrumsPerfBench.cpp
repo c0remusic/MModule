@@ -167,6 +167,23 @@ namespace
 			}
 			std::printf("a preview: %.2f ms to make its engine, %.2f ms with a Hit of Track 1 rendered\n", build,
 				usSince(rendered) / 10000);
+			const double before = privateMb();
+			{
+				Engine engine(*library);
+				std::printf("an engine: %.1f MB\n", privateMb() - before);
+			}
+		}
+		{
+			// The sequencer: what a copy holds, and what an edit's copy for the audio thread costs (publishSequencer)
+			Host edited;
+			const auto& from = edited.processor.sequencer();
+			const double before = privateMb();
+			auto copy = std::make_unique<Sequencer>();
+			const auto copied = Clock::now();
+			for(int i = 0; i < 20; ++i)
+				copy->copyEdits(from);
+			std::printf("a sequencer: %.1f MB a copy with the factory's patterns, %.2f ms an edit's copy\n",
+				privateMb() - before, usSince(copied) / 20000);
 		}
 		auto host = std::make_unique<Host>();
 		const double withProcessor = privateMb();

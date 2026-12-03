@@ -35,6 +35,10 @@ namespace md::voice
 		const uint32_t* directory = nullptr;	// DirectoryWords words
 		const uint32_t* data = nullptr;
 		size_t dataWords = 0;
+		// Words above the data, at slotsAddr, held apart (a caller's own samples beside a bank it shares), none if 0
+		const uint32_t* slots = nullptr;
+		uint32_t slotsAddr = 0;
+		size_t slotsWords = 0;
 	};
 
 	// The E12 machines' samples, 24-bit words of the voice program in the flash image (spec 11.4: its owner imports them,

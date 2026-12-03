@@ -1546,10 +1546,10 @@ namespace
 			onDrum(*p);
 			p->editSequencer([&](Sequencer& _s)
 			{
-				_s.pattern(0).setTrig(0, 0, true);
-				_s.pattern(0).setTrig(0, 4, true);
+				_s.editPattern(0).setTrig(0, 0, true);
+				_s.editPattern(0).setTrig(0, 4, true);
 				if(p == &locked)
-					_s.pattern(0).setLock(0, 4, indexOf(*p, "t01_m17"), 5);
+					_s.editPattern(0).setLock(0, 4, indexOf(*p, "t01_m17"), 5);
 			});
 		}
 		require(whole(plain(find(unlocked, "t01_m17"))) == all[16], "Machine 17 not at the voice's default");
@@ -1793,7 +1793,7 @@ namespace
 		const int level = indexOf(locked, "t03_layer_level");
 		locked.editSequencer([&](Sequencer& _s)
 		{
-			auto& p = _s.pattern(0);
+			auto& p = _s.editPattern(0);
 			p.setTrig(2, 0, true);
 			p.setLock(2, 0, level, 0);
 			p.setTrig(2, 4, true);
@@ -2320,7 +2320,7 @@ namespace
 		const int steps[]{0, 4, 8, 12};
 		for(int k = 0; k < 4; ++k)
 		{
-			processor.editSequencer([&](Sequencer& _s) { _s.pattern(0).setTrig(0, steps[k], true); });
+			processor.editSequencer([&](Sequencer& _s) { _s.editPattern(0).setTrig(0, steps[k], true); });
 			processor.lockSample(0, 0, steps[k], SampleLibrary::fingerprintOf(files[static_cast<size_t>(k)]),
 				files[static_cast<size_t>(k)].getFileName());
 		}
@@ -2331,7 +2331,7 @@ namespace
 			require(processor.lockSample(0, 0, layerSteps[k], SampleLibrary::fingerprintOf(file), file.getFileName(),
 				true), "a layer Lock refused");
 		}
-		processor.editSequencer([&](Sequencer& _s) { _s.pattern(0).setTrig(0, 14, true); });
+		processor.editSequencer([&](Sequencer& _s) { _s.editPattern(0).setTrig(0, 14, true); });
 		processor.takeLockSamples();
 		require(processor.missingSamples().isEmpty(), "a sample of the Locker missing");
 
@@ -2436,7 +2436,7 @@ namespace
 	// Pattern 1: Track 1 on steps 0, 4 and 9, Track 2 on step 6 with an accent-less velocity of 60
 	void basicPattern(Sequencer& _s)
 	{
-		auto& p = _s.pattern(0);
+		auto& p = _s.editPattern(0);
 		p.setTrig(0, 0, true);
 		p.setTrig(0, 4, true);
 		p.setTrig(0, 9, true);
@@ -2462,10 +2462,10 @@ namespace
 			_p.editSequencer([&](Sequencer& _s)
 			{
 				basicPattern(_s);
-				_s.pattern(0).setTrig(2, 2, true);
-				_s.pattern(0).setTrig(3, 6, true);
+				_s.editPattern(0).setTrig(2, 2, true);
+				_s.editPattern(0).setTrig(3, 6, true);
 				if(_lock)
-					_s.pattern(0).setLock(0, 4, indexOf(_p, "t01_m2"), 110);
+					_s.editPattern(0).setLock(0, 4, indexOf(_p, "t01_m2"), 110);
 			});
 		};
 		auto one = std::make_unique<Processor>();
@@ -2669,8 +2669,8 @@ namespace
 			p->prepareToPlay(SampleRate, Block);
 			p->editSequencer([](Sequencer& _s)
 			{
-				_s.pattern(0).setTrig(0, 0, true);
-				_s.pattern(0).setTrig(0, 4, true);
+				_s.editPattern(0).setTrig(0, 0, true);
+				_s.editPattern(0).setTrig(0, 4, true);
 			});
 		}
 		Companion c;
@@ -2718,15 +2718,16 @@ namespace
 		turn({{"/lockstep/hold", {0, 0, 4, 0}}});
 
 		// It plays as the editor's Lock does, sample for sample
-		editor.editSequencer([&](Sequencer& _s) { _s.pattern(0).setLock(0, 4, indexOf(editor, "t01_flt_freq"), 33); });
+		editor.editSequencer([&](Sequencer& _s) { _s.editPattern(0).setLock(0, 4, indexOf(editor, "t01_flt_freq"),
+			33); });
 		const auto take = playSequenced(a, Length);
 		requireSame(take, playSequenced(editor, Length), "a Lock of the step held: ");
 		Processor plainKit;
 		allOutputs(plainKit);
 		plainKit.editSequencer([](Sequencer& _s)
 		{
-			_s.pattern(0).setTrig(0, 0, true);
-			_s.pattern(0).setTrig(0, 4, true);
+			_s.editPattern(0).setTrig(0, 0, true);
+			_s.editPattern(0).setTrig(0, 4, true);
 		});
 		const int from = firstDifference(take, playSequenced(plainKit, Length));
 		require(from >= stepSample(1.0) && from < stepSample(1.0) + 200, "the Lock heard from " + std::to_string(from));
@@ -2757,7 +2758,7 @@ namespace
 		Processor a;
 		allOutputs(a);
 		a.prepareToPlay(SampleRate, Block);
-		a.editSequencer([](Sequencer& _s) { _s.pattern(B02).setTrig(0, 0, true); });
+		a.editSequencer([](Sequencer& _s) { _s.editPattern(B02).setTrig(0, 0, true); });
 		Companion c;
 		c.hello(a);
 		const int port = a.companionLinkPort();
@@ -2884,9 +2885,9 @@ namespace
 		const auto m1 = indexOf(locked, "t01_m1"), level = indexOf(locked, "t01_level");
 		locked.editSequencer([&](Sequencer& _s)
 		{
-			_s.pattern(0).setLock(0, 4, m1, 10);
-			_s.pattern(0).setLock(0, 4, level, 40);
-			_s.pattern(0).setLock(0, 4, indexOf(locked, "t02_level"), 0);		// another Track's: nothing
+			_s.editPattern(0).setLock(0, 4, m1, 10);
+			_s.editPattern(0).setLock(0, 4, level, 40);
+			_s.editPattern(0).setLock(0, 4, indexOf(locked, "t02_level"), 0);		// another Track's: nothing
 		});
 		const auto lockTake = playSequenced(locked, Length);
 		Calls lockCalls = calls;
@@ -2913,7 +2914,7 @@ namespace
 			allOutputs(ratchet);
 			ratchet.editSequencer([&](Sequencer& _s)
 			{
-				auto& p = _s.pattern(0);
+				auto& p = _s.editPattern(0);
 				p.setTrig(0, 0, true);
 				p.step(0, 0).ratchets = 4;
 				p.setLock(0, 0, m1, 10);
@@ -2935,7 +2936,7 @@ namespace
 		{
 			Processor held;
 			allOutputs(held);
-			held.editSequencer([&](Sequencer& _s) { _s.pattern(0).setLock(0, 0, m1, 10); });
+			held.editSequencer([&](Sequencer& _s) { _s.editPattern(0).setLock(0, 0, m1, 10); });
 			playSequenced(held, 4 * Block);
 			const auto& m1Parameter = find(held, "t01_m1");
 			const int host = juce::roundToInt(m1Parameter.convertFrom0to1(m1Parameter.getValue()));
@@ -2955,9 +2956,9 @@ namespace
 		allOutputs(switched);
 		switched.editSequencer([](Sequencer& _s)
 		{
-			_s.pattern(0).setTrig(0, 0, true);
-			_s.pattern(1).setTrig(1, 0, true);
-			_s.pattern(1).setTrig(1, 8, true);
+			_s.editPattern(0).setTrig(0, 0, true);
+			_s.editPattern(1).setTrig(1, 0, true);
+			_s.editPattern(1).setTrig(1, 8, true);
 		});
 		constexpr int Two = 1457 * Block;	// two patterns and the start of a third
 		std::vector<int> patterns;
@@ -2986,11 +2987,11 @@ namespace
 		require(locked.loadSample(2, wav, error), "the WAV");
 		locked.editSequencer([](Sequencer& _s)
 		{
-			_s.pattern(0).setTrig(2, 2, true);
-			_s.pattern(0).step(2, 2).timing = 5;
-			_s.pattern(0).trackLength[2] = 7;
-			_s.pattern(9).setTrig(5, 3, true);
-			_s.pattern(9).swing = 60;
+			_s.editPattern(0).setTrig(2, 2, true);
+			_s.editPattern(0).step(2, 2).timing = 5;
+			_s.editPattern(0).trackLength[2] = 7;
+			_s.editPattern(9).setTrig(5, 3, true);
+			_s.editPattern(9).swing = 60;
 		});
 		juce::MemoryBlock state;
 		locked.getStateInformation(state);
@@ -3049,7 +3050,7 @@ namespace
 			const int host = juce::roundToInt(plain(find(noted, "t01_note")));
 			noted.editSequencer([](Sequencer& _s)
 			{
-				auto& p = _s.pattern(0);
+				auto& p = _s.editPattern(0);
 				p.setTrig(0, 0, true);
 				p.step(0, 0).note = 72;
 				p.step(0, 0).gate = 4;
@@ -3073,7 +3074,7 @@ namespace
 				m4 = indexOf(_p, "t04_m1");
 			_p.editSequencer([&](Sequencer& _s)
 			{
-				auto& p = _s.pattern(0);
+				auto& p = _s.editPattern(0);
 				p.swing = 60;
 				for(int i = 0; i < 16; i += 4)
 					p.setTrig(0, i, true);
@@ -3097,7 +3098,7 @@ namespace
 				p.setLock(2, 2, freq, 110);
 				p.setLock(3, 6, m4, 5);		// a lock without note
 				p.setTrig(3, 8, true);
-				_s.pattern(1).setTrig(4, 0, true, 60);
+				_s.editPattern(1).setTrig(4, 0, true, 60);
 				_s.setSeed(0x5eed);
 			});
 		};
@@ -3185,7 +3186,7 @@ namespace
 				_s.setFill(true);
 				_s.setSeed(77);
 				_s.setChain({{2, 3, true}, {0, 1, false}});
-				_s.pattern(2).setTrig(5, 0, true);
+				_s.editPattern(2).setTrig(5, 0, true);
 			});
 			kept.requestChain();
 			playSequenced(kept, 4 * Block);
@@ -3223,7 +3224,7 @@ namespace
 			Processor exported;
 			exported.editSequencer([](Sequencer& _s)
 			{
-				auto& p = _s.pattern(3);
+				auto& p = _s.editPattern(3);
 				p.setTrig(0, 0, true, 100);
 				p.setTrig(0, 8, true, 90);
 				p.step(0, 8).gate = 16;
@@ -3353,7 +3354,7 @@ namespace
 			const auto freq = indexOf(*p, "t01_flt_freq"), m1 = indexOf(*p, "t01_m1");
 			p->editSequencer([&](Sequencer& _s)
 			{
-				auto& pattern = _s.pattern(0);
+				auto& pattern = _s.editPattern(0);
 				pattern.setTrig(0, 0, true);
 				pattern.step(0, 0).slide = _slide;
 				pattern.setLock(0, 0, freq, 20);
@@ -4138,8 +4139,8 @@ namespace
 		set(find(switched, "t02_level"), 100);
 		switched.editSequencer([](Sequencer& _s)
 		{
-			_s.pattern(0).setTrig(1, 0, true);
-			_s.pattern(1).setTrig(1, 0, true);
+			_s.editPattern(0).setTrig(1, 0, true);
+			_s.editPattern(1).setTrig(1, 0, true);
 		});
 		switched.setPatternKit(1, 20);
 		require(switched.patternKit(1) == 20 && switched.patternKit(0) == -1, "the patterns' Kits");
@@ -4320,7 +4321,7 @@ namespace
 		{
 			for(int i = 0; i < SeqPatterns; ++i)
 			{
-				auto& q = _s.pattern(i);
+				auto& q = _s.editPattern(i);
 				for(int t = 0; t < Tracks; ++t)
 				{
 					q.trackLength[static_cast<size_t>(t)] = SeqSteps;

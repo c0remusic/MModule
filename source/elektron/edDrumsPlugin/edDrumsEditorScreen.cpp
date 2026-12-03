@@ -2053,7 +2053,7 @@ namespace elektron::drums
 				if(!m_patternClipboard)
 					return;
 				const Pattern from = *m_patternClipboard;
-				m_processor.editSequencer([&](Sequencer& _s) { _s.pattern(m_patternSel) = from; });
+				m_processor.editSequencer([&](Sequencer& _s) { _s.editPattern(m_patternSel) = from; });
 			},
 			[this] { m_processor.editSequencer([this](Sequencer& _s) { _s.clearPattern(m_patternSel); }); }};
 		const bool patterns = m_seqTab == 2;

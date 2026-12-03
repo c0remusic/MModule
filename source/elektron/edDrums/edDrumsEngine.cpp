@@ -541,16 +541,17 @@ namespace elektron::drums
 		static_assert(FirTaps == Ring::Mirror, "a window of the ring is a row of the FIR");
 
 		m_shared->tables = &m_library.rom;
-		// The bank is the engine's, the Library's words copied, so that each Track's sample has its slot
+		// The bank: the Library's words, which the engines share, and from SamplerAddr the engine's own slots, so that
+		// each Track's sample has its slot; the directory the engine's, which names them
 		using md::voice::RomBank;
 		m_directory.assign(RomBank::DirectoryWords, 0);
 		std::copy(m_library.directory.begin(), m_library.directory.end(), m_directory.begin());
-		m_bankData.assign(SamplerAddr - RomBank::DataAddr + Tracks * Sample::SlotWords, 0);
-		std::copy_n(m_library.samples.begin(), std::min<size_t>(m_library.samples.size(), SamplerAddr - RomBank::DataAddr),
-			m_bankData.begin());
+		m_slots.assign(Tracks * Sample::SlotWords, 0);
 		for(int t = 0; t < Tracks; ++t)		// ROM-33 to -48's entries are the Tracks' samples, none yet
 			setSample(t, nullptr);
-		m_bank = {m_directory.data(), m_bankData.data(), m_bankData.size()};
+		m_bank = {m_directory.data(), m_library.samples.data(),
+			std::min<size_t>(m_library.samples.size(), SamplerAddr - RomBank::DataAddr), m_slots.data(), SamplerAddr,
+			m_slots.size()};
 		m_shared->bank = &m_bank;
 		m_shared->trx = &m_library.trx;
 		m_shared->e12 = m_library.e12.empty() ? nullptr : m_library.e12.data();
@@ -783,7 +784,7 @@ namespace elektron::drums
 		}
 		else
 		{
-			auto* slot = m_bankData.data() + (addr - md::voice::RomBank::DataAddr);
+			auto* slot = m_slots.data() + (addr - SamplerAddr);
 			const size_t words = _sample ? std::min<size_t>(_sample->words.size(), Sample::MaxWords) : 0;
 			if(words)
 				std::copy_n(_sample->words.begin(), words, slot);

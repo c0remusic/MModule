@@ -171,7 +171,8 @@ namespace elektron::drums
 
 	// ---- Sequencer
 
-	Sequencer::Sequencer() : m_patterns(SeqPatterns)
+	// The 128 patterns at first one empty pattern, shared
+	Sequencer::Sequencer() : m_patterns(SeqPatterns, std::make_shared<Pattern>())
 	{
 		m_mute.fill(false);
 		m_solo.fill(false);
@@ -180,7 +181,7 @@ namespace elektron::drums
 
 	double Sequencer::patternLength(const int _pattern) const
 	{
-		return m_patterns[_pattern].length() * 0.25;
+		return pattern(_pattern).length() * 0.25;
 	}
 
 	void Sequencer::setSolo(const int _track, const bool _on)
@@ -238,15 +239,23 @@ namespace elektron::drums
 		}
 	}
 
+	Pattern& Sequencer::editPattern(const int _index)
+	{
+		auto& p = m_patterns[static_cast<size_t>(_index)];
+		if(p.use_count() > 1)
+			p = std::make_shared<Pattern>(*p);
+		return *p;
+	}
+
 	void Sequencer::copyPattern(const int _from, const int _to)
 	{
 		if(_from != _to)
-			m_patterns[_to] = m_patterns[_from];
+			m_patterns[static_cast<size_t>(_to)] = m_patterns[static_cast<size_t>(_from)];
 	}
 
 	void Sequencer::clearPattern(const int _index)
 	{
-		m_patterns[_index].clear();
+		m_patterns[static_cast<size_t>(_index)] = std::make_shared<Pattern>();
 	}
 
 	void Sequencer::setMute(const int _track, const bool _on)
@@ -263,14 +272,14 @@ namespace elektron::drums
 	int Sequencer::stepAt(const int _track, const double _quarters) const
 	{
 		const int n = stepSinceStart(_track, _quarters);
-		return n < 0 ? -1 : n % std::clamp(m_patterns[m_current].trackLength[_track], 1, SeqSteps);
+		return n < 0 ? -1 : n % std::clamp(pattern(m_current).trackLength[_track], 1, SeqSteps);
 	}
 
 	int Sequencer::stepSinceStart(const int _track, const double _quarters) const
 	{
 		if(!m_playing)
 			return -1;
-		const double length = stepQuarters(m_patterns[m_current].trackScale[_track]);
+		const double length = stepQuarters(pattern(m_current).trackScale[_track]);
 		return std::max(0, static_cast<int>(std::floor((_quarters - m_patternStart) / length + Epsilon)));
 	}
 
@@ -278,7 +287,7 @@ namespace elektron::drums
 	{
 		if(!m_playing)
 			return false;
-		const Pattern& p = m_patterns[m_current];
+		const Pattern& p = pattern(m_current);
 		const double length = stepQuarters(p.trackScale[_track]);
 		const double swingShift = length * (2 * std::clamp(p.swing, 50, 80) / 100.0 - 1);
 		const double end = m_patternStart + patternLength(m_current);
@@ -416,7 +425,7 @@ namespace elektron::drums
 		int lo = 0;
 		while(lo < _t.length)
 		{
-			const Pattern& p = m_patterns[m_current];
+			const Pattern& p = pattern(m_current);
 			Segment s;
 			s.blockStart = blockStart;
 			s.blockEnd = m_expected;
@@ -689,7 +698,7 @@ namespace elektron::drums
 	{
 		// The sequencer itself plays the pattern, one sample a tick: 120 BPM at twice MidiTicks samples a second
 		auto s = std::make_unique<Sequencer>();
-		s->pattern(0) = _pattern;
+		s->editPattern(0) = _pattern;
 		s->setSeed(_seed);
 		auto events = std::make_unique<Events>();
 		const int64_t total = std::llround(s->patternLength(0) * MidiTicks);
@@ -802,7 +811,7 @@ namespace elektron::drums
 			e.velocity = r.velocity;
 			e.accent = r.accent;
 			e.retrig = true;
-			const Pattern& p = m_patterns[r.pattern];
+			const Pattern& p = pattern(r.pattern);
 			e.locks = p.locks(r.track, r.step);
 			e.lockCount = p.step(r.track, r.step).lockCount;
 		}

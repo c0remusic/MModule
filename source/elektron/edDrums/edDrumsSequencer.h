@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 // The internal sequencer's core (spec 7, ticket 17 of .scratch/elektron-drums-v1), without JUCE and with nothing allocated
@@ -182,8 +183,12 @@ namespace elektron::drums
 	public:
 		Sequencer();
 
-		Pattern& pattern(const int _index) { return m_patterns[_index]; }
-		const Pattern& pattern(const int _index) const { return m_patterns[_index]; }
+		// The patterns are shared between the copies of a sequencer (copyEdits, a copy) until one is edited: reading
+		// one allocates nothing; editing one gives this copy its own first if another shares it, which allocates (the
+		// message thread's: the audio thread reads). The reference editPattern gives is this copy's alone until the
+		// sequencer is next copied (copyEdits, a copy, copyPattern): write through it before
+		const Pattern& pattern(const int _index) const { return *m_patterns[static_cast<size_t>(_index)]; }
+		Pattern& editPattern(int _index);
 		void copyPattern(int _from, int _to);
 		void clearPattern(int _index);
 
@@ -286,7 +291,7 @@ namespace elektron::drums
 		void flushRetrigs(double _blockStart, double _samplesPerQuarter, int _length, Events& _out);
 		void flushOffs(double _blockStart, double _samplesPerQuarter, int _length, bool _all, Events& _out);
 
-		std::vector<Pattern> m_patterns;
+		std::vector<std::shared_ptr<Pattern>> m_patterns;
 		std::array<bool, SeqTracks> m_mute;
 		std::array<bool, SeqTracks> m_solo;
 		std::array<bool, SeqTracks> m_last;		// the last conditional step passed, for Pre and Nei

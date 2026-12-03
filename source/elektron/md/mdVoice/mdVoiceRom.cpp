@@ -470,6 +470,8 @@ namespace md::voice::rom
 		{
 			if(bank && _addr - RomBank::DataAddr < bank->dataWords && _addr < 0x200000)
 				return bank->data[_addr - RomBank::DataAddr] & 0xffffff;
+			if(bank && _addr - bank->slotsAddr < bank->slotsWords && _addr < 0x200000)
+				return bank->slots[_addr - bank->slotsAddr] & 0xffffff;
 			return external(_c, _addr);
 		};
 

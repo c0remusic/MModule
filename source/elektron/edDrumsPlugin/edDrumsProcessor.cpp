@@ -1223,12 +1223,12 @@ namespace elektron::drums
 			for(int i = 0; i < count; ++i)
 			{
 				const auto& n = notes[static_cast<size_t>(i)];
-				auto& p = _s.pattern(n.pattern);
+				auto& p = _s.editPattern(n.pattern);
 				p.setTrig(n.track, n.step, true, n.velocity);
 				p.step(n.track, n.step).timing = n.timing;
 			}
 			for(const auto& l : m_liveLocks)
-				_s.pattern(l.pattern).setLock(l.track, l.step, static_cast<uint16_t>(l.parameter), l.value);
+				_s.editPattern(l.pattern).setLock(l.track, l.step, static_cast<uint16_t>(l.parameter), l.value);
 		});
 		m_liveLocks.clear();
 	}
@@ -1308,7 +1308,7 @@ namespace elektron::drums
 					if(m.address == "/lockstep/mute")
 						_s.setMute(a[0], a[1] != 0);
 					else
-						_s.pattern(a[0]).setTrig(a[1], a[2], a[3] > 0, std::max(a[3], 1));
+						_s.editPattern(a[0]).setTrig(a[1], a[2], a[3] > 0, std::max(a[3], 1));
 				}
 			});
 
@@ -1482,7 +1482,7 @@ namespace elektron::drums
 		if(!fingerprint)
 			return false;
 		m_lockNames[fingerprint] = _name;
-		editSequencer([&](Sequencer& _s) { _s.pattern(_pattern).setLock(_track, _step,
+		editSequencer([&](Sequencer& _s) { _s.editPattern(_pattern).setLock(_track, _step,
 			_layer ? SampleLayerLock : SampleLock, 0, fingerprint); });
 		return true;
 	}
@@ -3098,10 +3098,10 @@ namespace elektron::drums
 		suspendProcessing(true);
 		readSound(*xml, true);
 		for(int i = 0; i < SeqPatterns; ++i)
-			m_edited->pattern(i) = Pattern();
+			m_edited->clearPattern(i);
 		for(const auto* element : xml->getChildWithTagNameIterator("pattern"))
 			if(const int i = element->getIntAttribute("index", -1); i >= 0 && i < SeqPatterns)
-				readPattern(m_edited->pattern(i), *element);
+				readPattern(m_edited->editPattern(i), *element);
 		if(readSequencer(*m_edited, xml->getChildByName("sequencer")))
 			requestChain();
 		m_lockNames.clear();
@@ -3361,7 +3361,7 @@ namespace elektron::drums
 
 	void Processor::setPatternKit(const int _pattern, const int _slot)
 	{
-		editSequencer([&](Sequencer& _s) { _s.pattern(_pattern).kit = KitBank::valid(_slot) ? _slot : -1; });
+		editSequencer([&](Sequencer& _s) { _s.editPattern(_pattern).kit = KitBank::valid(_slot) ? _slot : -1; });
 		prepareKits(0);
 	}
 
@@ -3410,9 +3410,9 @@ namespace elektron::drums
 			});
 		editSequencer([&](Sequencer& _s)
 		{
-			_s.pattern(_pattern) = Pattern();
+			_s.clearPattern(_pattern);
 			if(xml)
-				readPattern(_s.pattern(_pattern), *xml);
+				readPattern(_s.editPattern(_pattern), *xml);
 		});
 		prepareKits(0);
 		return true;
@@ -3493,8 +3493,8 @@ namespace elektron::drums
 				jassert(xml);
 				if(!xml)
 					continue;
-				auto& p = _s.pattern(static_cast<int>(i));
-				p = Pattern();
+				_s.clearPattern(static_cast<int>(i));
+				auto& p = _s.editPattern(static_cast<int>(i));
 				readPattern(p, *xml);
 				p.kit = static_cast<int>(i);
 			}
