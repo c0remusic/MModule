@@ -47,6 +47,12 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
   détail, la valeur du seuil pendant qu'on traîne sa courbe, la crête tenue de chaque vu-mètre, sortie d'`Editor`).
   `PageHost` gagne une cellule faite par la page, une Track montrée, le réveil du master. `cellOf` et `hashOf` passent
   dans `edDrumsEditorScreen.h` (Sound les lit aussi). Les 67 PNG identiques pixel pour pixel.
+- 2026-12-03, Browse dans son fichier (`edDrumsEditorBrowse.cpp`, 1 310 lignes sorties telles quelles) : sa
+  géométrie, ses zones pour les tests, sa liste, ses rangées, ses mots, son dessin et son détail. Restent dans
+  `edDrumsEditorScreen.cpp` le champ de nom et la liste que les pages partagent, et les zones de Sound et du
+  sélecteur qui étaient rangées là. L'état de Browse reste membre d'`Editor` : `Editor` le lit hors de la page (champ
+  de recherche, molette, glisser vers une Track, double-clic, Locker, choix d'un sample pour un Lock ou un layer), à
+  sortir à l'étape suivante. Les 67 PNG identiques pixel pour pixel.
 - `PageHost` compte 22 méthodes après trois pages, une seule implémentation : à surveiller avec Browse, Seq et Sound,
   qui demanderont plus (les gestes d'une cellule, le glisser vers une Track, les Locks).
 - Interface `Page` commune pas encore écrite : tant que quatre pages restent des fonctions d'`Editor`, le `switch` de
