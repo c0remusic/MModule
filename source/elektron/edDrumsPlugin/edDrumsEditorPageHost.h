@@ -45,6 +45,26 @@ namespace elektron::drums
 		// A page's state changed by a click: the editor lays out again and repaints
 		virtual void pageChanged() = 0;
 
+		// The Track shown, and a Track's parameter by its ID's suffix (_track -1: the Track shown)
+		virtual int track() const = 0;
+		virtual juce::RangedAudioParameter* trackParameter(const juce::String& _suffix, int _track) const = 0;
+
+		// A message shown a moment at the foot
+		virtual void toast(const juce::String& _text) = 0;
+		// A file chosen to read, or to write (_save), given to _then; nothing where the chooser is cancelled
+		virtual void chooseFile(const juce::String& _title, const juce::String& _pattern, bool _save,
+			std::function<void(const juce::File&)> _then) = 0;
+		// A list of _items opened at _x, _y, _current marking an item, _choose given the one clicked
+		virtual void select(float _x, float _y, const juce::StringArray& _items, std::function<bool(int)> _current,
+			std::function<void(int)> _choose) = 0;
+		// The name field opened over _mm on _text, _done given the text kept; whether it shows
+		virtual void rename(juce::Rectangle<float> _mm, const juce::String& _text,
+			std::function<void(const juce::String&)> _done) = 0;
+		virtual bool renaming() const = 0;
+		// The Track shown's sound saved in the Library (its name asked); a sound of the Library loaded on _track
+		virtual void saveTrackSound() = 0;
+		virtual void loadTrackSound(int _track, const juce::File& _file) = 0;
+
 		// The top bar with the page's title
 		virtual void drawTop(ui::Painter& _p, const juce::String& _title) = 0;
 		// An area in mm as the window's pixels, for tests

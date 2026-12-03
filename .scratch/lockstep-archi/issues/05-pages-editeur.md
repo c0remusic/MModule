@@ -37,8 +37,14 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
 - Vérifié : les 67 PNG identiques à la référence pixel pour pixel, sur deux rendus. Les écarts de somme MD5 notés
   plus haut (Browse, et parfois Sound) viennent de l'encodage des PNG, pas des pixels : les deux rendus de référence
   sont identiques pixel pour pixel eux aussi.
-- Interface `Page` commune pas encore écrite : elle viendra avec la deuxième page (Kits), quand une deuxième
-  implémentation la justifiera.
+- 2026-12-03, Kits module : `KitsPage` (`edDrumsEditorKits.h/.cpp`, ~450 lignes sorties de
+  `edDrumsEditorScreen.cpp`) garde son état (le Slot choisi, la page des rangées, le détail, le mot armé) et ses mots ;
+  `Editor` n'en garde que `showKits` et `kitsPage()`. `PageHost` gagne ce qu'une page d'actions demande : la Track
+  montrée et ses paramètres, un message, un fichier choisi, une liste, le champ de nom, le son d'une Track sauvé et
+  chargé. `slotNumber` passe dans `edDrumsEditorScreen.h` (Browse le lit aussi). Les 67 PNG identiques pixel pour
+  pixel.
+- Interface `Page` commune pas encore écrite : tant que quatre pages restent des fonctions d'`Editor`, le `switch` de
+  `layout` et de `drawPage` ne s'en simplifie pas. Elle viendra quand les pages seront toutes des modules.
 
 ## Critère de fin
 

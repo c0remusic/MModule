@@ -3,7 +3,8 @@
 # face, and its test
 set(ED_DRUMS_EDITOR_SOURCES
 	edDrumsEditor.cpp edDrumsEditor.h edDrumsEditorPages.cpp edDrumsEditorPages.h edDrumsEditorScreen.cpp
-	edDrumsEditorScreen.h edDrumsEditorPageHost.h edDrumsEditorFx.h edDrumsEditorFx.cpp)
+	edDrumsEditorScreen.h edDrumsEditorPageHost.h edDrumsEditorFx.h edDrumsEditorFx.cpp
+	edDrumsEditorKits.h edDrumsEditorKits.cpp)
 target_sources(edDrumsPlugin PRIVATE ${ED_DRUMS_EDITOR_SOURCES})
 source_group("editor" FILES ${ED_DRUMS_EDITOR_SOURCES})
 

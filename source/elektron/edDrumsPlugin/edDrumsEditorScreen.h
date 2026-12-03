@@ -22,6 +22,11 @@ namespace elektron::drums::screen
 		const auto l = _s.toLowerCase();
 		return l.isEmpty() ? l : l.substring(0, 1).toUpperCase() + l.substring(1);
 	}
+	// A Bank Slot's number as the pages write it, 01 to 64
+	inline juce::String slotNumber(const int _slot)
+	{
+		return juce::String(_slot + 1).paddedLeft('0', 2);
+	}
 	// The outputs a Track or a send goes to
 	inline juce::StringArray outputs()
 	{

@@ -192,8 +192,7 @@ namespace elektron::drums
 		{
 			m_masterDetail = false;
 			m_fx.show(-1);
-			m_kitDetail = false;
-			m_kitArmed = -1;
+			m_kits.close();
 			m_browseDetail = false;
 		}
 		m_page = _page;
@@ -284,6 +283,12 @@ namespace elektron::drums
 		repaint();
 	}
 
+	void Editor::showKits(const int _slot)
+	{
+		m_kits.show(_slot);
+		pageChanged();
+	}
+
 	void Editor::showSoundRows(const int _page)
 	{
 		m_soundSection = -1;
@@ -346,8 +351,7 @@ namespace elektron::drums
 			<< (m_browseDetail ? 1 : 0) << "," << m_browseSort << "," << (m_browseSortUp ? 1 : 0) << "/"
 			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/" << m_soundSection << "/" << m_soundRows << "/"
 			<< m_fx.key() << "/"
-			<< m_kitSel << "," << (m_kitDetail ? 1 : 0) << "," << m_kitPage << ","
-			<< (m_processor.kitSlot(m_kitSel).empty() ? 1 : 0) << "/"
+			<< m_kits.key() << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
 			<< static_cast<int>(m_processor.trackSounds().generation()) << "/";
 		// The LOCKER: FACTORY, IN THIS SET, the source whose REMOVE asks again, the walks ended
@@ -418,7 +422,7 @@ namespace elektron::drums
 		case Page::Seq: buildSeq(); break;
 		case Page::Master: buildMaster(); break;
 		case Page::Fx: m_fx.build(); break;
-		case Page::Kits: buildKits(); break;
+		case Page::Kits: m_kits.build(); break;
 		case Page::Browse: buildBrowse(); break;
 		}
 		if(m_menu)

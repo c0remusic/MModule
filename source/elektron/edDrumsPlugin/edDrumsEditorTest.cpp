@@ -1529,8 +1529,8 @@ namespace
 		// it, LOAD asks again over the edits, a second click gives the Kit back; "all Kits", then empty Slot 6's SAVE
 		// HERE fills it
 		{
-			using K = Editor::KitAction;
-			const auto word = [&](const int _action) { return editor.kitActionArea(_action).getCentre(); };
+			using K = KitsPage;
+			const auto word = [&](const int _action) { return editor.kitsPage().actionArea(_action).getCentre(); };
 			auto* freq = processor.parameter("t02_flt_freq");
 			freq->setValueNotifyingHost(0.25f);
 			const float saved = freq->getValue();
@@ -1538,21 +1538,23 @@ namespace
 			freq->setValueNotifyingHost(0.75f);
 			editor.showPage(Editor::Page::Kits);
 			editor.tick();
-			click(editor, editor.kitSlotArea(2).getCentre());
-			check(editor.kitSelected() == 2 && editor.kitShown() == 2, "a click on Slot 3's row opens it");
+			click(editor, editor.kitsPage().slotArea(2).getCentre());
+			check(editor.kitsPage().selected() == 2 && editor.kitsPage().shown() == 2,
+				"a click on Slot 3's row opens it");
 			click(editor, word(K::KitLoad));
 			check(freq->getValue() != saved && processor.kitDiffers(), "LOAD over a Kit edited asks again");
 			editor.tick();
 			click(editor, word(K::KitLoad));
 			check(freq->getValue() == saved && processor.currentKit() == 2 && !processor.kitDiffers(),
 				"LOAD's second click gives Slot 3's Kit back");
-			click(editor, editor.kitBackArea().getCentre());
-			check(editor.kitShown() == -1, "all Kits: the rows");
+			click(editor, editor.kitsPage().backArea().getCentre());
+			check(editor.kitsPage().shown() == -1, "all Kits: the rows");
 			processor.clearKit(5);
 			editor.tick();
-			click(editor, editor.kitSlotArea(5).getCentre());
-			check(editor.kitShown() == 5 && editor.kitActionArea(K::KitLoad).isEmpty()
-				&& editor.kitActionArea(K::KitDelete).isEmpty() && !editor.kitActionArea(K::KitImport).isEmpty(),
+			click(editor, editor.kitsPage().slotArea(5).getCentre());
+			check(editor.kitsPage().shown() == 5 && editor.kitsPage().actionArea(K::KitLoad).isEmpty()
+				&& editor.kitsPage().actionArea(K::KitDelete).isEmpty()
+				&& !editor.kitsPage().actionArea(K::KitImport).isEmpty(),
 				"an empty Slot offers SAVE HERE and IMPORT, no LOAD, no DELETE");
 			snapshot(editor, _folder.getChildFile("kits-empty.png"));
 			click(editor, word(K::KitSave));
@@ -1579,10 +1581,10 @@ namespace
 			editor.tick();
 			click(editor, word(K::KitExport));
 			check(kitFile.existsAsFile(), "EXPORT writes Slot 6 to " + kitFile.getFileName());
-			click(editor, editor.kitBackArea().getCentre());
+			click(editor, editor.kitsPage().backArea().getCentre());
 			processor.clearKit(9);
 			editor.tick();
-			click(editor, editor.kitSlotArea(9).getCentre());
+			click(editor, editor.kitsPage().slotArea(9).getCentre());
 			click(editor, word(K::KitImport));
 			check(processor.kitSlot(9).name == "Dusty Room", "IMPORT reads it into Slot 10: " + processor.kitSlot(9).name);
 			Editor::chooseFileForTests = nullptr;
@@ -2039,11 +2041,11 @@ namespace
 		{
 			editor.showPage(Editor::Page::Kits);
 			editor.tick();
-			click(editor, editor.kitSlotArea(2).getCentre());
-			click(editor, editor.kitActionArea(Editor::KitPatternLoad).getCentre());
+			click(editor, editor.kitsPage().slotArea(2).getCentre());
+			click(editor, editor.kitsPage().actionArea(KitsPage::KitPatternLoad).getCentre());
 			check(processor.patternKit(processor.currentPattern()) == 2, "LOAD AT ITS START: pattern's Kit Slot 3");
 			snapshot(editor, _folder.getChildFile("kits-pattern.png"));
-			click(editor, editor.kitActionArea(Editor::KitPatternKeep).getCentre());
+			click(editor, editor.kitsPage().actionArea(KitsPage::KitPatternKeep).getCentre());
 			check(processor.patternKit(processor.currentPattern()) == -1, "KEEP THE KIT");
 
 			auto* level = processor.parameter("t01_level");

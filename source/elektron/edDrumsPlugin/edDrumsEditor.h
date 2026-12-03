@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "edDrumsEditorFx.h"
+#include "edDrumsEditorKits.h"
 #include "edDrumsEditorPages.h"
 #include "edDrumsProcessor.h"
 
@@ -44,7 +45,7 @@ namespace elektron::drums
 		void showPage(Page _page);
 		Page page() const { return m_page; }
 		void showTrack(int _track);
-		int track() const { return m_track; }
+		int track() const override { return m_track; }
 		void showMenu(bool _open);
 		// Seq's views: 0 a Track's detail, 1 the tracks (the first shown), 2 the patterns
 		void showSeqTab(int _tab);
@@ -105,17 +106,9 @@ namespace elektron::drums
 		// Where a sample dropped goes to the Track's Sampler on Sound: the voice's row, or its detail's drawing
 		juce::Rectangle<float> voiceDropBox() const;
 		// Kits' views (ticket 06 of .scratch/lockstep-redesign): -1 the Slots' rows at their page, else Slot _slot's
-		// detail. A Slot's row on the page shown, a word of the detail (empty where not shown), "all Kits", a page dot
-		enum KitAction { KitLoad, KitSave, KitRename, KitDelete, KitImport, KitExport, KitPatternLoad, KitPatternKeep,
-			KitPatternImport, KitPatternExport, KitSoundSave, KitSoundLoad };
+		// detail; the page itself, what it shows and its areas
 		void showKits(int _slot);
-		void showKitPage(int _page);
-		int kitShown() const { return m_kitDetail ? m_kitSel : -1; }
-		juce::Rectangle<int> kitSlotArea(int _slot) const;
-		juce::Rectangle<int> kitActionArea(int _action) const;
-		juce::Rectangle<int> kitBackArea() const;
-		juce::Rectangle<int> kitPageArea(int _page) const;
-		int kitSelected() const { return m_kitSel; }
+		const KitsPage& kitsPage() const { return m_kits; }
 		// For tests: where set, a Kit's or a pattern's IMPORT and EXPORT take the file it gives for the chooser's title,
 		// no dialog opened; an empty File cancels
 		static inline std::function<juce::File(const juce::String&)> chooseFileForTests;
@@ -295,7 +288,6 @@ namespace elektron::drums
 		void buildOverview();
 		void buildPatterns();
 		void buildMaster();
-		void buildKits();
 		void buildBrowse();
 		void buildMenu();
 		void buildSelector();
@@ -346,7 +338,6 @@ namespace elektron::drums
 		void drawOverview(ui::Painter& _p);
 		void drawPatterns(ui::Painter& _p);
 		void drawMaster(ui::Painter& _p);
-		void drawKits(ui::Painter& _p);
 		void drawBrowse(ui::Painter& _p);
 		void drawMenu(ui::Painter& _p);
 		void drawSelector(ui::Painter& _p);
@@ -361,7 +352,7 @@ namespace elektron::drums
 		juce::Rectangle<float> part(const juce::String& _name) const;
 
 		// Values
-		juce::RangedAudioParameter* trackParameter(const juce::String& _suffix, int _track = -1) const;
+		juce::RangedAudioParameter* trackParameter(const juce::String& _suffix, int _track = -1) const override;
 		int choiceOf(const juce::String& _id) const override;
 		static int choiceOf(const juce::RangedAudioParameter& _p) { return juce::roundToInt(_p.convertFrom0to1(_p.getValue())); }
 		// The machine _track's Machine parameter chooses
@@ -398,7 +389,10 @@ namespace elektron::drums
 			bool taken;
 		};
 		std::vector<MenuEntry> lockMenuEntries() const;
-		void toast(const juce::String& _text);
+		void toast(const juce::String& _text) override;
+		// PageHost's list: openSelector's, without its options
+		void select(float _x, float _y, const juce::StringArray& _items, std::function<bool(int)> _current,
+			std::function<void(int)> _choose) override;
 
 		void openSelector(float _x, float _y, const juce::StringArray& _items, std::function<bool(int)> _current,
 			std::function<void(int)> _choose, std::function<bool(int)> _disabled = {}, bool _stays = false,
@@ -496,24 +490,18 @@ namespace elektron::drums
 		void startLocker(const juce::File& _folder, bool _copy);
 		juce::String lockerSummary() const;
 		void startRename(const juce::String& _text, std::function<void(const juce::String&)> _done);
+		// PageHost's: the field placed over _mm, then opened
+		void rename(juce::Rectangle<float> _mm, const juce::String& _text,
+			std::function<void(const juce::String&)> _done) override;
+		bool renaming() const override { return m_rename.isVisible(); }
 		void endRename(bool _keep);
-		void renameKit(int _slot);
-		// Kits' detail: its words, each its action, its label, its box and its baseline
-		struct KitWord
-		{
-			int action;
-			juce::String label;
-			juce::Rectangle<float> box;
-			float baseline;
-		};
-		std::vector<KitWord> kitWords() const;
 		// Ticket 19: a Track sound's name asked, then saved from the Track shown; one loaded on a Track; one auditioned;
 		// a file chosen for a Kit's or a pattern's import (_save false) or export
-		void saveTrackSound();
-		void loadTrackSound(int _track, const juce::File& _file);
+		void saveTrackSound() override;
+		void loadTrackSound(int _track, const juce::File& _file) override;
 		void auditionSound(const juce::File& _file);
 		void chooseFile(const juce::String& _title, const juce::String& _pattern, bool _save,
-			std::function<void(const juce::File&)> _then);
+			std::function<void(const juce::File&)> _then) override;
 
 		Processor& m_processor;
 		Page m_page = Page::Sound;
@@ -553,10 +541,7 @@ namespace elektron::drums
 		int m_removeArmed = AllSegment;		// the LOCKER segment whose REMOVE SOURCE asks again
 		juce::TextEditor m_search, m_rename;
 		std::function<void(const juce::String&)> m_renameDone;
-		int m_kitSel = 0;					// Kits' Slot shown, or last shown
-		int m_kitPage = 0;					// the rows' page
-		bool m_kitDetail = false;
-		int m_kitArmed = -1;				// the word of the Slot shown that asks again
+		KitsPage m_kits{*this};
 		juce::String m_toast;
 		double m_toastUntil = 0;
 		std::unique_ptr<Pattern> m_trackClipboard;
