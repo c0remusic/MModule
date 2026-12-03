@@ -53,6 +53,19 @@ namespace elektron::drums::screen
 				h = ui::mixFloat(h, p->getValue());
 		return h;
 	}
+	// A pattern's name, A01 to H16
+	inline juce::String patternName(const int _index)
+	{
+		return juce::String::charToString(static_cast<juce::juce_wchar>('A' + _index / 16))
+			+ juce::String(_index % 16 + 1).paddedLeft('0', 2);
+	}
+	// A section of Sound's colour (voice, layer, filter, amp, eq, drive, lfo 1, lfo 2, sends), which Seq's lanes take
+	inline juce::Colour soundColour(const int _section)
+	{
+		static const juce::Colour c[]{ui::look::sky, ui::look::cyan, ui::look::orange, ui::look::red, ui::look::yellow,
+			ui::look::magenta, ui::look::violet, juce::Colour(0xffFF6FB0), ui::look::green};
+		return c[juce::jlimit(0, 8, _section)];
+	}
 	// The outputs a Track or a send goes to
 	inline juce::StringArray outputs()
 	{

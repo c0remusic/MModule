@@ -61,6 +61,12 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
   Machine, `pickSample`, `importRytmSound` et `startLocker`. `PageHost` gagne `redraw`, `setNormalised`,
   `machineName`, `pickingStep`, `pickingLayer`, `putSample`, `dropTrack`, `dropSample`, `chooseFolder` (31 méthodes).
   Les tests lisent la page par `browsePage()`. Les 67 PNG identiques pixel pour pixel.
+- 2026-12-03, Seq dans son fichier (`edDrumsEditorSeq.cpp`, ~2 000 lignes sorties de `edDrumsEditorScreen.cpp`) :
+  le Detail d'une Track, les tracks et les patterns, avec leurs aides de l'espace anonyme (en-tête, rangée de trigs,
+  lignes de Locks, listes d'un pas, conditions). Tel quel, sauf 19 lignes repliées à 120 colonnes. `patternName` et
+  `soundColour`, que Sound ou d'autres lisent aussi, passent dans `edDrumsEditorScreen.h`. L'état de Seq reste membre
+  d'`Editor`, à sortir à l'étape suivante. Les 67 PNG identiques pixel pour pixel. Restent dans l'espace anonyme de
+  `edDrumsEditorScreen.cpp` `SG`, `SC`, `beatA`, `beatB`, `beat`, `fitted` et `dashed`, que rien ne lit : code mort antérieur, signalé.
 - `PageHost` compte 22 méthodes après trois pages, une seule implémentation : à surveiller avec Browse, Seq et Sound,
   qui demanderont plus (les gestes d'une cellule, le glisser vers une Track, les Locks).
 - Interface `Page` commune pas encore écrite : tant que quatre pages restent des fonctions d'`Editor`, le `switch` de
