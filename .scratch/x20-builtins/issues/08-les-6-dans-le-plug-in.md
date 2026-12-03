@@ -1,7 +1,7 @@
 # Les 6 dans le plug-in : l'OS X.20 chargé, les Machines offertes
 
 Type: prototype
-Status: open
+Status: construit (2026-10-21), attend le jugement de l'utilisateur
 Assignee: c0remusic (session du 2026-10-21)
 Blocked by: 04
 

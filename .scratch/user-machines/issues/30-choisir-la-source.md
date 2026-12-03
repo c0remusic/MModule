@@ -1,7 +1,7 @@
 # Choisir les Tracks qu'entend une NFX
 
 Type: prototype
-Status: open
+Status: construit (2026-10-20), attend le jugement de l'utilisateur
 Assignee: c0remusic (session du 2026-10-20)
 Blocked by: 29
 
