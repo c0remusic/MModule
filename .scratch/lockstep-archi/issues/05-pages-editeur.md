@@ -1,8 +1,7 @@
 # Les pages de l'éditeur, des modules
 
 Type: AFK
-Status: en cours : les six pages modules et leur interface commune (2026-12-03) ; reste `edDrumsPerfBench` machine
-calme
+Status: done (2026-12-03)
 Blocked by: aucun
 
 ## Quoi
@@ -105,10 +104,13 @@ périmée sans que rien ne le dise. `browsePlayArea` recalcule la boîte que `bu
 - `edDrumsPerfBench` le 2026-12-03 avec Ableton Live ouvert : toutes les pages plus lentes d'un tiers environ qu'au
   relevé du 2026-12-02 (Sound au repos 66 µs la frame contre 50, Kits 43 contre 30), Kits compris, que rien n'a
   touché depuis : la charge de la machine, pas encore une preuve. À refaire Live fermé avant de clore le ticket.
+- `edDrumsPerfBench` le 2026-12-03, Live fermé, avant le ticket (`4e86133f`) et après (`f8c34c5d`), trois passes
+  chacun en alternance, médianes : chaque page au repos et en lecture entre -2 % et +6 % (Sound au repos 50,9 µs la
+  frame contre 50,3, Seq 45,4 contre 44,4, Browse en lecture 101,3 contre 101,0, Kits en lecture 31,5 contre 33,5),
+  le pas de molette de Browse 3,0 ms contre 3,1, les plages des passes se recouvrant partout : coût d'une frame
+  inchangé. Le relevé Live ouvert était bien la charge de la machine.
 - `PageHost` compte 47 méthodes après cinq pages, une seule implémentation : large, mais chaque méthode sert une page.
   Sound la fera grossir encore ; à regrouper après Sound, quand on verra ce que les pages partagent.
-- Interface `Page` commune pas encore écrite : tant que Sound reste des fonctions d'`Editor`, le `switch` de
-  `layout` et de `drawPage` ne s'en simplifie pas. Elle viendra quand les pages seront toutes des modules.
 
 ## Critère de fin
 
