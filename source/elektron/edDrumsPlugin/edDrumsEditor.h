@@ -357,6 +357,8 @@ namespace elektron::drums
 			int _px = 64);
 		// A send effect's values in their order, its type's shown, the others hidden; the one its row shows large
 		std::vector<SoundItem> fxItems(int _effect) const;
+		// What of the FX page's own state its layout depends on (layoutKey's part), beside what reads it
+		juce::String fxKey() const;
 		static size_t fxBig(int _effect, const std::vector<SoundItem>& _items);
 		// A send effect's drawing in _r: 0 in a row, filled under it; 1 a detail's thumbnail; 2 a detail's own
 		void drawFxEffect(ui::Painter& _p, int _effect, juce::Rectangle<float> _r, int _style);

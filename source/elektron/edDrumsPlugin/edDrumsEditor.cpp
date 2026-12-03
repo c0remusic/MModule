@@ -343,7 +343,7 @@ namespace elektron::drums
 			<< m_browseFilter << "/" << m_machineFamily << "/" << m_machineSource << "/" << m_browseSearch << "/"
 			<< (m_browseDetail ? 1 : 0) << "," << m_browseSort << "," << (m_browseSortUp ? 1 : 0) << "/"
 			<< m_pickStep << "/" << (m_masterDetail ? 1 : 0) << "/" << m_soundSection << "/" << m_soundRows << "/"
-			<< m_fx << "," << (m_fxDetail ? 1 : 0) << "," << m_fxPage << "/"
+			<< fxKey() << "/"
 			<< m_kitSel << "," << (m_kitDetail ? 1 : 0) << "," << m_kitPage << ","
 			<< (m_processor.kitSlot(m_kitSel).empty() ? 1 : 0) << "/"
 			<< static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
