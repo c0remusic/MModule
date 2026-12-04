@@ -1,0 +1,85 @@
+# Retours de l'essai du 2026-12-03
+
+Type: HITL
+Status: en cours : les frames au rythme de l'écran (2026-12-04), le reste à trier
+Blocked by: aucun
+
+Essai de Lockstep dans Live le 2026-12-03, après le ticket 05 de `lockstep-archi`. Chaque retour est noté tel que
+l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
+
+## Causes trouvées dans le code
+
+- **L'ADSR d'AMP sans effet.** `Chain::configure` (`edDrumsChain.cpp:651`) n'applique l'enveloppe d'amplitude
+  qu'aux machines Syntakt (`s.amp.on && m_syntakt`). Une machine Machinedrum ou maison garde sa propre enveloppe,
+  comme le dit le commentaire de `soundItems` (`edDrumsEditorScreen.cpp:697`), mais l'écran montre « amp env on »
+  et ses temps sans les griser. À trancher : griser ou cacher ces temps hors Syntakt, ou appliquer l'enveloppe à
+  toutes les familles.
+- **L'attaque du filtre à 0.667 ms.** C'est la valeur 0 : l'enveloppe du filtre Syntakt avance d'un bloc de 32
+  échantillons à 48 kHz (`st::envelopeAttackBlocks`, `edDrumsParameters.cpp:363`), un bloc au moins, soit
+  0,667 ms. Pas un bug ; l'afficher « 0 ms » au minimum est une question d'affichage.
+- **Pitch et tune toujours deux contrôles.** Le ticket 39 a fait de PITCH (NOTE) le grand chiffre de VOICE, mais
+  TUNE (Machine 1) reste la première valeur de la machine. Son relevé le dit : sur les machines Machinedrum, TUNE
+  n'a pas d'échelle en demi-tons et NOTE n'y joue rien. Reste à décider ce que montre VOICE sur ces familles.
+
+- **L'interface paraît saccadée.** L'éditeur se redessine à 30 Hz (`startTimerHz(30)`, `edDrumsEditor.cpp:177`),
+  la moitié d'un écran à 60 Hz. Monter à 60 Hz double le coût de dessin à l'écran : mesurer d'abord une frame
+  pleine avec `edDrumsPerfBench` et ce que coûte un repaint de toute la fenêtre, puis décider (60 Hz partout, ou
+  60 Hz seulement pour ce qui bouge : vumètres, LED, lecture). L'écran de l'utilisateur est à 165 Hz : un
+  timer fixe ne suivra jamais l'écran. Piste : `juce::VBlankAttachment` (présent dans ce JUCE,
+  `juce_VBlankAttachment.h`), qui appelle la frame à chaque rafraîchissement de l'écran, avec une frame qui ne
+  redessine que ce qui a changé ; le coût par frame décide si 165 Hz tient.
+
+## À regarder
+
+- Le niveau d'AMP affiché à -84.2 dB sur un kick qu'on entend : vérifier la conversion de `level`.
+- Les menus déroulants ne suivent pas le nouveau design.
+- Charger un kit ouvre un autre sous-menu, très peu lisible.
+- Filtre et EQ : une fois un type choisi, on ne peut plus le désactiver ni changer de type. Le type du filtre
+  devrait être en première page.
+- Le raccourci pour changer de page : l'afficher plus clairement et le rendre plus facile à utiliser.
+- Les valeurs ne bougent pas dans l'interface quand des Locks les jouent.
+- Le dessin du filtre et de l'EQ ne suit pas les valeurs pendant qu'on les tourne.
+- DRIVE : placer les contrôles de drive 1 et de drive 2 chacun dans sa section.
+- LFO : certains contrôles restent en petit alors qu'il reste de la place.
+- Vue de toutes les sections : SENDS en dernier.
+- La forme d'onde de VOICE n'est pas claire.
+- Lanes d'automation : pas alignées avec les pas ; on ne voit pas comment ajouter un pas ; un clic sur une lane
+  devrait permettre de changer sa destination.
+- Compresseur : la réduction de gain devrait tenir son maximum, pas se mettre à jour en direct (illisible).
+- FX : le texte des effets déborde sur le dessin (les noms des modes de CHORUS sur sa courbe).
+- La banque de samples Elektron n'est toujours pas là. BROWSE, Machines, filtre « samples » : « No machine of
+  these. »
+- Plaque B : FOLLOW n'a pas de LED ; les flèches à gauche de PAGE et à droite de FOLLOW laissent croire que PAGE
+  agit sur les deux boutons.
+- La LED de MAIN (pied de la plaque B) s'affiche mal. Les LED du pied (OUT 1-15, MAIN, MIDI, USB) sont peu
+  visibles, ne bougent pas avec ce qui joue, et paraissent étranges.
+- Dans l'ensemble : les bords de la plaque touchent les bords de la fenêtre, ce qui paraît étrange (pas de marge
+  autour de l'objet).
+
+## Fait
+
+- 2026-12-04, les frames au rythme de l'écran. Mesuré d'abord (`edDrumsPerfBench`, qui dessine maintenant ce que
+  chaque frame repeint, comme la fenêtre) : la frame coûte 30 à 90 µs, le dessin presque tout. Toute la fenêtre
+  (1920 x 1008) 12,5 ms ; ce qu'une frame repeint en jouant, à 60 Hz, 10 ms sur Master (ses vu-mètres, chaque
+  frame), 4,6 ms sur Seq, 4,8 ms sur Kits, 4 ms sur Browse, 1,2 ms sur Sound et FX : une petite zone coûtait presque
+  la page entière. Deux causes : la fenêtre repeint en une seule fois toutes ses zones, et les bornes d'un vu-mètre
+  sur l'écran et d'une LED sous lui couvrent tout ce qui est entre eux ; et la page traçait tout, même hors de ce
+  qu'elle repeint (chemins de `poly`, textes, cellules). Corrigé : `Editor::paint` dessine chaque zone qu'une frame a
+  repeinte à part, puis le reste de ce que la fenêtre demande ; `Painter` ne trace pas un rectangle, un cadre, une
+  ligne, un chemin, un point ni un texte qui tombe hors de la zone (un texte pris aussi large qu'une hauteur de glyphe
+  par caractère). Les cellules ne sont pas sautées en bloc : certaines dessinent hors de leur zone (le nom d'un
+  encodeur sous lui, la valeur longue d'un champ). Puis la frame suit l'écran : `juce::VBlankAttachment` à la place
+  du timer à 30 Hz, au plus 180 frames par seconde (un écran à 240 ou 360 Hz en donne une toutes les deux vblanks ou
+  plus : le fil des messages est celui de l'hôte), et ce qui s'éteint avec le temps (la LED PLAY d'une Track, 0,8 par
+  30e de seconde) s'éteint selon le temps passé entre deux frames, plus selon leur nombre.
+- Mesuré à 172 frames par seconde (une par bloc de 256, l'écran à 165 Hz de l'utilisateur) en jouant, le fil des
+  messages pris : Sound 3,5 % d'un cœur, FX 2,7 %, Kits 3,9 %, Seq 11 %, Browse 19,4 %, Master 39,9 % (2,2 ms par
+  frame, chaque frame), sur une machine chargée. Master à 165 Hz coûte un peu plus qu'à 30 Hz (10 ms x 30, 30 %).
+  Reste à faire : la zone des
+  vu-mètres de Master couvre toutes ses tranches et se repeint entière à chaque frame ; la découper par vu-mètre.
+  Browse en lecture repeint 285 frames sur 1 378, 4,3 ms chacune : quoi, pas encore regardé.
+- Vérifié : les 67 PNG de `edDrumsEditorTest` identiques ; un test nouveau (`paintsByFrame`) découpe chaque page en
+  lecture en 340 tuiles qui coupent ce qu'elle dessine, peint chacune seule et la compare à la fenêtre entière (un
+  écart de 4 au plus, celui que le rééchantillonnage des plaques donne au bord d'une zone, coupe ou pas) : il voit
+  une coupe trop large (29 000 pixels faux quand `Painter` coupe 6 mm trop tôt) ; et la LED PLAY tenue 0,1 s puis
+  éteinte 0,05 s après.

@@ -8,7 +8,7 @@
 #include "edDrumsParameters.h"
 #include "edDrumsRytmSound.h"
 
-// The frame: the plates, the hardware under the screen and beside it, the mouse, the timer, a dropped file. The
+// The frame: the plates, the hardware under the screen and beside it, the mouse, the frames, a dropped file. The
 // screen's pages are in edDrumsEditorScreen.cpp. Positions in mm come from t_assets/t.js and HANDOFF.md
 namespace elektron::drums
 {
@@ -174,13 +174,9 @@ namespace elektron::drums
 		addChildComponent(m_rename);
 		setSize(Width, Height);
 		layout();
-		startTimerHz(30);
 	}
 
-	Editor::~Editor()
-	{
-		stopTimer();
-	}
+	Editor::~Editor() = default;
 
 	// ---- what is shown ----
 
@@ -492,15 +488,30 @@ namespace elektron::drums
 		return k < 16 ? k : -1;
 	}
 
-	// ---- the timer ----
+	// ---- the frame ----
 
-	void Editor::tick()
+	void Editor::frame()
+	{
+		// The time since the last frame, a 30th of a second for the first and at most a 10th after a pause (the
+		// window hidden, the message thread held). A display faster than 180 Hz has a frame every other vblank or
+		// more: the message thread is the host's, and Master repainting its meters each frame takes 1.7 ms of it
+		const double now = juce::Time::getMillisecondCounterHiRes();
+		if(m_lastFrame > 0 && now - m_lastFrame < 1000.0 / 180)
+			return;
+		const double seconds = m_lastFrame > 0 ? std::min((now - m_lastFrame) / 1000, 0.1) : 1.0 / 30;
+		m_lastFrame = now;
+		tick(seconds);
+	}
+
+	void Editor::tick(const double _seconds)
 	{
 		// A Track shown by Push's Track relay
 		showTrack(m_processor.shownTrack());
+		// A Track's light falls by 0.8 each 30th of a second once its voice stops, whatever the frames' rate
 		const uint32_t live = m_processor.liveTracks();
+		const float fall = std::pow(0.8f, static_cast<float>(_seconds * 30));
 		for(size_t t = 0; t < m_activity.size(); ++t)
-			m_activity[t] = (live >> t) & 1 ? 1.0f : m_activity[t] * 0.8f;
+			m_activity[t] = (live >> t) & 1 ? 1.0f : m_activity[t] * fall;
 		// The host's notes: MIDI lights while they come
 		if(const uint32_t notes = m_processor.hostNotes(); notes != m_hostNotes)
 		{
@@ -525,11 +536,13 @@ namespace elektron::drums
 			m_processor.previewMachines(m_browse.machinesWanted());
 		m_repainted = 0;
 		m_repaintedAreas.clear();
+		m_repaintedPixels.clear();
 		if(m_press.hit < 0 && layoutKey() != m_key)
 		{
 			layout();
 			repaint();
 			m_repainted = 1;
+			m_repaintedPixels.add(getLocalBounds());
 			return;
 		}
 		for(auto& r : m_regions)
@@ -538,15 +551,21 @@ namespace elektron::drums
 			if(s != r.last)
 			{
 				r.last = s;
-				repaint(r.unit ? toPxUnit(r.r.expanded(0.5f)) : toPx(r.r.expanded(0.5f)));
+				const auto px = r.unit ? toPxUnit(r.r.expanded(0.5f)) : toPx(r.r.expanded(0.5f));
+				repaint(px);
 				m_repaintedAreas.push_back(r.r);
+				m_repaintedPixels.add(px);
+				m_toPaint.add(px);
 				++m_repainted;
 			}
 		}
 		if(m_toastUntil > 0 && juce::Time::getMillisecondCounterHiRes() > m_toastUntil)
 		{
 			m_toastUntil = 0;
-			repaint(toPx({ScreenX, 195, ScreenW, 20}));
+			const auto px = toPx({ScreenX, 195, ScreenW, 20});
+			repaint(px);
+			m_repaintedPixels.add(px);
+			m_toPaint.add(px);
 			++m_repainted;
 		}
 		// A walk of the Locker's ended: what it found and what it missed
@@ -838,6 +857,32 @@ namespace elektron::drums
 	// ---- the paint ----
 
 	void Editor::paint(juce::Graphics& _g)
+	{
+		// Each area the frames marked since the last paint drawn alone, then the rest of the clip: the window gives
+		// one paint for all it repaints, whose bounds over a meter on the screen and a light under it hold all that
+		// lies between, and what lies there is laid out though nothing of it is drawn. A test collecting the texts
+		// drawn has them once, in one paint
+		juce::RectangleList<int> pieces(m_toPaint);
+		m_toPaint.clear();
+		const auto clip = _g.getClipBounds();
+		if(ui::Painter::drawnTexts)
+		{
+			paintArea(_g);
+			return;
+		}
+		pieces.clipTo(clip);
+		juce::RectangleList<int> rest(clip);
+		rest.subtract(pieces);
+		for(const auto* list : {&pieces, &rest})
+			for(const auto& r : *list)
+			{
+				const juce::Graphics::ScopedSaveState state(_g);
+				if(_g.reduceClipRegion(r))
+					paintArea(_g);
+			}
+	}
+
+	void Editor::paintArea(juce::Graphics& _g)
 	{
 		drawSprites(_g);
 		_g.addTransform(juce::AffineTransform::scale(scale()));

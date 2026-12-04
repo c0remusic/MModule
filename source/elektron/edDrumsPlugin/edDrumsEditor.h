@@ -24,8 +24,9 @@
 // its name's pane, its PLAY light, its step key and its Lock strip. Every value is a cell on the screen, set by a drag,
 // the mouse alone, no right-click, no modifier.
 //
-// Every value change is one host gesture (beginChangeGesture, setValueNotifyingHost, endChangeGesture). A 30 Hz timer
-// reads the parameters and what the Processor reports, and repaints only the areas whose state changed. A sample file
+// Every value change is one host gesture (beginChangeGesture, setValueNotifyingHost, endChangeGesture). Each frame of
+// the display that shows the window (juce::VBlankAttachment, 165 times a second on a 165 Hz screen) reads the
+// parameters and what the Processor reports, and repaints only the areas whose state changed. A sample file
 // dropped on a Track's LCD or pad, or on the Sound page's Sample block, loads into that Track's Sampler. A folder
 // dropped on Browse, or chosen by ADD FOLDER (linked) or IMPORT PACK (copied), joins the LOCKER, which Browse lists by
 // source and by type: a click on a sample auditions it, a double-click loads it on the Track shown, a drag onto one of
@@ -35,8 +36,7 @@
 // steps selected (Processor's sequencer, the parameter's index and plain value) instead of the parameter.
 namespace elektron::drums
 {
-	class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, juce::Timer,
-		PageHost
+	class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, PageHost
 	{
 	public:
 		enum class Page { Sound, Seq, Master, Fx, Kits, Browse };
@@ -102,10 +102,12 @@ namespace elektron::drums
 		// lane opens Browse on the Locker's samples, where the pointer over a row auditions it and a double-click or
 		// LOCK ON STEP locks it there, then shows Seq again; another page, or another Track, gives it up
 		int pickStep() const { return m_pickStep; }
-		// The timer's work, once
-		void tick();
-		// The areas the last tick repainted, the whole window counting one
+		// A frame's work, once, _seconds after the last frame: what fades by time fades by them (a test's frame is a
+		// 30th of a second, the rate frames had before they followed the display)
+		void tick(double _seconds = 1.0 / 30);
+		// The areas the last tick repainted, the whole window counting one; the same in the window's pixels (a bench's)
 		int repainted() const { return m_repainted; }
+		const juce::RectangleList<int>& repaintedPixels() const { return m_repaintedPixels; }
 		// The layouts built since the editor opened (a bench's)
 		int layouts() const { return m_layouts; }
 		// Whether the last tick repainted a watched area holding the point _mm, in mm (a test's)
@@ -118,6 +120,7 @@ namespace elektron::drums
 		}
 
 		void paint(juce::Graphics& _g) override;
+		void paintArea(juce::Graphics& _g);
 		void resized() override;
 		void mouseDown(const juce::MouseEvent& _e) override;
 		void mouseDrag(const juce::MouseEvent& _e) override;
@@ -151,7 +154,6 @@ namespace elektron::drums
 			int rank;
 		};
 
-		void timerCallback() override { tick(); }
 		float scale() const { return static_cast<float>(getWidth()) / ui::UnitWidth; }
 		juce::Point<float> toMm(juce::Point<float> _px) const { return _px / scale(); }
 		// A page's mm in pixels (the pages' frame, ui::PageDX and PageDY in), and the unit's
@@ -231,6 +233,8 @@ namespace elektron::drums
 		bool redesigned() const;
 		int m_repainted = 0, m_layouts = 0;
 		std::vector<juce::Rectangle<float>> m_repaintedAreas;	// the watched areas the last tick repainted, in mm
+		juce::RectangleList<int> m_repaintedPixels;
+		juce::RectangleList<int> m_toPaint;	// what the frames repainted since the last paint, in pixels
 		void drawCell(ui::Painter& _p, const ui::Cell& _cell);
 		void drawBlockTitle(ui::Painter& _p, const Block& _block);
 		// A value a page lays out (SoundPage's, Master's) as a cell
@@ -371,8 +375,12 @@ namespace elektron::drums
 		std::shared_ptr<Plates> m_plates;	// the deck at rest and lit, shared by the editors open
 		std::map<juce::String, juce::Rectangle<float>> m_parts;	// its lit parts (deck_manifest.json)
 		bool m_buildingUnit = false;	// buildHardware's hits and regions are in the unit's frame
-		uint32_t m_hostNotes = 0;		// the Processor's count of the host's notes, as the timer last read it
+		uint32_t m_hostNotes = 0;		// the Processor's count of the host's notes, as the last frame read it
 		double m_midiAt = 0;			// when it last moved: MIDI lights a little while after
 		std::unique_ptr<juce::FileChooser> m_chooser;
+		// The display's frames tick the editor while it shows, at the display's rate; last, so that it stops first
+		double m_lastFrame = 0;			// ms, when the last one came
+		juce::VBlankAttachment m_frames{this, [this] { frame(); }};
+		void frame();
 	};
 }

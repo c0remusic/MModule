@@ -1328,6 +1328,94 @@ namespace
 				+ " in one gesture, a double-click resets it, its arc repainted as it sounds");
 	}
 
+	// Ticket 40, the frames at the display's rate. A paint clipped to some areas of the window, as a frame's repaints
+	// give it, draws in them the pixels the whole window draws there: what it skips outside them (a cell, a text, a
+	// path) is never one it draws in them. Each page while four Tracks play, cut in tiles of odd sizes that cross what
+	// it draws, each painted alone; a pixel may differ by 4 at most, as the plates' resampling gives at a clip's edge. A
+	// Track's PLAY light falls by the time between frames, not by their count
+	void paintsByFrame()
+	{
+		Processor processor;
+		Editor editor(processor);
+		processor.setRateAndBufferSizeDetails(44100, 256);
+		processor.prepareToPlay(44100, 256);
+		processor.editSequencer([](Sequencer& _s)
+		{
+			auto& p = _s.editPattern(_s.currentPattern());
+			for(int t = 0; t < 4; ++t)
+				for(int s = t; s < 16; s += 4)
+					p.setTrig(t, s, true);
+		});
+		Transport transport;
+		processor.setPlayHead(&transport);
+		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
+		juce::MidiBuffer midi;
+		double at = 0;
+		const auto paint = [&editor](juce::Image& _image, const juce::Rectangle<int> _clip)
+		{
+			juce::Graphics g(_image);
+			g.reduceClipRegion(_clip);
+			editor.paintEntireComponent(g, true);
+		};
+		const auto near = [](const juce::Colour _a, const juce::Colour _b)
+		{
+			return std::abs(_a.getRed() - _b.getRed()) <= 4 && std::abs(_a.getGreen() - _b.getGreen()) <= 4
+				&& std::abs(_a.getBlue() - _b.getBlue()) <= 4;
+		};
+		using P = Editor::Page;
+		const char* const names[]{"Sound", "Seq", "Master", "FX", "Kits", "Browse"};
+		for(const auto page : {P::Sound, P::Seq, P::Master, P::Fx, P::Kits, P::Browse})
+		{
+			editor.showPage(page);
+			for(int f = 0; f < 20; ++f)
+			{
+				for(int b = 0; b < 3; ++b, at += 256)
+				{
+					transport.quarters = at / 22050;
+					processor.processBlock(buffer, midi);
+				}
+				editor.tick(1.0 / 60);
+			}
+			const int w = editor.getWidth(), h = editor.getHeight();
+			juce::Image whole(juce::Image::ARGB, w, h, true);
+			paint(whole, juce::Rectangle<int>(w, h));
+			int tiles = 0, differs = 0;
+			juce::Image cut(juce::Image::ARGB, w, h, true);
+			for(int y = 0; y < h; y += 61)
+				for(int x = 0; x < w; x += 97)
+				{
+					const auto tile = juce::Rectangle<int>(x, y, 97, 61).getIntersection({w, h});
+					cut.clear(tile, juce::Colours::magenta);
+					paint(cut, tile);
+					++tiles;
+					for(int py = tile.getY(); py < tile.getBottom(); ++py)
+						for(int px = tile.getX(); px < tile.getRight(); ++px)
+							differs += near(cut.getPixelAt(px, py), whole.getPixelAt(px, py)) ? 0 : 1;
+				}
+			check(differs == 0, juce::String(names[static_cast<int>(page)]) + " playing: " + juce::String(tiles)
+				+ " tiles, each painted alone, drawn as the whole window draws them (" + juce::String(differs)
+				+ " pixels differ)");
+		}
+		processor.setPlayHead(nullptr);
+
+		// Track 1 sounds, then stops: its light holds 0.1 s (0.8 to the third, over a half), then goes out 0.05 s later
+		editor.showPage(P::Sound);
+		midi.addEvent(juce::MidiMessage::noteOn(1, 36, static_cast<juce::uint8>(127)), 0);
+		processor.processBlock(buffer, midi);
+		midi.clear();
+		for(int i = 0; i < 8; ++i)
+			processor.processBlock(buffer, midi);
+		editor.tick();
+		for(int i = 0; i < 4000 && (processor.liveTracks() & 1); ++i)
+			processor.processBlock(buffer, midi);
+		const juce::Point<float> play(ui::TrackX + ui::TrackPitch / 2, ui::TrackTop + 4);
+		editor.tick(0.1);
+		const bool held = !editor.repaintedAt(play);
+		editor.tick(0.05);
+		check(!(processor.liveTracks() & 1) && held && editor.repaintedAt(play),
+			"Track 1's PLAY light, its voice stopped, still lit 0.1 s after and out 0.05 s later");
+	}
+
 	void run(const juce::File& _folder)
 	{
 		_folder.createDirectory();
@@ -2970,6 +3058,7 @@ int main(const int _argc, char** _argv)
 	masterReduction();
 	activityLights();
 	mainKnob();
+	paintsByFrame();
 	std::printf("%s: %d failure(s)\n", g_failures == 0 ? "PASSED" : "FAILED", g_failures);
 	return g_failures == 0 ? 0 : 1;
 }

@@ -11,7 +11,7 @@
 
 // What the Lockstep editor draws with (.scratch/elektron-drums/concepts/t.html, t-ui-spec.md, t-style-guide.md): the
 // unit's millimetres, the palette, a painter that writes in millimetres, and the screen's model: value cells bound to
-// host parameters, the areas the mouse acts on, and the areas whose state the timer watches to repaint them alone.
+// host parameters, the areas the mouse acts on, and the areas whose state each frame watches to repaint them alone.
 namespace elektron::drums::ui
 {
 	// The unit, in mm: concept B (ticket 10 of .scratch/lockstep-redesign), 640 x 336, 3 px/mm at 1920 x 1008
@@ -153,9 +153,12 @@ namespace elektron::drums::ui
 		// _colour
 		void icon(Icon _icon, float _x, float _y, float _s, float _v, juce::Colour _colour) const;
 	private:
-		// Whether a line of text at _baseline, its capitals _cap high, falls wholly outside what this paint redraws:
-		// not laid out then (but for a test that collects the texts drawn)
-		bool hidden(float _baseline, float _cap) const;
+		// Whether _text at _x, _baseline, its capitals _cap high, falls wholly outside what this paint redraws: not
+		// laid out then (but for a test that collects the texts drawn). Its width is taken as a glyph's height a
+		// character, more than any of the faces' glyphs is wide
+		bool hidden(float _x, float _baseline, const juce::String& _text, float _cap, Align _align) const;
+		// Whether _r, in this Graphics' frame, falls wholly outside what this paint redraws: no path built for it then
+		bool misses(juce::Rectangle<float> _r) const;
 		void draw(juce::GlyphArrangement& _ga, float _x, const juce::String& _text,
 			juce::Colour _colour, Align _align) const;
 	};
@@ -239,7 +242,7 @@ namespace elektron::drums::ui
 		bool unit = false;							// in the unit's frame (the hardware), else in the pages'
 	};
 
-	// An area whose look follows a state the timer reads: when the state changes, the area alone is repainted
+	// An area whose look follows a state each frame reads: when the state changes, the area alone is repainted
 	struct Region
 	{
 		juce::Rectangle<float> r;

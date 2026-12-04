@@ -112,29 +112,42 @@ namespace
 			100 * least / (Block / Rate * 1e6), Block / Rate * 1e6, worst);
 	}
 
-	// Frames at 60 Hz for _seconds of audio, a block at a time: the layouts built and what a frame costs
+	// A frame each block for _seconds of audio, 172 a second as a 165 Hz display gives them: the layouts built, what a
+	// frame costs, what drawing what it repaints costs, and the share of the message thread's core both take
 	void frames(Host& _host, Editor& _editor, const double _seconds, const char* _what)
 	{
 		const int layouts = _editor.layouts();
-		const int blocksPerFrame = static_cast<int>(Rate / 60 / Block + 0.5);
 		const int total = static_cast<int>(_seconds * Rate / Block);
-		double sum = 0, worst = 0;
+		double sum = 0, worst = 0, painted = 0, paintWorst = 0;
 		int count = 0, repainted = 0;
+		// What the frame repainted, drawn as the window draws it: its areas clipped, in one paint
+		juce::Image image(juce::Image::ARGB, _editor.getWidth(), _editor.getHeight(), true);
 		for(int b = 0; b < total; ++b)
 		{
 			_host.block();
-			if(b % blocksPerFrame)
-				continue;
 			const auto start = Clock::now();
-			_editor.tick();
+			_editor.tick(Block / Rate);
 			const double us = usSince(start);
 			sum += us;
 			worst = std::max(worst, us);
-			repainted += _editor.repainted() > 0 ? 1 : 0;
 			++count;
+			if(_editor.repainted() == 0)
+				continue;
+			++repainted;
+			const auto paintStart = Clock::now();
+			{
+				juce::Graphics g(image);
+				g.reduceClipRegion(_editor.repaintedPixels());
+				_editor.paintEntireComponent(g, true);
+			}
+			const double paintUs = usSince(paintStart);
+			painted += paintUs;
+			paintWorst = std::max(paintWorst, paintUs);
 		}
-		std::printf("frames, %s: %d layouts in %d frames, %d repainting; %.1f us a frame, worst %.0f us\n", _what,
-			_editor.layouts() - layouts, count, repainted, sum / count, worst);
+		std::printf("frames, %s: %d layouts in %d frames, %d repainting; %.1f us a frame, worst %.0f us; "
+			"drawn %.1f us a frame repainting, worst %.0f us; %.1f %% of a core\n", _what, _editor.layouts() - layouts,
+			count, repainted, sum / count, worst, repainted ? painted / repainted : 0.0, paintWorst,
+			(sum + painted) / (_seconds * 1e6) * 100);
 	}
 
 	juce::MouseEvent mouse(juce::Component& _c, const juce::Point<int> _at)
@@ -198,6 +211,21 @@ namespace
 		const double withEditor = privateMb();
 		std::printf("editor: open %.1f ms (constructed %.1f, first frame drawn %.1f), %.1f MB\n", drawn, constructed,
 			drawn - constructed, withEditor - withProcessor);
+		// The whole window drawn again, as a layout repaints it: the most a display's frame asks of the paint
+		{
+			double sum = 0, worst = 0;
+			const int count = 20;
+			for(int i = 0; i < count; ++i)
+			{
+				const auto t = Clock::now();
+				editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
+				const double us = usSince(t);
+				sum += us;
+				worst = std::max(worst, us);
+			}
+			std::printf("the whole window drawn (%dx%d): %.2f ms, worst %.2f ms\n", editor->getWidth(),
+				editor->getHeight(), sum / count / 1000, worst / 1000);
+		}
 		{
 			Host second;
 			const double secondProcessor = privateMb();

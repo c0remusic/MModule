@@ -178,7 +178,7 @@ namespace elektron::drums::ui
 	void Painter::text(float _x, const float _baseline, const juce::String& _text, const float _cap,
 		const juce::Colour _colour, const int _weight, const Align _align) const
 	{
-		if(_text.isEmpty() || hidden(_baseline, _cap))
+		if(_text.isEmpty() || hidden(_x, _baseline, _text, _cap, _align))
 			return;
 		auto ga = arrange(font(_cap, _weight), _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
@@ -187,7 +187,7 @@ namespace elektron::drums::ui
 	void Painter::text(const float _x, const float _baseline, const juce::String& _text, const Px _size,
 		const juce::Colour _colour, const int _weight, const Align _align) const
 	{
-		if(_text.isEmpty() || hidden(_baseline, capOf(_size)))
+		if(_text.isEmpty() || hidden(_x, _baseline, _text, capOf(_size), _align))
 			return;
 		auto ga = arrange(fontPx(_size, _weight), _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
@@ -199,15 +199,25 @@ namespace elektron::drums::ui
 		return widthOf(ga, 0);
 	}
 
-	bool Painter::hidden(const float _baseline, const float _cap) const
+	bool Painter::hidden(const float _x, const float _baseline, const juce::String& _text, const float _cap,
+		const Align _align) const
 	{
 		if(drawnTexts)
 			return false;
 		// The clip in this Graphics' frame (mm), rounded out to whole units: a margin of one over the ascent and
-		// descent
-		const auto clip = g.getClipBounds();
-		return _baseline + _cap + 1 < static_cast<float>(clip.getY())
-			|| _baseline - 2 * _cap - 1 > static_cast<float>(clip.getBottom());
+		// descent, and over the width
+		const auto clip = g.getClipBounds().toFloat();
+		if(_baseline + _cap + 1 < clip.getY() || _baseline - 2 * _cap - 1 > clip.getBottom())
+			return true;
+		const float w = static_cast<float>(_text.length()) * _cap / face().capRatio + 1;
+		const float left = _align == Align::Left ? _x : _align == Align::Right ? _x - w : _x - w / 2;
+		return left + w < clip.getX() || left > clip.getRight();
+	}
+
+	bool Painter::misses(const juce::Rectangle<float> _r) const
+	{
+		// The clip rounded out to whole units: a margin of one over a stroke's width or a curve's antialiasing
+		return !g.getClipBounds().toFloat().intersects(_r.expanded(1));
 	}
 
 	void Painter::draw(juce::GlyphArrangement& _ga, const float _x, const juce::String& _text,
@@ -316,7 +326,7 @@ namespace elektron::drums::ui
 	void Painter::thin(const float _x, const float _baseline, const juce::String& _text, const Px _size,
 		const juce::Colour _colour, const Align _align) const
 	{
-		if(_text.isEmpty() || hidden(_baseline, capOf(_size)))
+		if(_text.isEmpty() || hidden(_x, _baseline, _text, capOf(_size), _align))
 			return;
 		auto ga = arrange(thinFont(_size), _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
@@ -572,7 +582,7 @@ namespace elektron::drums::ui
 	void Painter::rect(const float _x, const float _y, const float _w, const float _h, const juce::Colour _colour,
 		const float _radius) const
 	{
-		if(_w <= 0 || _h <= 0)
+		if(_w <= 0 || _h <= 0 || misses({_x, _y, _w, _h}))
 			return;
 		g.setColour(_colour);
 		if(_radius < 0.2f)
@@ -584,6 +594,8 @@ namespace elektron::drums::ui
 	void Painter::frame(const float _x, const float _y, const float _w, const float _h, const juce::Colour _colour,
 		const float _radius, const float _line) const
 	{
+		if(misses(juce::Rectangle<float>(_x, _y, _w, _h).expanded(_line)))
+			return;
 		g.setColour(_colour);
 		g.drawRoundedRectangle(_x, _y, _w, _h, _radius, _line);
 	}
@@ -591,13 +603,17 @@ namespace elektron::drums::ui
 	void Painter::line(const float _x0, const float _y0, const float _x1, const float _y1, const juce::Colour _colour,
 		const float _width) const
 	{
+		if(misses(juce::Rectangle<float>(juce::Point<float>(_x0, _y0), {_x1, _y1}).expanded(_width)))
+			return;
 		g.setColour(_colour);
 		g.drawLine(_x0, _y0, _x1, _y1, _width);
 	}
 
 	void Painter::poly(const std::vector<juce::Point<float>>& _points, const juce::Colour _colour, const float _width) const
 	{
-		if(_points.size() < 2)
+		if(_points.size() < 2
+			|| misses(juce::Rectangle<float>::findAreaContainingPoints(_points.data(), static_cast<int>(_points.size()))
+				.expanded(_width)))
 			return;
 		juce::Path path;
 		path.startNewSubPath(_points[0]);
@@ -610,6 +626,8 @@ namespace elektron::drums::ui
 	void Painter::dot(const float _x, const float _y, const float _r, const juce::Colour _fill, const juce::Colour _ring,
 		const float _line) const
 	{
+		if(misses(juce::Rectangle<float>(_x - _r, _y - _r, 2 * _r, 2 * _r).expanded(_line)))
+			return;
 		g.setColour(_fill);
 		g.fillEllipse(_x - _r, _y - _r, 2 * _r, 2 * _r);
 		g.setColour(_ring);
