@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -15,6 +16,7 @@
 #include <windows.h>
 #include <psapi.h>
 #pragma comment(lib, "psapi")
+#pragma comment(lib, "winmm")
 #endif
 
 #include "edDrumsEditor.h"
@@ -85,6 +87,41 @@ namespace
 		}
 	};
 
+	// The editor's _area painted whole into an image in memory. JUCE 9 makes an Image a Direct2D bitmap on Windows,
+	// which a paint copies whole between the GPU and memory (7 ms a paint, whatever its clip): the window draws on its
+	// own surface (windowFrames), and what is measured here is the editor's paint on the software renderer, as JUCE 7
+	// had it
+	juce::Image memoryImage(const int _w, const int _h)
+	{
+		return juce::Image(juce::Image::ARGB, _w, _h, true, juce::SoftwareImageType());
+	}
+
+	void paintInMemory(Editor& _editor, const juce::Rectangle<int> _area)
+	{
+		auto image = memoryImage(_area.getWidth(), _area.getHeight());
+		juce::Graphics g(image);
+		g.setOrigin(-_area.getPosition());
+		g.reduceClipRegion(_area);
+		_editor.paintEntireComponent(g, true);
+	}
+
+	// The calling thread's processor time so far, in microseconds: the message thread's, where the window paints on
+	// either renderer (the Processor's previews render on threads of their own)
+	double threadUs()
+	{
+#ifdef _WIN32
+		FILETIME created, exited, kernel, user;
+		GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
+		const auto us = [](const FILETIME& _t)
+		{
+			return static_cast<double>((static_cast<uint64_t>(_t.dwHighDateTime) << 32) | _t.dwLowDateTime) / 10;
+		};
+		return us(kernel) + us(user);
+#else
+		return 0.0;
+#endif
+	}
+
 	const char* pageName(const Editor::Page _page)
 	{
 		static const char* const Names[]{"Sound", "Seq", "Master", "FX", "Kits", "Browse"};
@@ -121,7 +158,7 @@ namespace
 		double sum = 0, worst = 0, painted = 0, paintWorst = 0;
 		int count = 0, repainted = 0;
 		// What the frame repainted, drawn as the window draws it: its areas clipped, in one paint
-		juce::Image image(juce::Image::ARGB, _editor.getWidth(), _editor.getHeight(), true);
+		auto image = memoryImage(_editor.getWidth(), _editor.getHeight());
 		for(int b = 0; b < total; ++b)
 		{
 			_host.block();
@@ -148,6 +185,64 @@ namespace
 			"drawn %.1f us a frame repainting, worst %.0f us; %.1f %% of a core\n", _what, _editor.layouts() - layouts,
 			count, repainted, sum / count, worst, repainted ? painted / repainted : 0.0, paintWorst,
 			(sum + painted) / (_seconds * 1e6) * 100);
+	}
+
+	// The window's messages handled, its paints among them (a renderer may paint at the display's vblank, not at once)
+	void pumpMessages()
+	{
+#ifdef _WIN32
+		MSG msg;
+		while(PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+		{
+			TranslateMessage(&msg);
+			DispatchMessage(&msg);
+		}
+#endif
+	}
+
+	// The same frames in a window on the display, paced to real time (a frame a block, 172 a second), its paints on the
+	// renderer _engine names (JUCE 9 on Windows: "Software Renderer", GDI, or "Direct2D"): what the message thread
+	// spends on the frames and their paints, the blocks set apart, a frame and as a share of a core at 172 a second
+	void windowFrames(Host& _host, Editor& _editor, const double _seconds, const juce::String& _engine,
+		const char* _what)
+	{
+		auto* peer = _editor.getPeer();
+		const int engine = peer ? peer->getAvailableRenderingEngines().indexOf(_engine) : -1;
+		if(engine < 0)
+		{
+			std::printf("window, %s: no %s renderer\n", _what, _engine.toRawUTF8());
+			return;
+		}
+		peer->setCurrentRenderingEngine(engine);
+		_editor.repaint();
+		peer->performAnyPendingRepaintsNow();
+		pumpMessages();
+		const int total = static_cast<int>(_seconds * Rate / Block);
+		const auto period = std::chrono::duration<double>(Block / Rate);
+		double blocks = 0;
+		int repainted = 0;
+		const double cpuStart = threadUs();
+		const auto start = Clock::now();
+		for(int b = 0; b < total; ++b)
+		{
+			const auto blockStart = Clock::now();
+			_host.block();
+			blocks += usSince(blockStart);
+			_editor.tick(Block / Rate);
+			repainted += _editor.repainted() != 0 ? 1 : 0;
+			peer->performAnyPendingRepaintsNow();
+			// Until the next frame's time, the window's messages handled as they come
+			const auto next = start + std::chrono::duration_cast<Clock::duration>(period * (b + 1));
+			do
+			{
+				pumpMessages();
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			} while(Clock::now() < next);
+		}
+		const double wall = usSince(start), cpu = threadUs() - cpuStart - blocks;
+		std::printf("window, %s on %s: %d frames repainting of %d in %.2f s; %.1f us of the message thread a frame, "
+			"%.1f %% of a core at 172 a second\n", _what, _engine.toRawUTF8(), repainted, total, wall / 1e6,
+			cpu / total, cpu / total * (Rate / Block) / 1e4);
 	}
 
 	juce::MouseEvent mouse(juce::Component& _c, const juce::Point<int> _at)
@@ -206,7 +301,7 @@ namespace
 		auto editor = std::make_unique<Editor>(host->processor);
 		const double constructed = usSince(opening) / 1000;
 		editor->tick();
-		editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
+		paintInMemory(*editor, editor->getLocalBounds());
 		const double drawn = usSince(opening) / 1000;
 		const double withEditor = privateMb();
 		std::printf("editor: open %.1f ms (constructed %.1f, first frame drawn %.1f), %.1f MB\n", drawn, constructed,
@@ -218,7 +313,7 @@ namespace
 			for(int i = 0; i < count; ++i)
 			{
 				const auto t = Clock::now();
-				editor->createComponentSnapshot(editor->getLocalBounds(), true, 1.0f);
+				paintInMemory(*editor, editor->getLocalBounds());
 				const double us = usSince(t);
 				sum += us;
 				worst = std::max(worst, us);
@@ -231,7 +326,7 @@ namespace
 			const double secondProcessor = privateMb();
 			Editor secondEditor(second.processor);
 			secondEditor.tick();
-			secondEditor.createComponentSnapshot(secondEditor.getLocalBounds(), true, 1.0f);
+			paintInMemory(secondEditor, secondEditor.getLocalBounds());
 			std::printf("a second instance: %.1f MB, its editor %.1f MB\n", secondProcessor - withEditor,
 				privateMb() - secondProcessor);
 		}
@@ -252,6 +347,31 @@ namespace
 			editor->tick();
 			frames(*host, *editor, 8, (juce::String(pageName(page)) + " playing").toRawUTF8());
 		}
+		// The same pages playing in a window on the display, on each renderer; first the loop alone, Sound stopped (no
+		// repaint), what the others' share of a core holds besides their paints. Waits of 1 ms between frames
+#ifdef _WIN32
+		timeBeginPeriod(1);
+#endif
+		editor->addToDesktop(juce::ComponentPeer::windowHasTitleBar);
+		editor->setVisible(true);
+		for(const auto& engine : {juce::String("Software Renderer"), juce::String("Direct2D")})
+		{
+			host->transport.playing = false;
+			editor->showPage(P::Sound);
+			editor->tick();
+			windowFrames(*host, *editor, 4, engine, "the loop alone (Sound stopped)");
+			host->transport.playing = true;
+			for(const auto page : {P::Sound, P::Master, P::Browse})
+			{
+				editor->showPage(page);
+				editor->tick();
+				windowFrames(*host, *editor, 4, engine, pageName(page));
+			}
+		}
+		editor->removeFromDesktop();
+#ifdef _WIN32
+		timeEndPeriod(1);
+#endif
 		host->transport.playing = false;
 
 		// Browse's machines scrolled down and back: a wheel's step and the frame after it
@@ -271,7 +391,7 @@ namespace
 				editor->tick();
 				laid += usSince(t);
 				// What the wheel repaints
-				editor->createComponentSnapshot(editor->browsePage().rowsArea(), true, 1.0f);
+				paintInMemory(*editor, editor->browsePage().rowsArea());
 				const double us = usSince(t);
 				sum += us;
 				worst = std::max(worst, us);

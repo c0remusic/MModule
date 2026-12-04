@@ -19,6 +19,9 @@
 param(
     [string]$Log = (Join-Path ([System.IO.Path]::GetTempPath()) "module-gate.log"),
     [string]$Build = "temp\cmake_vs22",
+    # Lockstep's own build, on JUCE 9 (source/CMakeLists.txt, gearmulator_LOCKSTEP): its tests, the edDrums ones, run
+    # there; configured here the first time
+    [string]$LockstepBuild = "temp\cmake_lockstep",
     [string]$SyntaktData = "C:\dev\elektron\elektron-work",
     [string]$SyntaktOs = "$env:USERPROFILE\Downloads\Syntakt OS 1.40A\Syntakt OS\Syntakt_OS1.41.syx"
 )
@@ -36,6 +39,8 @@ $targets = @(
 # The Syntakt's two oracle tests run a second time with the AVX2 kernels off (SYNTAKT_NO_AVX2, set by ctest)
 $tests = $targets + @("mdSlideFirmwareTest", "stEngineOracleTestScalar", "stMainOracleTestScalar") |
     Where-Object { $_ -ne "mdTrigLatencyFirmwareTest" }
+# Lockstep's targets and tests build and run in its own build, the others in $Build
+$isLockstep = { param($_name) $_name -like "edDrums*" }
 # Tests that compare the audio thread's wall-clock time with a bound
 $timingTests = @("mdDrumsVst3HostTest", "mdDrumsEngineTest", "stDrumsVst3HostTest", "mdFastTrackFxTest", "mdFastSendsTest",
     "stFastSendFxTest", "edDrumsEngineTest", "edDrumsVst3HostTest", "edDrumsRateTest", "edDrumsWorstKitCost", "edDrumsLayerTest",
@@ -143,11 +148,33 @@ try
         Where-Object { $v = [Environment]::GetEnvironmentVariable($_); -not $v -or -not (Test-Path $v) })
     if($dataMissing.Count -gt 0) { throw "the tests' data is missing, which would skip them: $($dataMissing -join ', ')" }
     $start = Get-Date
-    $built = cmake --build $Build --config Release -j 6 --target $targets 2>&1
-    $buildExit = $LASTEXITCODE
-    $built | Select-String -Pattern "error C|error LNK|: error|error MSB" | Select-Object -First 20 | ForEach-Object { Say $_.Line }
-    Say "build exit $buildExit"
-    if($buildExit -ne 0) { throw "the build failed" }
+    # Lockstep's build configured once, with the flags of CLAUDE.md's build and Lockstep's own
+    if(-not (Test-Path "$LockstepBuild\CMakeCache.txt"))
+    {
+        $configured = cmake . -B $LockstepBuild -G "Visual Studio 17 2022" -DBUILD_TESTING=ON `
+            -Dgearmulator_LOCKSTEP=ON -Dgearmulator_BUILD_JUCEPLUGIN_AU=OFF -Dgearmulator_BUILD_JUCEPLUGIN_CLAP=OFF `
+            -Dgearmulator_BUILD_JUCEPLUGIN_LV2=OFF -Dgearmulator_BUILD_JUCEPLUGIN_Standalone=OFF `
+            -Dgearmulator_BUILD_JUCEPLUGIN_VST2=OFF -Dgearmulator_BUILD_FX_PLUGIN=OFF 2>&1
+        if($LASTEXITCODE -ne 0)
+        {
+            $configured | Select-Object -Last 20 | ForEach-Object { Say $_ }
+            throw "Lockstep's build could not be configured"
+        }
+    }
+    $trees = @(
+        [pscustomobject]@{ Dir = $Build; Targets = @($targets | Where-Object { -not (& $isLockstep $_) });
+            Tests = @($tests | Where-Object { -not (& $isLockstep $_) }) },
+        [pscustomobject]@{ Dir = $LockstepBuild; Targets = @($targets | Where-Object { & $isLockstep $_ });
+            Tests = @($tests | Where-Object { & $isLockstep $_ }) })
+    foreach($tree in $trees)
+    {
+        $built = cmake --build $tree.Dir --config Release -j 6 --target $tree.Targets 2>&1
+        $buildExit = $LASTEXITCODE
+        $built | Select-String -Pattern "error C|error LNK|: error|error MSB" | Select-Object -First 20 |
+            ForEach-Object { Say $_.Line }
+        Say "build of $($tree.Dir) exit $buildExit"
+        if($buildExit -ne 0) { throw "the build failed" }
+    }
 
     Copy-Item "$rom\*.bin" "$Build\source\elektron\md\mdJucePlugin\Release" -ErrorAction SilentlyContinue
     $load = Measure-Load
@@ -157,19 +184,27 @@ try
         Say "WARNING: a busy machine; the timing tests ($($timingTests -join ', ')) may fail on its account"
     }
 
-    Push-Location $Build
-    $regex = "^(" + ($tests -join "|") + ")$"
-    $out = ctest -C Release -R $regex --output-on-failure 2>&1
-    $ctestExit = $LASTEXITCODE
-    $out | Out-File -FilePath "$Log.ctest.txt" -Encoding utf8
-    $out | Select-String -Pattern "Test +#|tests passed|tests failed|Total Test time" | ForEach-Object { Say $_.Line }
-    # The worst kit's cost (edDrumsWorstKitCost), which ctest keeps only in its own log when the test passes
-    $last = "Testing\Temporary\LastTest.log"
-    if(Test-Path $last)
+    $out = @()
+    $ctestExit = 0
+    foreach($tree in $trees)
     {
-        Select-String -Path $last -Pattern "^(worst kit|dearest chain|  (engines|layer|chain|sends|master|total) )" |
+        Push-Location $tree.Dir
+        $regex = "^(" + ($tree.Tests -join "|") + ")$"
+        $treeOut = ctest -C Release -R $regex --output-on-failure 2>&1
+        if($LASTEXITCODE -ne 0) { $ctestExit = $LASTEXITCODE }
+        $out += $treeOut
+        $treeOut | Select-String -Pattern "Test +#|tests passed|tests failed|Total Test time" |
             ForEach-Object { Say $_.Line }
+        # The worst kit's cost (edDrumsWorstKitCost), which ctest keeps only in its own log when the test passes
+        $last = "Testing\Temporary\LastTest.log"
+        $costs = "^(worst kit|dearest chain|  (engines|layer|chain|sends|master|total) )"
+        if(Test-Path $last)
+        {
+            Select-String -Path $last -Pattern $costs | ForEach-Object { Say $_.Line }
+        }
+        Pop-Location
     }
+    $out | Out-File -FilePath "$Log.ctest.txt" -Encoding utf8
     $failed = @($out | Select-String -Pattern "^\s*\d+ - (\S+) \((?!Skipped)" | ForEach-Object { $_.Matches[0].Groups[1].Value })
     # The failing tests' own lines, the ones a reader needs (the whole output is in <log>.ctest.txt)
     if($failed.Count -gt 0)
@@ -191,20 +226,27 @@ try
     }
     elseif($red.Count -eq 0 -and $retry.Count -gt 0)
     {
-        # Only timing tests failed: once more, with the load measured again
+        # Only timing tests failed: once more, each in its own build, with the load measured again
         $load2 = Measure-Load
         Say ("second run of {0}, machine load {1:N1} cores ({2})" -f ($retry -join ", "), $load2.Total, $load2.Top)
-        $again = ctest -C Release -R ("^(" + ($retry -join "|") + ")$") --output-on-failure 2>&1
-        $againExit = $LASTEXITCODE
-        $again | Out-File -FilePath "$Log.ctest-rerun.txt" -Encoding utf8
-        $again | Select-String -Pattern "Test +#|tests passed|stalled|FAIL" | ForEach-Object { Say $_.Line }
-        if($againExit -eq 0)
+        $againGreen = $true
+        foreach($tree in $trees)
+        {
+            $mine = @($retry | Where-Object { $tree.Tests -contains $_ })
+            if($mine.Count -eq 0) { continue }
+            Push-Location $tree.Dir
+            $again = ctest -C Release -R ("^(" + ($mine -join "|") + ")$") --output-on-failure 2>&1
+            if($LASTEXITCODE -ne 0) { $againGreen = $false }
+            Pop-Location
+            $again | Out-File -FilePath "$Log.ctest-rerun.txt" -Encoding utf8 -Append
+            $again | Select-String -Pattern "Test +#|tests passed|stalled|FAIL" | ForEach-Object { Say $_.Line }
+        }
+        if($againGreen)
         {
             Say "timing test failed under load, passed on its second run: $($retry -join ', ')"
             $green = $true
         }
     }
-    Pop-Location
     Say ("elapsed {0:N0} s" -f ((Get-Date) - $start).TotalSeconds)
 }
 catch

@@ -44,6 +44,11 @@ cmake . -B temp/cmake_vs22 -G "Visual Studio 17 2022" -DBUILD_TESTING=ON `
 cmake --build temp/cmake_vs22 --config Release -j 6 --target mdDrumsPlugin_VST3
 ```
 
+Lockstep (`edDrumsPlugin`) builds apart, on JUCE 9 (`source/JUCE9`, upstream 9.0.6) without the Gearmulator layers,
+which it does not use: the same command with `-Dgearmulator_LOCKSTEP=ON` into `temp/cmake_lockstep` (the gate
+configures it the first time). The build above, on the fork in `source/JUCE`, no longer has Lockstep; both put their
+plug-ins in `bin/plugins`.
+
 A release build adds `"-DMD_DRUMS_VERSION=X.Y.Z"`, quoted: unquoted, PowerShell cuts the argument at its first dot and the build says version 0, which `mdDrumsUpdateTest` refuses. The macOS build (universal VST3 and AU) is `.github/workflows/md-drums-macos.yml`, run by hand.
 
 - `jucePluginLib/pluginVersion.cpp` recompiles on every build (version timestamp, MSB8065 by design): a build with no change still compiles one file.

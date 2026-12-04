@@ -11,6 +11,6 @@ if(BUILD_TESTING)
 	add_subdirectory(mdLibTest)
 endif()
 
-if(${CMAKE_PROJECT_NAME}_BUILD_JUCEPLUGIN)
+if(${CMAKE_PROJECT_NAME}_BUILD_JUCEPLUGIN AND NOT ${CMAKE_PROJECT_NAME}_LOCKSTEP)
 	add_subdirectory(mdDrumsPlugin)
 endif()

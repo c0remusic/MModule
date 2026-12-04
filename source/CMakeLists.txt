@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.15)
 
 option(${CMAKE_PROJECT_NAME}_SYNTH_ELEKTRON "Build MD Drums" on)
+# Lockstep's own build: the plug-in alone on JUCE 9 (source/JUCE9), without the Gearmulator layers it does not use, in a
+# build directory of its own (temp/cmake_lockstep). Off, the rest: MoDule and ST Drums on the JUCE fork (source/JUCE)
+option(${CMAKE_PROJECT_NAME}_LOCKSTEP "Build Lockstep alone, on JUCE 9" off)
 
 # ----------------- Add our cmake scripts to IDE
 
@@ -45,6 +48,11 @@ add_subdirectory(bridge)
 set_property(GLOBAL PROPERTY USE_FOLDERS YES)
 if(${CMAKE_PROJECT_NAME}_BUILD_JUCEPLUGIN)
 	set(JUCE_ENABLE_MODULE_SOURCE_GROUPS ON CACHE BOOL "" FORCE)
+endif()
+if(${CMAKE_PROJECT_NAME}_BUILD_JUCEPLUGIN AND ${CMAKE_PROJECT_NAME}_LOCKSTEP)
+	add_subdirectory(JUCE9 EXCLUDE_FROM_ALL)
+	include(juce.cmake)
+elseif(${CMAKE_PROJECT_NAME}_BUILD_JUCEPLUGIN)
 	add_subdirectory(JUCE EXCLUDE_FROM_ALL)
 	# Visual Studio omits test executables from an excluded subdirectory's
 	# top-level solution, so explicit `cmake --build --target` calls cannot find

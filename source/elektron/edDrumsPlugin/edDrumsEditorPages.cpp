@@ -1,6 +1,7 @@
 #include "edDrumsEditorPages.h"
 
 #include <cmath>
+#include <unordered_map>
 #include <vector>
 
 #include "LockstepAssets.h"
@@ -86,10 +87,53 @@ namespace elektron::drums::ui
 			return ga;
 		}
 
-		float widthOf(juce::GlyphArrangement& _ga, const float _x)
+		float widthOf(const juce::GlyphArrangement& _ga, const float _x)
 		{
 			const int n = _ga.getNumGlyphs();
 			return n == 0 ? 0 : _ga.getGlyph(n - 1).getRight() - _x;
+		}
+
+		// A line of text laid out once at the origin, in a font: the pages lay out the same few hundred texts at every
+		// paint, to draw them and to measure them (a cell's value, a page's words, a text cut to its column), and JUCE
+		// 9's shaping made a paint of Master's meters spend a third of it there. The message thread's; dropped whole
+		// past a few thousand
+		const juce::GlyphArrangement& laidOut(const juce::Font& _font, const juce::String& _text)
+		{
+			struct Key
+			{
+				juce::Typeface* face;
+				float height, kerning;
+				juce::String text;
+				bool operator==(const Key& _o) const
+				{
+					return face == _o.face && height == _o.height && kerning == _o.kerning && text == _o.text;
+				}
+			};
+			struct Hash
+			{
+				size_t operator()(const Key& _k) const
+				{
+					return std::hash<const void*>()(_k.face) ^ std::hash<float>()(_k.height) * 31
+						^ std::hash<float>()(_k.kerning) * 131 ^ static_cast<size_t>(_k.text.hash()) * 1031;
+				}
+			};
+			thread_local std::unordered_map<Key, juce::GlyphArrangement, Hash> known;
+			if(known.size() > 4096)
+				known.clear();
+			auto [it, fresh] = known.try_emplace(Key{_font.getTypefacePtr().get(), _font.getHeight(),
+				_font.getExtraKerningFactor(), _text});
+			if(fresh)
+				it->second = arrange(_font, _text, 0, 0);
+			return it->second;
+		}
+
+		// The same, its baseline's start at _x, _baseline
+		juce::GlyphArrangement placed(const juce::Font& _font, const juce::String& _text, const float _x,
+			const float _baseline)
+		{
+			auto ga = laidOut(_font, _text);
+			ga.moveRangeOfGlyphs(0, -1, _x, _baseline);
+			return ga;
 		}
 
 		// The style guide's three sizes: 4.0, 3.2, 2.8 mm
@@ -171,7 +215,7 @@ namespace elektron::drums::ui
 
 	float Painter::textWidth(const juce::String& _text, const float _cap, const int _weight)
 	{
-		auto ga = arrange(font(_cap, _weight), _text, 0, 0);
+		const auto& ga = laidOut(font(_cap, _weight), _text);
 		return widthOf(ga, 0);
 	}
 
@@ -180,7 +224,7 @@ namespace elektron::drums::ui
 	{
 		if(_text.isEmpty() || hidden(_x, _baseline, _text, _cap, _align))
 			return;
-		auto ga = arrange(font(_cap, _weight), _text, _x, _baseline);
+		auto ga = placed(font(_cap, _weight), _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
 	}
 
@@ -189,13 +233,13 @@ namespace elektron::drums::ui
 	{
 		if(_text.isEmpty() || hidden(_x, _baseline, _text, capOf(_size), _align))
 			return;
-		auto ga = arrange(fontPx(_size, _weight), _text, _x, _baseline);
+		auto ga = placed(fontPx(_size, _weight), _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
 	}
 
 	float Painter::textWidth(const juce::String& _text, const Px _size, const int _weight)
 	{
-		auto ga = arrange(fontPx(_size, _weight), _text, 0, 0);
+		const auto& ga = laidOut(fontPx(_size, _weight), _text);
 		return widthOf(ga, 0);
 	}
 
@@ -333,13 +377,13 @@ namespace elektron::drums::ui
 	{
 		if(_text.isEmpty() || hidden(_x, _baseline, _text, capOf(_size), _align))
 			return;
-		auto ga = arrange(thinFont(_size), _text, _x, _baseline);
+		auto ga = placed(thinFont(_size), _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
 	}
 
 	float Painter::thinWidth(const juce::String& _text, const Px _size)
 	{
-		auto ga = arrange(thinFont(_size), _text, 0, 0);
+		const auto& ga = laidOut(thinFont(_size), _text);
 		return widthOf(ga, 0);
 	}
 

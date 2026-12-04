@@ -54,6 +54,25 @@ namespace
 			_down.toFloat(), now, _clicks, _now != _down);
 	}
 
+	// An image in memory, for the tests that compare the editor's paints pixel by pixel: on Windows JUCE 9 makes an
+	// Image a Direct2D bitmap, whose paths' edges under a clip differ from the same paths drawn whole, and whose pixels
+	// are read back one at a time. What these tests check is what the editor draws where, not Direct2D's edges
+	juce::Image memoryImage(const int _w, const int _h)
+	{
+		return juce::Image(juce::Image::ARGB, _w, _h, true, juce::SoftwareImageType());
+	}
+
+	// _area of the editor painted whole into a memory image
+	juce::Image memorySnapshot(juce::Component& _c, const juce::Rectangle<int> _area)
+	{
+		auto image = memoryImage(_area.getWidth(), _area.getHeight());
+		juce::Graphics g(image);
+		g.setOrigin(-_area.getPosition());
+		g.reduceClipRegion(_area);
+		_c.paintEntireComponent(g, true);
+		return image;
+	}
+
 	// A decaying tone of _frames at _rate in _format's file
 	void writeSound(juce::AudioFormat& _format, const juce::File& _file, const double _rate, const int _frames)
 	{
@@ -1374,7 +1393,7 @@ namespace
 			const int w = editor.getWidth(), h = editor.getHeight();
 			// The window as the frames keep it: drawn whole once, then only what each frame repainted
 			editor.tick(1.0 / 60);
-			juce::Image kept(juce::Image::ARGB, w, h, true);
+			auto kept = memoryImage(w, h);
 			paint(kept, juce::Rectangle<int>(w, h));
 			for(int f = 0; f < 20; ++f)
 			{
@@ -1392,7 +1411,7 @@ namespace
 				if(g.reduceClipRegion(editor.repaintedPixels()))
 					editor.paintEntireComponent(g, true);
 			}
-			juce::Image whole(juce::Image::ARGB, w, h, true);
+			auto whole = memoryImage(w, h);
 			paint(whole, juce::Rectangle<int>(w, h));
 			int stale = 0;
 			juce::Rectangle<int> where;
@@ -1408,7 +1427,7 @@ namespace
 				"what it repainted, leave the window as drawn whole (" + juce::String(stale) + " pixels differ"
 				+ (stale > 0 ? ", within " + where.toString() : juce::String()) + ")");
 			int tiles = 0, differs = 0;
-			juce::Image cut(juce::Image::ARGB, w, h, true);
+			auto cut = memoryImage(w, h);
 			for(int y = 0; y < h; y += 61)
 				for(int x = 0; x < w; x += 97)
 				{
@@ -3018,8 +3037,7 @@ namespace
 			editor.showPage(Editor::Page::Browse);
 			editor.showBrowseLibrary(3);
 			editor.tick();
-			const auto whole = [&editor] { return editor.createComponentSnapshot(editor.getLocalBounds(), true,
-				1.0f); };
+			const auto whole = [&editor] { return memorySnapshot(editor, editor.getLocalBounds()); };
 			const auto before = whole();
 			juce::MouseWheelDetails wheel{};
 			wheel.deltaY = -1.0f;
@@ -3027,7 +3045,7 @@ namespace
 			editor.tick();
 			const auto after = whole();
 			const auto rows = editor.browsePage().rowsArea();
-			const auto alone = editor.createComponentSnapshot(rows, true, 1.0f);
+			const auto alone = memorySnapshot(editor, rows);
 			int outside = 0, differs = 0, inside = 0;
 			for(int y = 0; y < after.getHeight(); ++y)
 				for(int x = 0; x < after.getWidth(); ++x)

@@ -98,6 +98,17 @@ l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
   est sautée (`Painter::misses`, public). Browse en lecture à 172 Hz : 0,86 ms par frame repeinte, 214 frames, 4,1 %
   d'un cœur (3,2 à 4,3 ms, 14 à 18 % avant, la machine aussi chargée). `paintsByFrame` laisse arriver des sons entre
   ses frames sur Browse ; sans la nouvelle zone il voit 3 518 pixels restés.
+- 2026-12-04, JUCE 9. Lockstep ne se sert que de JUCE et des moteurs : il se construit à part, sur JUCE 9.0.6
+  (`source/JUCE9`, `-Dgearmulator_LOCKSTEP=ON`, `temp/cmake_lockstep`), MoDule et ST Drums restant sur le fork en 7.0 ;
+  le gate construit les deux et passe les tests `edDrums*` dans le second. Compilé sans changement ; les 67 PNG
+  identiques à ceux de JUCE 7. Sous Windows, JUCE 9 fait d'une `juce::Image` un bitmap Direct2D : les tests qui
+  comparent des pixels et le bench dessinent dans une image en mémoire (`SoftwareImageType`), sinon chaque passe copie
+  l'image entre la carte et la mémoire (7 ms) et les bords d'un chemin sous une coupe diffèrent du même chemin entier.
+  La mise en forme du texte de JUCE 9 (HarfBuzz) coûtait cher : Master 1,3 à 1,6 ms par frame repeinte contre 0,8 sous
+  JUCE 7, dont la moitié à mesurer des largeurs de texte. `Painter` garde chaque ligne de texte mise en forme (police,
+  taille, texte) : Master 0,60 ms, Browse 0,75 ms, mesurés dans le bench en mémoire. La fenêtre elle-même, sur le rendu
+  logiciel ou Direct2D (le défaut de JUCE 9), est mesurée par le bench (`window, ...`), mais la machine était trop
+  chargée pour trancher : à refaire au calme, ou dans Live.
 - Un test nouveau dans `paintsByFrame` : chaque page en lecture, dessinée entière une fois puis 20 frames ne
   peignant que ce qu'elles repeignent, doit finir comme la fenêtre dessinée entière. Il a trouvé un bug d'avant : la
   zone de l'en-tête (`Editor::buildHardware`) s'arrêtait au-dessus des jambages de « playing », qui restaient de
