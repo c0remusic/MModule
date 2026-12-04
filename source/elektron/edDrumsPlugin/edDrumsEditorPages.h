@@ -152,7 +152,19 @@ namespace elektron::drums::ui
 		// A value's small drawing in a square of side _s at _x, _y: its lines in grey, its position _v (0 to 1) in
 		// _colour
 		void icon(Icon _icon, float _x, float _y, float _s, float _v, juce::Colour _colour) const;
+		// What this paint redraws in the window's pixels, where the Graphics knows only its bounds (nullptr: those
+		// bounds alone), and this Graphics' origin in the window's frame (mm): what falls outside every one of its
+		// rectangles is skipped too
+		void within(const juce::RectangleList<int>* _px, const juce::Point<float> _origin)
+		{
+			m_region = _px;
+			m_origin = _origin;
+		}
 	private:
+		const juce::RectangleList<int>* m_region = nullptr;
+		juce::Point<float> m_origin;
+		// Whether _r, in this Graphics' frame, falls wholly outside what this paint redraws
+		bool outside(juce::Rectangle<float> _r) const;
 		// Whether _text at _x, _baseline, its capitals _cap high, falls wholly outside what this paint redraws: not
 		// laid out then (but for a test that collects the texts drawn). Its width is taken as a glyph's height a
 		// character, more than any of the faces' glyphs is wide

@@ -204,20 +204,25 @@ namespace elektron::drums::ui
 	{
 		if(drawnTexts)
 			return false;
-		// The clip in this Graphics' frame (mm), rounded out to whole units: a margin of one over the ascent and
-		// descent, and over the width
-		const auto clip = g.getClipBounds().toFloat();
-		if(_baseline + _cap + 1 < clip.getY() || _baseline - 2 * _cap - 1 > clip.getBottom())
-			return true;
+		// A margin of one unit over the ascent and descent, and over the width
 		const float w = static_cast<float>(_text.length()) * _cap / face().capRatio + 1;
 		const float left = _align == Align::Left ? _x : _align == Align::Right ? _x - w : _x - w / 2;
-		return left + w < clip.getX() || left > clip.getRight();
+		return outside({left, _baseline - 2 * _cap - 1, w, 3 * _cap + 2});
 	}
 
 	bool Painter::misses(const juce::Rectangle<float> _r) const
 	{
-		// The clip rounded out to whole units: a margin of one over a stroke's width or a curve's antialiasing
-		return !g.getClipBounds().toFloat().intersects(_r.expanded(1));
+		// A margin of one unit over a stroke's width or a curve's antialiasing
+		return outside(_r.expanded(1));
+	}
+
+	bool Painter::outside(const juce::Rectangle<float> _r) const
+	{
+		// The clip's bounds in this Graphics' frame (mm), rounded out to whole units, then each rectangle of the region
+		// in the window's pixels
+		if(!g.getClipBounds().toFloat().intersects(_r))
+			return true;
+		return m_region && !m_region->intersectsRectangle(((_r + m_origin) * scale).getSmallestIntegerContainer());
 	}
 
 	void Painter::draw(juce::GlyphArrangement& _ga, const float _x, const juce::String& _text,

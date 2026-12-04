@@ -120,7 +120,9 @@ namespace elektron::drums
 		}
 
 		void paint(juce::Graphics& _g) override;
-		void paintArea(juce::Graphics& _g);
+		// The window drawn within the Graphics' clip; _region, where given, is that clip in the window's pixels, which
+		// the Painter culls by
+		void paintArea(juce::Graphics& _g, const juce::RectangleList<int>* _region);
 		void resized() override;
 		void mouseDown(const juce::MouseEvent& _e) override;
 		void mouseDrag(const juce::MouseEvent& _e) override;

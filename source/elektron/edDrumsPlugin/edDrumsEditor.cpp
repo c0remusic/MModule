@@ -745,7 +745,8 @@ namespace elektron::drums
 			return mix(mix(static_cast<uint64_t>(m_page), static_cast<uint64_t>(m_track)), m_menu ? 1 : 0);
 		});
 		m_buildingUnit = false;
-		watch({ScreenX, ScreenY, ScreenW, 10}, [this]
+		// Down to the descenders of the header's words (the p, y and g of "playing")
+		watch({ScreenX, ScreenY, ScreenW, 11}, [this]
 		{
 			uint64_t h = 0;
 			for(int t = 0; t < 16; ++t)
@@ -858,38 +859,47 @@ namespace elektron::drums
 
 	void Editor::paint(juce::Graphics& _g)
 	{
-		// Each area the frames marked since the last paint drawn alone, then the rest of the clip: the window gives
-		// one paint for all it repaints, whose bounds over a meter on the screen and a light under it hold all that
-		// lies between, and what lies there is laid out though nothing of it is drawn. A test collecting the texts
-		// drawn has them once, in one paint
-		juce::RectangleList<int> pieces(m_toPaint);
+		// The areas the frames marked since the last paint drawn in one pass that culls by each of them, then each
+		// rest of the clip alone: the window gives one paint for all it repaints, and its Graphics tells only their
+		// bounds, which over a meter on the screen and a light under it hold all that lies between; what lies there
+		// would be laid out though nothing of it is drawn. A pass per area costs the whole window's walk each (21
+		// meters on Master, twice Master's whole meters). A test collecting the texts drawn has them once, in one
+		// paint
+		juce::RectangleList<int> marked(m_toPaint);
 		m_toPaint.clear();
 		const auto clip = _g.getClipBounds();
 		if(ui::Painter::drawnTexts)
 		{
-			paintArea(_g);
+			paintArea(_g, nullptr);
 			return;
 		}
-		pieces.clipTo(clip);
+		marked.clipTo(clip);
+		if(!marked.isEmpty())
+		{
+			const juce::Graphics::ScopedSaveState state(_g);
+			if(_g.reduceClipRegion(marked))
+				paintArea(_g, &marked);
+		}
 		juce::RectangleList<int> rest(clip);
-		rest.subtract(pieces);
-		for(const auto* list : {&pieces, &rest})
-			for(const auto& r : *list)
-			{
-				const juce::Graphics::ScopedSaveState state(_g);
-				if(_g.reduceClipRegion(r))
-					paintArea(_g);
-			}
+		rest.subtract(marked);
+		for(const auto& r : rest)
+		{
+			const juce::Graphics::ScopedSaveState state(_g);
+			if(_g.reduceClipRegion(r))
+				paintArea(_g, nullptr);
+		}
 	}
 
-	void Editor::paintArea(juce::Graphics& _g)
+	void Editor::paintArea(juce::Graphics& _g, const juce::RectangleList<int>* _region)
 	{
 		drawSprites(_g);
 		_g.addTransform(juce::AffineTransform::scale(scale()));
 		Painter p(_g, scale());
+		p.within(_region, {});
 		drawHardware(p);
 		// The screen's pages in their own frame, ui::PageDX and PageDY further
 		_g.addTransform(juce::AffineTransform::translation(PageDX, PageDY));
+		p.within(_region, {PageDX, PageDY});
 		drawPage(p);
 		if(m_menu)
 			drawMenu(p);

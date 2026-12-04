@@ -75,9 +75,20 @@ l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
 - Mesuré à 172 frames par seconde (une par bloc de 256, l'écran à 165 Hz de l'utilisateur) en jouant, le fil des
   messages pris : Sound 3,5 % d'un cœur, FX 2,7 %, Kits 3,9 %, Seq 11 %, Browse 19,4 %, Master 39,9 % (2,2 ms par
   frame, chaque frame), sur une machine chargée. Master à 165 Hz coûte un peu plus qu'à 30 Hz (10 ms x 30, 30 %).
-  Reste à faire : la zone des
-  vu-mètres de Master couvre toutes ses tranches et se repeint entière à chaque frame ; la découper par vu-mètre.
   Browse en lecture repeint 285 frames sur 1 378, 4,3 ms chacune : quoi, pas encore regardé.
+- 2026-12-04, Master. Sa zone des vu-mètres couvrait les 21 tranches, nom, case, M et S compris : découpée en une
+  zone par barre et une par valeur (la valeur d'un retour, son texte en dB, n'y était pas surveillée : elle l'est).
+  Peinte zone par zone, chacune refaisait tout le parcours de la fenêtre (plaques, cellules, page) : 4,0 ms par
+  frame, le double d'avant. `Editor::paint` dessine donc en une passe tout ce que les frames ont marqué, et `Painter`
+  saute ce qui ne touche aucun de ses rectangles (`Painter::within`, en pixels de la fenêtre), plus seulement ce qui
+  sort de leurs bornes ; le reste de ce que la fenêtre demande, morceau par morceau comme avant. Master en lecture à
+  172 Hz : 0,82 ms par frame, 15,6 % d'un cœur (2,1 ms, 38 % avant), la fenêtre entière à 13,6 ms pendant la mesure.
+  Seq reste à 4,3 ms par frame repeinte (12,8 %), Browse à 4,4 ms (18,6 %).
+- Un test nouveau dans `paintsByFrame` : chaque page en lecture, dessinée entière une fois puis 20 frames ne
+  peignant que ce qu'elles repeignent, doit finir comme la fenêtre dessinée entière. Il a trouvé un bug d'avant : la
+  zone de l'en-tête (`Editor::buildHardware`) s'arrêtait au-dessus des jambages de « playing », qui restaient de
+  « stopped » quand la lecture partait (20 pixels) ; elle descend d'une unité. Il voit une barre de Master surveillée
+  moitié trop courte (760 pixels).
 - Vérifié : les 67 PNG de `edDrumsEditorTest` identiques ; un test nouveau (`paintsByFrame`) découpe chaque page en
   lecture en 340 tuiles qui coupent ce qu'elle dessine, peint chacune seule et la compare à la fenêtre entière (un
   écart de 4 au plus, celui que le rééchantillonnage des plaques donne au bord d'une zone, coupe ou pas) : il voit

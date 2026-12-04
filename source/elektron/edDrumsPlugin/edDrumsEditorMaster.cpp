@@ -256,13 +256,15 @@ namespace elektron::drums
 		thin("master_drive", "amount", sx(DriveX + 20), sy(PanelTop + 430) - 4, 108.0f / 3, 46.0f / 3, 24, look::ink,
 			Icon::None);
 
-		// The meters at the frame's rate, each holding its peak a second before it falls 20 dB a second
-		m_host.watch({sx(8), sy(46), (MeterX + MeterW + 70) / 3, (PanelBottom - 46) / 3}, [this]
+		// The meters at the frame's rate, each holding its peak a second before it falls 20 dB a second. Each strip's
+		// bar and its value are watched on their own: the bars move every frame while playing, and repainting the
+		// rows whole drew every name, box and M and S again with them
+		for(int k = 0; k < Strips; ++k)
 		{
-			const auto now = juce::Time::getMillisecondCounter();
-			uint64_t h = 0;
-			for(int k = 0; k < Strips; ++k)
+			const float y = stripY(k);
+			m_host.watch({sx(MeterX), sy(y + 9), MeterW / 3, 8.0f / 3}, [this, k]
 			{
+				const auto now = juce::Time::getMillisecondCounter();
 				const float f = meterOf(meterPeak(k));
 				// The peak and its time stay as they were caught: the line shown falls from them, not from itself
 				auto& hold = m_hold[static_cast<size_t>(k)];
@@ -270,13 +272,18 @@ namespace elektron::drums
 				hold.shown = std::max(f, hold.level - fall);
 				if(f >= hold.shown)
 					hold = {f, now, f};
-				h = mix(h, static_cast<uint64_t>(f * 400));
-				h = mix(h, static_cast<uint64_t>(hold.shown * 400));
-			}
-			for(int t = 0; t < 16; ++t)
-				h = mixFloat(h, m_host.trackParameter("level", t)->getValue());
-			return mixFloat(h, m_host.valueOf("master_volume"));
-		});
+				return mix(static_cast<uint64_t>(f * 400), static_cast<uint64_t>(hold.shown * 400));
+			});
+			// The value: a Track's level, a return's dB, Main's volume
+			m_host.watch({sx(MeterX + MeterW + 16), sy(y + 4), 50.0f / 3, 18.0f / 3}, [this, k]
+			{
+				if(k < 16)
+					return mixFloat(0, m_host.trackParameter("level", k)->getValue());
+				if(k < 20)
+					return static_cast<uint64_t>(returnDb(processor().returnPeak(k - 16)).hashCode64());
+				return mixFloat(0, m_host.valueOf("master_volume"));
+			});
+		}
 		m_host.watch({sx(CompX + 280), sy(PanelTop + 40), 15, 100}, [this]
 		{
 			return m_host.choiceOf("master_on") ? static_cast<uint64_t>(-processor().masterReduction() * 10) : 0;

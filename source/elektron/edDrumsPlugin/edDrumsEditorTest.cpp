@@ -1367,6 +1367,11 @@ namespace
 		for(const auto page : {P::Sound, P::Seq, P::Master, P::Fx, P::Kits, P::Browse})
 		{
 			editor.showPage(page);
+			const int w = editor.getWidth(), h = editor.getHeight();
+			// The window as the frames keep it: drawn whole once, then only what each frame repainted
+			editor.tick(1.0 / 60);
+			juce::Image kept(juce::Image::ARGB, w, h, true);
+			paint(kept, juce::Rectangle<int>(w, h));
 			for(int f = 0; f < 20; ++f)
 			{
 				for(int b = 0; b < 3; ++b, at += 256)
@@ -1375,10 +1380,25 @@ namespace
 					processor.processBlock(buffer, midi);
 				}
 				editor.tick(1.0 / 60);
+				juce::Graphics g(kept);
+				if(g.reduceClipRegion(editor.repaintedPixels()))
+					editor.paintEntireComponent(g, true);
 			}
-			const int w = editor.getWidth(), h = editor.getHeight();
 			juce::Image whole(juce::Image::ARGB, w, h, true);
 			paint(whole, juce::Rectangle<int>(w, h));
+			int stale = 0;
+			juce::Rectangle<int> where;
+			for(int py = 0; py < h; ++py)
+				for(int px = 0; px < w; ++px)
+					if(!near(kept.getPixelAt(px, py), whole.getPixelAt(px, py)))
+					{
+						++stale;
+						where = where.isEmpty() ? juce::Rectangle<int>(px, py, 1, 1)
+							: where.getUnion({px, py, 1, 1});
+					}
+			check(stale == 0, juce::String(names[static_cast<int>(page)]) + " playing: 20 frames, each painting only "
+				"what it repainted, leave the window as drawn whole (" + juce::String(stale) + " pixels differ"
+				+ (stale > 0 ? ", within " + where.toString() : juce::String()) + ")");
 			int tiles = 0, differs = 0;
 			juce::Image cut(juce::Image::ARGB, w, h, true);
 			for(int y = 0; y < h; y += 61)
