@@ -864,9 +864,9 @@ namespace elektron::drums
 			h = mix(h, processor().sampleLibrary().scanning() ? 1 : 0);
 			h = mix(h, static_cast<uint64_t>(processor().importing() ? 1 : 0));
 			h = mix(h, processor().sampleLibrary().generation());
-			if(m_tree == 3)
-				for(int i = 0; i < static_cast<int>(processor().machines().size()); ++i)
-					h = mix(h, reinterpret_cast<uintptr_t>(processor().machinePreview(i)));
+			// A machine's sound rendered: the detail's facts (the list's drawings have their own watch)
+			if(m_tree == 3 && m_detail)
+				h = mix(h, reinterpret_cast<uintptr_t>(processor().machinePreview(m_item)));
 			for(int i = 0; i < Processor::KitSlots; ++i)
 				h = mix(h, static_cast<uint64_t>(processor().kitSlot(i).written.toMilliseconds()));
 			return h;
@@ -1087,8 +1087,18 @@ namespace elektron::drums
 			m_rows = listRows();
 		const auto& rows = m_rows;
 		const bool picking = m_host.pickingStep() >= 0 && samples();
+		// The rows' drawings: where the audition stands, and each machine's sound as it is rendered (the screen whole
+		// repainted at each of them)
 		m_host.watch({sx(250), sy(titleY() + 14), 140.0f / 3, static_cast<float>(rowsShown()) * BrowseRowH / 3},
-			progress);
+			[this, progress]
+			{
+				uint64_t h = progress();
+				if(m_tree == 3)
+					for(int i = 0; i < rowsShown() && m_scroll + i < static_cast<int>(m_rows.size()); ++i)
+						h = mix(h, reinterpret_cast<uintptr_t>(processor().machinePreview(
+							m_rows[static_cast<size_t>(m_scroll + i)].entry)));
+				return h;
+			});
 		const int shown = rowsShown();
 		m_scroll = juce::jlimit(0, std::max(0, static_cast<int>(rows.size()) - shown), m_scroll);
 		for(int i = 0; i < shown && m_scroll + i < static_cast<int>(rows.size()); ++i)
@@ -1199,6 +1209,10 @@ namespace elektron::drums
 		{
 			const auto& row = rows[static_cast<size_t>(m_scroll + i)];
 			const auto b = rowBox(i);
+			// A row this paint does not redraw: its cut texts and its drawing's columns, each a pass over the sound,
+			// cost the page whole at every LED of the plates
+			if(_p.misses(b))
+				continue;
 			const float y = b.getY();
 			const bool sel = row.entry == m_item, playing = sounding(row.entry);
 			if(sel)

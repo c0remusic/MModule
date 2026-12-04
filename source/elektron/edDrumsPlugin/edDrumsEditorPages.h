@@ -160,6 +160,8 @@ namespace elektron::drums::ui
 			m_region = _px;
 			m_origin = _origin;
 		}
+		// Whether _r, in this Graphics' frame, falls wholly outside what this paint redraws: no path built for it then
+		bool misses(juce::Rectangle<float> _r) const;
 	private:
 		const juce::RectangleList<int>* m_region = nullptr;
 		juce::Point<float> m_origin;
@@ -169,8 +171,6 @@ namespace elektron::drums::ui
 		// laid out then (but for a test that collects the texts drawn). Its width is taken as a glyph's height a
 		// character, more than any of the faces' glyphs is wide
 		bool hidden(float _x, float _baseline, const juce::String& _text, float _cap, Align _align) const;
-		// Whether _r, in this Graphics' frame, falls wholly outside what this paint redraws: no path built for it then
-		bool misses(juce::Rectangle<float> _r) const;
 		void draw(juce::GlyphArrangement& _ga, float _x, const juce::String& _text,
 			juce::Colour _colour, Align _align) const;
 	};

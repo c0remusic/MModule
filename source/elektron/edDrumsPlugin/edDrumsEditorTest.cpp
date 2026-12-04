@@ -1383,6 +1383,10 @@ namespace
 					transport.quarters = at / 22050;
 					processor.processBlock(buffer, midi);
 				}
+				// Browse opens on the machines, whose sounds a thread renders one at a time: a few arrive between
+				// frames
+				if(page == P::Browse)
+					juce::Thread::sleep(100);
 				editor.tick(1.0 / 60);
 				juce::Graphics g(kept);
 				if(g.reduceClipRegion(editor.repaintedPixels()))

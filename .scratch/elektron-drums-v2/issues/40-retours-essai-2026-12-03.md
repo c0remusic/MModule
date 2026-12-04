@@ -89,6 +89,15 @@ l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
   zone : une par rangée sur la vue des Tracks, la ligne sous les 16 pas sur celle d'une Track. Seq en lecture à
   172 Hz (vue des Tracks, celle qui s'ouvre) : 0,64 ms par frame repeinte, 2,6 % d'un cœur (4,3 ms, 12,8 % avant).
   `paintsByFrame` passe aussi par la vue des pas d'une Track ; sans ces zones il voit 2 368 et 296 pixels restés.
+- 2026-12-04, Browse. Il s'ouvre sur les machines, dont un fil rend le son une à une (une centaine en 8 s) : chaque
+  son arrivé repeignait l'écran entier (285 frames repeintes sur 1 378 en lecture, contre 200 sur les autres pages).
+  Et la page dessinait toutes ses rangées à chaque passe, même pour une LED des plaques : textes coupés à leur colonne
+  (une mesure par caractère retiré) et dessin de chaque son (un parcours du son par colonne), avant que `Painter` ne
+  saute ce qu'ils tracent. Le son arrivé ne repeint plus que la colonne des dessins (la zone qui suit déjà
+  l'audition ; l'écran entier seulement pour celui du détail ouvert), et une rangée hors de ce que la passe repeint
+  est sautée (`Painter::misses`, public). Browse en lecture à 172 Hz : 0,86 ms par frame repeinte, 214 frames, 4,1 %
+  d'un cœur (3,2 à 4,3 ms, 14 à 18 % avant, la machine aussi chargée). `paintsByFrame` laisse arriver des sons entre
+  ses frames sur Browse ; sans la nouvelle zone il voit 3 518 pixels restés.
 - Un test nouveau dans `paintsByFrame` : chaque page en lecture, dessinée entière une fois puis 20 frames ne
   peignant que ce qu'elles repeignent, doit finir comme la fenêtre dessinée entière. Il a trouvé un bug d'avant : la
   zone de l'en-tête (`Editor::buildHardware`) s'arrêtait au-dessus des jambages de « playing », qui restaient de
