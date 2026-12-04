@@ -1482,6 +1482,29 @@ namespace
 			editor.setBoundsConstrained({0, 0, 100, 50});
 			check(editor.getWidth() == Editor::SmallWidth * 3 / 4, "the editor is no narrower than 960 ("
 				+ juce::String(editor.getWidth()) + ")");
+			// A host that sizes the window out of the unit's proportions (Live, its frame dragged): the plate and what
+			// is drawn over it keep one scale, the unit whole in the window, black beside it. The window's resizing
+			// corner, drawn in its bottom right corner, is left out of both
+			editor.setSize(1829, 960);
+			const auto fitted = memorySnapshot(editor, editor.getLocalBounds());
+			editor.setSize(1920, 960);
+			const auto wide = memorySnapshot(editor, editor.getLocalBounds());
+			int differ = 0, lit = 0;
+			for(int y = 0; y < 960; ++y)
+			{
+				for(int x = 0; x < 1920; ++x)
+				{
+					const auto c = wide.getPixelAt(x, y);
+					if(y >= 930 && (x >= 1890 || (x >= 1799 && x < 1829)))
+						continue;
+					if(x < 1829)
+						differ += c != fitted.getPixelAt(x, y);
+					else
+						lit += c != juce::Colours::black;
+				}
+			}
+			check(differ == 0 && lit == 0, "sized 1920 x 960 by its host, the editor draws as at 1829 x 960 and black "
+				"beside it (" + juce::String(differ) + " pixels differ, " + juce::String(lit) + " not black beside)");
 			editor.setBoundsConstrained({0, 0, 1600, 840});
 			processor.getStateInformation(state);
 		}

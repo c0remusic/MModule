@@ -156,7 +156,13 @@ namespace elektron::drums
 			int rank;
 		};
 
-		float scale() const { return static_cast<float>(getWidth()) / ui::UnitWidth; }
+		// Pixels a unit: the unit whole in the window, in its proportions, whatever size the host gives it (Live
+		// sizes a window out of them as its frame is dragged)
+		float scale() const
+		{
+			return std::min(static_cast<float>(getWidth()) / ui::UnitWidth,
+				static_cast<float>(getHeight()) / ui::UnitHeight);
+		}
 		juce::Point<float> toMm(juce::Point<float> _px) const { return _px / scale(); }
 		// A page's mm in pixels (the pages' frame, ui::PageDX and PageDY in), and the unit's
 		juce::Rectangle<int> toPx(juce::Rectangle<float> _mm) const override;

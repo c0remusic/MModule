@@ -33,8 +33,15 @@ namespace elektron::drums
 		bool m_detail = false;
 		float m_threshold = 0;		// the threshold's value as its curve is dragged, normalised
 		// The meters, the 16 Tracks, the 4 returns and Main: each its peak caught, as a height, since when, and the
-		// line shown, which falls 20 dB a second from the peak once a second has passed
-		struct Hold { float level = 0; uint32_t at = 0; float shown = 0; };
+		// line shown, which falls 20 dB a second from the peak once a second has passed; the peak last read, as a
+		// height, which the bar draws, and a return's, which its value in dB draws
+		struct Hold { float level = 0; uint32_t at = 0; float shown = 0, peak = 0, returned = 0; };
 		std::array<Hold, 21> m_hold{};
+		// The meters, the returns' values and the gain reduction are read 60 times a second, not at every frame, and
+		// drawn as last read: each frame that repaints them repaints the window's whole height between them (ticket
+		// 40)
+		double m_meterNext = 0;
+		bool m_meterDue = false;
+		float m_reduction = 0;
 	};
 }

@@ -125,6 +125,19 @@ l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
   sur Master, des mètres en haut au GR en bas) dans une image puis la copie, près de 0,7 ms par frame sur le rendu
   logiciel. Les 67 PNG identiques, sauf `sound-lock` (7 pixels à un niveau près) ; `browse-sounds` et
   `sound-names-lofi-kick` changent d'une exécution à l'autre du même code (sons arrivés ou non).
+- 2026-12-04, l'essai dans Live : l'interface cassée. Live donne à la fenêtre une taille hors des proportions de la
+  plaque (1924 x 990 sur la capture) quand on tire son cadre. La plaque était étirée à la fenêtre, et tout ce qui se
+  dessine dessus mis à l'échelle de sa seule largeur : noms des Tracks sous leurs cases, chiffres des pads décalés,
+  textes du bas hors de la plaque. Une seule échelle désormais, la plus grande où l'unité tient entière
+  (`Editor::scale`, le plus petit des deux rapports), la plaque dessinée à cette échelle, du noir à côté.
+  `edDrumsEditorTest` (`resizing`) le vérifie : à 1920 x 960 l'éditeur dessine comme à 1829 x 960, noir au-delà ;
+  sans la correction, 887 591 pixels diffèrent. Le champ SEARCH de Browse fait maintenant 240 pixels à 1920, 80 unités
+  exactement, au lieu de 241.
+- 2026-12-04, Master lit ses mètres, les valeurs des retours en dB et la réduction de gain 60 fois par seconde, non à
+  chaque frame, et les dessine tels que lus : chaque frame qui les repeint repeint toute la hauteur de la fenêtre entre
+  eux. La première barre surveillée décide pour la frame, sur une grille d'un 60e de seconde. Master en lecture, bench
+  en mémoire : 231 frames repeintes sur 1 378, 2,3 % d'un cœur au lieu de 7,3. La fenêtre n'a pu être mesurée, la
+  machine chargée (Live ouvert).
 - Un test nouveau dans `paintsByFrame` : chaque page en lecture, dessinée entière une fois puis 20 frames ne
   peignant que ce qu'elles repeignent, doit finir comme la fenêtre dessinée entière. Il a trouvé un bug d'avant : la
   zone de l'en-tête (`Editor::buildHardware`) s'arrêtait au-dessus des jambages de « playing », qui restaient de

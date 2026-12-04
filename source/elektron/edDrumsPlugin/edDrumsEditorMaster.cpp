@@ -256,42 +256,64 @@ namespace elektron::drums
 		thin("master_drive", "amount", sx(DriveX + 20), sy(PanelTop + 430) - 4, 108.0f / 3, 46.0f / 3, 24, look::ink,
 			Icon::None);
 
-		// The meters at the frame's rate, each holding its peak a second before it falls 20 dB a second. Each strip's
+		// The meters 60 times a second, each holding its peak a second before it falls 20 dB a second. Each strip's
 		// bar and its value are watched on their own: the bars move every frame while playing, and repainting the
-		// rows whole drew every name, box and M and S again with them
+		// rows whole drew every name, box and M and S again with them. The first meter's watch, read first in a
+		// frame, says whether this frame reads them (m_meterDue), on a 60th of a second's grid that frames faster
+		// than 60 a second fall on in turn
 		for(int k = 0; k < Strips; ++k)
 		{
 			const float y = stripY(k);
 			m_host.watch({sx(MeterX), sy(y + 9), MeterW / 3, 8.0f / 3}, [this, k]
 			{
-				const auto now = juce::Time::getMillisecondCounter();
-				const float f = meterOf(meterPeak(k));
-				// The peak and its time stay as they were caught: the line shown falls from them, not from itself
+				if(k == 0)
+				{
+					const double at = juce::Time::getMillisecondCounterHiRes();
+					m_meterDue = at >= m_meterNext;
+					if(m_meterDue)
+						m_meterNext = std::max(m_meterNext + 1000.0 / 60, at);
+				}
 				auto& hold = m_hold[static_cast<size_t>(k)];
-				const float fall = now - hold.at > 1000 ? static_cast<float>(now - hold.at - 1000) / 1000 * 20 / 66 : 0;
-				hold.shown = std::max(f, hold.level - fall);
-				if(f >= hold.shown)
-					hold = {f, now, f};
-				return mix(static_cast<uint64_t>(f * 400), static_cast<uint64_t>(hold.shown * 400));
+				if(m_meterDue)
+				{
+					const auto now = juce::Time::getMillisecondCounter();
+					hold.peak = meterOf(meterPeak(k));
+					// The peak and its time stay as they were caught: the line shown falls from them, not from itself
+					const float fall = now - hold.at > 1000 ? static_cast<float>(now - hold.at - 1000) / 1000 * 20 / 66
+						: 0;
+					hold.shown = std::max(hold.peak, hold.level - fall);
+					if(hold.peak >= hold.shown)
+					{
+						hold.level = hold.peak;
+						hold.at = now;
+					}
+				}
+				return mix(static_cast<uint64_t>(hold.peak * 400), static_cast<uint64_t>(hold.shown * 400));
 			});
-			// The value: a Track's level, a return's dB, Main's volume
+			// The value: a Track's level, a return's dB (read with the meters), Main's volume
 			m_host.watch({sx(MeterX + MeterW + 16), sy(y + 4), 50.0f / 3, 18.0f / 3}, [this, k]
 			{
 				if(k < 16)
 					return mixFloat(0, m_host.trackParameter("level", k)->getValue());
 				if(k < 20)
-					return static_cast<uint64_t>(returnDb(processor().returnPeak(k - 16)).hashCode64());
+				{
+					auto& hold = m_hold[static_cast<size_t>(k)];
+					if(m_meterDue)
+						hold.returned = processor().returnPeak(k - 16);
+					return static_cast<uint64_t>(returnDb(hold.returned).hashCode64());
+				}
 				return mixFloat(0, m_host.valueOf("master_volume"));
 			});
 		}
-		m_host.watch({sx(CompX + 280), sy(PanelTop + 40), 15, 100}, [this]
+		// The gain reduction's bar and value, read with the meters
+		const auto reduction = [this]
 		{
-			return m_host.choiceOf("master_on") ? static_cast<uint64_t>(-processor().masterReduction() * 10) : 0;
-		});
-		m_host.watch({sx(CompX), sy(PanelBottom - 40), PanelW / 3, 14}, [this]
-		{
-			return m_host.choiceOf("master_on") ? static_cast<uint64_t>(-processor().masterReduction() * 10) : 0;
-		});
+			if(m_meterDue)
+				m_reduction = m_host.choiceOf("master_on") ? processor().masterReduction() : 0;
+			return static_cast<uint64_t>(-m_reduction * 10);
+		};
+		m_host.watch({sx(CompX + 280), sy(PanelTop + 40), 15, 100}, reduction);
+		m_host.watch({sx(CompX), sy(PanelBottom - 40), PanelW / 3, 14}, reduction);
 		m_host.watch({sx(CompX + 10), sy(PanelTop + 40), 90, 90}, [this]
 		{
 			return hashOf({processor().parameter("master_threshold"), processor().parameter("master_ratio"),
@@ -386,7 +408,8 @@ namespace elektron::drums
 			_p.text(sx(52), sy(y + 18), name, Px{14}, look::mid);
 			// The meter across: green to -12 dB, yellow to -3, red above, its peak held as a line
 			const float mx0 = sx(MeterX), mw = MeterW / 3, my = sy(y + 9), mh = 8.0f / 3;
-			const float f = meterOf(meterPeak(k)), hold = m_hold[static_cast<size_t>(k)].shown;
+			const auto& held = m_hold[static_cast<size_t>(k)];
+			const float f = held.peak, hold = held.shown;
 			_p.rect(mx0, my, mw, mh, look::meterBack);
 			float from = 0;
 			for(const float to : {0.727f, 0.864f, 1.0f})
@@ -401,7 +424,7 @@ namespace elektron::drums
 			// The value: a Track's level, a return's dB, Main's volume
 			const juce::String value = k < 16 ? juce::String(juce::roundToInt(m_host.trackParameter("level",
 				k)->getValue() * 127))
-				: k < 20 ? returnDb(processor().returnPeak(k - 16)) : juce::String(m_host.choiceOf("master_volume"));
+				: k < 20 ? returnDb(held.returned) : juce::String(m_host.choiceOf("master_volume"));
 			_p.thin(sx(MeterX + MeterW + 16), sy(y + 19), value, Px{18}, look::ink);
 			if(k < 16)
 			{
@@ -426,12 +449,12 @@ namespace elektron::drums
 		curve({sx(CompX + 20), sy(PanelTop + 50), 80, 80}, look::blue, 0.8f);
 		const float gx = sx(CompX + 290), gy = sy(PanelTop + 50), gw = 18.0f / 3;
 		_p.frame(gx, gy, gw, 80, look::hair, 0, 0.33f);
-		const float down = 80 * juce::jlimit(0.0f, 1.0f, -gr / 24);
+		const float down = 80 * juce::jlimit(0.0f, 1.0f, -m_reduction / 24);
 		if(down > 0)
 			_p.rect(gx, gy, gw, down, look::orange);
 		_p.text(gx + gw / 2, sy(PanelTop + 310), "GR", Px{12}, look::mid, 500, Align::Centre);
 		_p.text(sx(CompX + 20), sy(PanelBottom - 16), "gain reduction", Px{12}, look::mid);
-		_p.value(sx(CompX + 120), sy(PanelBottom - 14), reductionText(gr), "dB", Px{20}, look::orange);
+		_p.value(sx(CompX + 120), sy(PanelBottom - 14), reductionText(m_reduction), "dB", Px{20}, look::orange);
 
 		// The drive's panel: its curve, whether it bends, its model's title
 		panel(DriveX, PanelW - 4, look::magenta, "drive");

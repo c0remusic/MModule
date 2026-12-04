@@ -340,7 +340,8 @@ namespace elektron::drums
 	{
 		juce::String key;
 		key << static_cast<int>(m_page) << "/" << m_track << "/" << (m_menu ? 1 : 0) << "/" << m_focus << "/"
-			<< m_stepPage << "/" << (m_follow ? 1 : 0) << "/" << (m_selector.open ? 1 : 0) << "/" << getWidth() << "/"
+			<< m_stepPage << "/" << (m_follow ? 1 : 0) << "/" << (m_selector.open ? 1 : 0) << "/"
+			<< getWidth() << "x" << getHeight() << "/"
 			<< m_pickStep << "/" << static_cast<int>(m_processor.sampleLibrary().generation()) << "/"
 			<< static_cast<int>(m_processor.trackSounds().generation()) << "/";
 		// Every page's own state, a page going back to it as it was
@@ -785,7 +786,16 @@ namespace elektron::drums
 		const size_t q = physical > 3.01f ? 1 : 0;
 		const auto& rest = m_plates->get(Rest, q);
 		_g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-		_g.drawImage(rest, 0, 0, getWidth(), getHeight(), 0, 0, rest.getWidth(), rest.getHeight());
+		// The plate at the unit's scale, as everything drawn over it; black where the window is wider or taller
+		const auto unit = toPxUnit({0, 0, static_cast<float>(UnitWidth), static_cast<float>(UnitHeight)});
+		if(unit.getRight() < getWidth() || unit.getBottom() < getHeight())
+		{
+			juce::RectangleList<int> outside(getLocalBounds());
+			outside.subtract(unit);
+			_g.setColour(juce::Colours::black);
+			_g.fillRectList(outside);
+		}
+		_g.drawImage(rest, 0, 0, unit.getWidth(), unit.getHeight(), 0, 0, rest.getWidth(), rest.getHeight());
 		const auto& lit = m_plates->get(Lit, q);
 
 		// The plug-in runs: ACTIVE, and USB, the link with the host
