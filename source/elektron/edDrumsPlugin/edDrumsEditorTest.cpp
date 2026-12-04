@@ -1463,6 +1463,36 @@ namespace
 			"Track 1's PLAY light, its voice stopped, still lit 0.1 s after and out 0.05 s later");
 	}
 
+	// Ticket 40: the window sized freely in the unit's proportions, the size kept in the set's state and taken by the
+	// next editor opened
+	void resizing()
+	{
+		juce::MemoryBlock state;
+		{
+			Processor processor;
+			Editor editor(processor);
+			check(editor.getWidth() == Editor::Width && editor.getHeight() == Editor::Height && editor.isResizable(),
+				"a new set's editor opens at 1920 x 1008, resizable");
+			editor.setBoundsConstrained({0, 0, 1500, 500});
+			const float ratio = static_cast<float>(editor.getWidth()) / static_cast<float>(editor.getHeight());
+			check(std::abs(ratio - ui::UnitWidth / ui::UnitHeight) < 0.01f
+					&& processor.editorWidth() == editor.getWidth(),
+				"dragged to 1500 x 500, the editor keeps the unit's proportions (" + juce::String(editor.getWidth())
+					+ " x " + juce::String(editor.getHeight()) + ") and the Processor its width");
+			editor.setBoundsConstrained({0, 0, 100, 50});
+			check(editor.getWidth() == Editor::SmallWidth * 3 / 4, "the editor is no narrower than 960 ("
+				+ juce::String(editor.getWidth()) + ")");
+			editor.setBoundsConstrained({0, 0, 1600, 840});
+			processor.getStateInformation(state);
+		}
+		Processor processor;
+		processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+		Editor editor(processor);
+		check(editor.getWidth() == 1600 && editor.getHeight() == 840,
+			"the set's state keeps the editor's size: the next editor opens at 1600 x 840 ("
+				+ juce::String(editor.getWidth()) + " x " + juce::String(editor.getHeight()) + ")");
+	}
+
 	void run(const juce::File& _folder)
 	{
 		_folder.createDirectory();
@@ -3105,6 +3135,7 @@ int main(const int _argc, char** _argv)
 	activityLights();
 	mainKnob();
 	paintsByFrame();
+	resizing();
 	std::printf("%s: %d failure(s)\n", g_failures == 0 ? "PASSED" : "FAILED", g_failures);
 	return g_failures == 0 ? 0 : 1;
 }

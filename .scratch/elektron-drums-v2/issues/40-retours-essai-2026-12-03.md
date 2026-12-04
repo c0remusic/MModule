@@ -109,6 +109,12 @@ l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
   taille, texte) : Master 0,60 ms, Browse 0,75 ms, mesurés dans le bench en mémoire. La fenêtre elle-même, sur le rendu
   logiciel ou Direct2D (le défaut de JUCE 9), est mesurée par le bench (`window, ...`), mais la machine était trop
   chargée pour trancher : à refaire au calme, ou dans Live.
+- 2026-12-04, la fenêtre se redimensionne librement, par son coin ou le cadre de l'hôte, dans les proportions de la
+  plaque (640 x 336), de 960 à 3840 pixels de large ; le menu garde 1280 et 1920. L'état du set garde la largeur
+  (`editorWidth`) : l'éditeur suivant s'ouvre à la taille laissée. `edDrumsEditorTest` (`resizing`) le vérifie.
+  Direct2D contre le rendu logiciel, mesurés au calme dans une fenêtre (bench, `window, ...`, temps du fil des
+  messages) : à égalité, l'écart d'une mesure à l'autre plus grand que l'écart entre eux (Master 0,8 à 1,2 ms par
+  frame de plus que la boucle seule, sur l'un comme sur l'autre). JUCE 9 garde Direct2D, son défaut.
 - Un test nouveau dans `paintsByFrame` : chaque page en lecture, dessinée entière une fois puis 20 frames ne
   peignant que ce qu'elles repeignent, doit finir comme la fenêtre dessinée entière. Il a trouvé un bug d'avant : la
   zone de l'en-tête (`Editor::buildHardware`) s'arrêtait au-dessus des jambages de « playing », qui restaient de

@@ -172,7 +172,14 @@ namespace elektron::drums
 		m_rename.onFocusLost = [this] { endRename(true); };
 		m_rename.onEscapeKey = [this] { endRename(false); };
 		addChildComponent(m_rename);
-		setSize(Width, Height);
+		// Sized freely by its corner or the host's frame, in the unit's proportions, from three quarters of the small
+		// size to twice the large; at the size the set last had
+		const int width = m_processor.editorWidth() > 0
+			? juce::jlimit(SmallWidth * 3 / 4, Width * 2, m_processor.editorWidth()) : Width;
+		setResizable(true, true);
+		setResizeLimits(SmallWidth * 3 / 4, SmallHeight * 3 / 4, Width * 2, Height * 2);
+		getConstrainer()->setFixedAspectRatio(static_cast<double>(ui::UnitWidth) / ui::UnitHeight);
+		setSize(width, juce::roundToInt(width * ui::UnitHeight / ui::UnitWidth));
 		layout();
 	}
 
@@ -311,6 +318,7 @@ namespace elektron::drums
 
 	void Editor::resized()
 	{
+		m_processor.setEditorWidth(getWidth());
 		// SEARCH, in Browse's header after its libraries (ticket 07 of .scratch/lockstep-redesign)
 		const juce::Rectangle<float> search{ui::sx(640), ui::sy(15), 240.0f / 3, 24.0f / 3};
 		m_search.setBounds(toPx(search));

@@ -93,6 +93,9 @@ namespace elektron::drums
 		// Each Track's colour, 0 (ivory) to TrackColours - 1, which the editor lights its key with and names its number in.
 		// Message thread. Kept in the set's state, not in a Kit
 		static constexpr int TrackColours = 10;
+		// The editor's width as the user last sized it, kept in the state (0: none yet, the editor's default)
+		int editorWidth() const { return m_editorWidth; }
+		void setEditorWidth(const int _width) { m_editorWidth = _width; }
 		int trackColour(const int _track) const { return m_colours[static_cast<size_t>(_track)]; }
 		void setTrackColour(int _track, int _colour);
 
@@ -717,6 +720,7 @@ namespace elektron::drums
 		std::unique_ptr<KitBank> m_kits;
 		int m_kitSlot = -1;
 		std::array<uint8_t, Tracks> m_colours{};
+		int m_editorWidth = 0;
 		bool m_kitHeld = false;		// m_kitValues and m_kitSamples hold the Slot's Kit: false for an empty Slot
 		std::vector<float> m_kitValues;
 		KitSamples m_kit;

@@ -2941,6 +2941,8 @@ namespace elektron::drums
 		for(const auto c : m_colours)
 			colours << static_cast<int>(c);
 		xml.setAttribute("colours", colours);
+		if(m_editorWidth > 0)
+			xml.setAttribute("editorWidth", m_editorWidth);
 		for(int i = 0; i < SeqPatterns; ++i)
 			if(auto pattern = patternXml(m_edited->pattern(i), i))
 				xml.addChildElement(pattern.release());
@@ -3070,6 +3072,9 @@ namespace elektron::drums
 			const int c = t < colours.length() ? colours[t] - '0' : 0;
 			m_colours[static_cast<size_t>(t)] = static_cast<uint8_t>(c >= 0 && c < TrackColours ? c : 0);
 		}
+
+		// The editor's size as the set last had it, taken by the next editor opened
+		m_editorWidth = std::max(0, xml->getIntAttribute("editorWidth", 0));
 
 		// The Kit played, compared from now on with what its Slot holds now
 		const int slot = xml->getIntAttribute("kit", -1);
