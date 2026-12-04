@@ -222,18 +222,20 @@ namespace elektron::drums::ui
 	void Painter::text(float _x, const float _baseline, const juce::String& _text, const float _cap,
 		const juce::Colour _colour, const int _weight, const Align _align) const
 	{
-		if(_text.isEmpty() || hidden(_x, _baseline, _text, _cap, _align))
+		const auto f = font(_cap, _weight);
+		if(_text.isEmpty() || hidden(f, _x, _baseline, _text, _cap, _align))
 			return;
-		auto ga = placed(font(_cap, _weight), _text, _x, _baseline);
+		auto ga = placed(f, _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
 	}
 
 	void Painter::text(const float _x, const float _baseline, const juce::String& _text, const Px _size,
 		const juce::Colour _colour, const int _weight, const Align _align) const
 	{
-		if(_text.isEmpty() || hidden(_x, _baseline, _text, capOf(_size), _align))
+		const auto f = fontPx(_size, _weight);
+		if(_text.isEmpty() || hidden(f, _x, _baseline, _text, capOf(_size), _align))
 			return;
-		auto ga = placed(fontPx(_size, _weight), _text, _x, _baseline);
+		auto ga = placed(f, _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
 	}
 
@@ -243,15 +245,21 @@ namespace elektron::drums::ui
 		return widthOf(ga, 0);
 	}
 
-	bool Painter::hidden(const float _x, const float _baseline, const juce::String& _text, const float _cap,
-		const Align _align) const
+	bool Painter::hidden(const juce::Font& _font, const float _x, const float _baseline, const juce::String& _text,
+		const float _cap, const Align _align) const
 	{
 		if(drawnTexts)
 			return false;
-		// A margin of one unit over the ascent and descent, and over the width
-		const float w = static_cast<float>(_text.length()) * _cap / face().capRatio + 1;
-		const float left = _align == Align::Left ? _x : _align == Align::Right ? _x - w : _x - w / 2;
-		return outside({left, _baseline - 2 * _cap - 1, w, 3 * _cap + 2});
+		// A margin of one unit over the ascent and descent, and over the width: first an em a character, which costs
+		// nothing, then the width laid out. The em alone drew Master's names at every frame, cut by its meters' areas
+		// on their right, a third of the frame's paint
+		const auto out = [&](const float _w)
+		{
+			const float left = _align == Align::Left ? _x : _align == Align::Right ? _x - _w : _x - _w / 2;
+			return outside({left, _baseline - 2 * _cap - 1, _w, 3 * _cap + 2});
+		};
+		return out(static_cast<float>(_text.length()) * _cap / face().capRatio + 1)
+			|| out(widthOf(laidOut(_font, _text), 0) + 1);
 	}
 
 	bool Painter::misses(const juce::Rectangle<float> _r) const
@@ -375,9 +383,10 @@ namespace elektron::drums::ui
 	void Painter::thin(const float _x, const float _baseline, const juce::String& _text, const Px _size,
 		const juce::Colour _colour, const Align _align) const
 	{
-		if(_text.isEmpty() || hidden(_x, _baseline, _text, capOf(_size), _align))
+		const auto f = thinFont(_size);
+		if(_text.isEmpty() || hidden(f, _x, _baseline, _text, capOf(_size), _align))
 			return;
-		auto ga = placed(thinFont(_size), _text, _x, _baseline);
+		auto ga = placed(f, _text, _x, _baseline);
 		draw(ga, _x, _text, _colour, _align);
 	}
 

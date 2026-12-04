@@ -168,9 +168,10 @@ namespace elektron::drums::ui
 		// Whether _r, in this Graphics' frame, falls wholly outside what this paint redraws
 		bool outside(juce::Rectangle<float> _r) const;
 		// Whether _text at _x, _baseline, its capitals _cap high, falls wholly outside what this paint redraws: not
-		// laid out then (but for a test that collects the texts drawn). Its width is taken as a glyph's height a
-		// character, more than any of the faces' glyphs is wide
-		bool hidden(float _x, float _baseline, const juce::String& _text, float _cap, Align _align) const;
+		// drawn then (but for a test that collects the texts drawn). Its width is taken first as a glyph's height a
+		// character, more than any of the faces' glyphs is wide, then as _font lays it out
+		bool hidden(const juce::Font& _font, float _x, float _baseline, const juce::String& _text, float _cap,
+			Align _align) const;
 		void draw(juce::GlyphArrangement& _ga, float _x, const juce::String& _text,
 			juce::Colour _colour, Align _align) const;
 	};

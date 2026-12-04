@@ -115,6 +115,16 @@ l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
   Direct2D contre le rendu logiciel, mesurés au calme dans une fenêtre (bench, `window, ...`, temps du fil des
   messages) : à égalité, l'écart d'une mesure à l'autre plus grand que l'écart entre eux (Master 0,8 à 1,2 ms par
   frame de plus que la boucle seule, sur l'un comme sur l'autre). JUCE 9 garde Direct2D, son défaut.
+- 2026-12-04, Master. Mesuré par parties dans le bench en mémoire : les lignes de Master prenaient 160 à 210 µs d'une
+  frame repeinte, dont 120 à 165 pour les noms des machines, pourtant hors des zones repeintes. `Painter::hidden`
+  estimait la largeur d'un texte à une hauteur de glyphe par caractère : un nom long débordait sur la barre de son
+  mètre, et chaque nom était mis en forme et dessiné à chaque frame, coupé. L'estimation reste le premier tri (elle
+  ne coûte rien) ; un texte qu'elle garde est mesuré tel que sa police le pose (le cache, 0,4 µs) avant d'être
+  dessiné. Master en lecture : 0,37 ms par frame repeinte au lieu de 0,44, 7,3 % d'un cœur au lieu de 8,5. Dans la
+  fenêtre, le reste tient hors de notre dessin : JUCE peint l'enveloppe des zones repeintes (250 000 à 300 000 pixels
+  sur Master, des mètres en haut au GR en bas) dans une image puis la copie, près de 0,7 ms par frame sur le rendu
+  logiciel. Les 67 PNG identiques, sauf `sound-lock` (7 pixels à un niveau près) ; `browse-sounds` et
+  `sound-names-lofi-kick` changent d'une exécution à l'autre du même code (sons arrivés ou non).
 - Un test nouveau dans `paintsByFrame` : chaque page en lecture, dessinée entière une fois puis 20 frames ne
   peignant que ce qu'elles repeignent, doit finir comme la fenêtre dessinée entière. Il a trouvé un bug d'avant : la
   zone de l'en-tête (`Editor::buildHardware`) s'arrêtait au-dessus des jambages de « playing », qui restaient de
