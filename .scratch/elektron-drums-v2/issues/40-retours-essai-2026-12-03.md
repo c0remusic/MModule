@@ -84,6 +84,11 @@ l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
   sort de leurs bornes ; le reste de ce que la fenêtre demande, morceau par morceau comme avant. Master en lecture à
   172 Hz : 0,82 ms par frame, 15,6 % d'un cœur (2,1 ms, 38 % avant), la fenêtre entière à 13,6 ms pendant la mesure.
   Seq reste à 4,3 ms par frame repeinte (12,8 %), Browse à 4,4 ms (18,6 %).
+- 2026-12-04, Seq. Ses deux vues mettaient le pas joué dans la zone de tout l'écran : l'écran entier se repeignait à
+  chaque pas (chaque pas de n'importe quelle Track sur la vue des Tracks). Le trait vert du pas joué a maintenant sa
+  zone : une par rangée sur la vue des Tracks, la ligne sous les 16 pas sur celle d'une Track. Seq en lecture à
+  172 Hz (vue des Tracks, celle qui s'ouvre) : 0,64 ms par frame repeinte, 2,6 % d'un cœur (4,3 ms, 12,8 % avant).
+  `paintsByFrame` passe aussi par la vue des pas d'une Track ; sans ces zones il voit 2 368 et 296 pixels restés.
 - Un test nouveau dans `paintsByFrame` : chaque page en lecture, dessinée entière une fois puis 20 frames ne
   peignant que ce qu'elles repeignent, doit finir comme la fenêtre dessinée entière. Il a trouvé un bug d'avant : la
   zone de l'en-tête (`Editor::buildHardware`) s'arrêtait au-dessus des jambages de « playing », qui restaient de

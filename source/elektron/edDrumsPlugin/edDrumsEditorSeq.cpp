@@ -928,10 +928,12 @@ namespace elektron::drums
 						static_cast<uint64_t>(st.ratchetVelocity + 128)), st.note), st.gate)
 						^ conditionList().indexOf(st.condition);
 			}
-			h = mix(h, (processor().live() ? 1u : 0u) | (m_stepCopied ? 2u : 0u) | (m_trackClipboard ? 4u : 0u)
+			return mix(h, (processor().live() ? 1u : 0u) | (m_stepCopied ? 2u : 0u) | (m_trackClipboard ? 4u : 0u)
 				| (processor().fillPlaying() ? 8u : 0u));
-			return mix(h, static_cast<uint64_t>(processor().playingStep(m_host.track()) + 1));
 		});
+		// The step playing, its green line under the steps on its own: the screen whole was repainted at every step
+		m_host.watch(trigBox(0).withY(trigBox(0).getBottom() + 1).withHeight(0.67f).withRight(trigBox(15).getRight()),
+			[this] { return static_cast<uint64_t>(processor().playingStep(m_host.track()) + 1); });
 
 		// + LOCK's menu, over all the rest: an entry without a lane adds one, at its page; a press beside the entries
 		// shuts it
@@ -1626,7 +1628,6 @@ namespace elektron::drums
 			{
 				h = mix(mix(h, static_cast<uint64_t>(q.trackLength[static_cast<size_t>(t)])),
 					static_cast<uint64_t>(q.trackScale[static_cast<size_t>(t)]));
-				h = mix(h, static_cast<uint64_t>(processor().playingRowStep(t) + 1));
 				h = mix(h, (processor().sequencer().mute(t) ? 1u : 0u) | (processor().sequencer().solo(t) ? 2u : 0u));
 				h = mix(h, static_cast<uint64_t>(processor().trackColour(t)));
 				h = mixFloat(h, m_host.trackParameter("output", t)->getValue());
@@ -1643,6 +1644,13 @@ namespace elektron::drums
 			}
 			return h;
 		});
+		// Each row's step playing, its green line over the row's steps, on its own: the screen whole was repainted at
+		// every step of any Track
+		for(int t = 0; t < SeqTracks; ++t)
+			m_host.watch({ovX(0) - 1, sy(ovTop(t)), ovX(31) + 22.0f / 3 - ovX(0) + 2, OvH / 3}, [this, t]
+			{
+				return static_cast<uint64_t>(processor().playingRowStep(t) + 1);
+			});
 	}
 
 	void SeqPage::drawOverview(Painter& _p)

@@ -1363,10 +1363,14 @@ namespace
 				&& std::abs(_a.getBlue() - _b.getBlue()) <= 4;
 		};
 		using P = Editor::Page;
-		const char* const names[]{"Sound", "Seq", "Master", "FX", "Kits", "Browse"};
-		for(const auto page : {P::Sound, P::Seq, P::Master, P::Fx, P::Kits, P::Browse})
+		// Seq twice: its tracks (the tab it opens on) and a Track's steps
+		struct View { P page; int seqTab; const char* name; };
+		for(const auto& [page, seqTab, name] : {View{P::Sound, 1, "Sound"}, View{P::Seq, 1, "Seq tracks"},
+			View{P::Seq, 0, "Seq steps"}, View{P::Master, 1, "Master"}, View{P::Fx, 1, "FX"}, View{P::Kits, 1, "Kits"},
+			View{P::Browse, 1, "Browse"}})
 		{
 			editor.showPage(page);
+			editor.showSeqTab(seqTab);
 			const int w = editor.getWidth(), h = editor.getHeight();
 			// The window as the frames keep it: drawn whole once, then only what each frame repainted
 			editor.tick(1.0 / 60);
@@ -1396,7 +1400,7 @@ namespace
 						where = where.isEmpty() ? juce::Rectangle<int>(px, py, 1, 1)
 							: where.getUnion({px, py, 1, 1});
 					}
-			check(stale == 0, juce::String(names[static_cast<int>(page)]) + " playing: 20 frames, each painting only "
+			check(stale == 0, juce::String(name) + " playing: 20 frames, each painting only "
 				"what it repainted, leave the window as drawn whole (" + juce::String(stale) + " pixels differ"
 				+ (stale > 0 ? ", within " + where.toString() : juce::String()) + ")");
 			int tiles = 0, differs = 0;
@@ -1412,7 +1416,7 @@ namespace
 						for(int px = tile.getX(); px < tile.getRight(); ++px)
 							differs += near(cut.getPixelAt(px, py), whole.getPixelAt(px, py)) ? 0 : 1;
 				}
-			check(differs == 0, juce::String(names[static_cast<int>(page)]) + " playing: " + juce::String(tiles)
+			check(differs == 0, juce::String(name) + " playing: " + juce::String(tiles)
 				+ " tiles, each painted alone, drawn as the whole window draws them (" + juce::String(differs)
 				+ " pixels differ)");
 		}
