@@ -88,6 +88,8 @@ namespace elektron::drums
 		const juce::Point<float> MainKnob{566, 251};
 		constexpr float MainDot = 7.95f;
 		constexpr int MainDashes = 27;
+		constexpr float MainRing = 25;	// the outer radius of the ring that holds Main's dashes, 0.55 of it inside
+
 		// A peak on Main's printed scale: -inf, -24, -12, -6 and 0 dB at 0, 0.36, 0.64, 0.82 and 1 of the arc
 		float mainArc(const float _peak)
 		{
@@ -809,9 +811,31 @@ namespace elektron::drums
 				sprite(_g, lit, part("steps_" + juce::String(pg * 16 + 1)), pg == m_stepPage ? 1.0f : 0.3f);
 		// Sound on Main, on any Out, notes from the host
 		// Main's arc: its start lit, a dash for each step of Main's level on its scale
+		// The dashes' parts overlap, each 6 units square on a 3.3 units' pitch: drawn each whole, a dash lit lit half
+		// of the next. The arc is drawn lit in a ring's sector instead, from before the first dash to halfway between
+		// the last dash lit and the next
 		sprite(_g, lit, part("main_end"));
-		for(int i = 0, n = mainLit(m_processor.outputPeak(0)); i < n; ++i)
-			sprite(_g, lit, part("main_" + juce::String(i)));
+		if(const int n = mainLit(m_processor.outputPeak(0)); n > 0)
+		{
+			const auto angleOf = [this](const int _dash)
+			{
+				const auto c = part("main_" + juce::String(_dash)).getCentre() - MainKnob;
+				return std::atan2(c.x, -c.y);
+			};
+			const float from = angleOf(0) - (angleOf(1) - angleOf(0)) / 2;
+			const float to = n < MainDashes ? (angleOf(n - 1) + angleOf(n)) / 2
+				: angleOf(n - 1) + (angleOf(n - 1) - angleOf(n - 2)) / 2;
+			const float s = scale();
+			juce::Path sector;
+			sector.addPieSegment((MainKnob.x - MainRing) * s, (MainKnob.y - MainRing) * s, 2 * MainRing * s,
+				2 * MainRing * s, from, to, 0.55f);
+			juce::Rectangle<float> arc;
+			for(int i = 0; i < MainDashes; ++i)
+				arc = arc.isEmpty() ? part("main_" + juce::String(i)) : arc.getUnion(part("main_" + juce::String(i)));
+			const juce::Graphics::ScopedSaveState state(_g);
+			_g.reduceClipRegion(sector);
+			sprite(_g, lit, arc);
+		}
 		const char* const lights[]{"led_out", "led_main", "led_midi"};
 		for(int l = 0; l < 3; ++l)
 			if(activityLight(l))

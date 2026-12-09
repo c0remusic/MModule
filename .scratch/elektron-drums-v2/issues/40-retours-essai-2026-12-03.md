@@ -56,6 +56,18 @@ l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
 - Dans l'ensemble : les bords de la plaque touchent les bords de la fenêtre, ce qui paraît étrange (pas de marge
   autour de l'objet).
 
+Retours du 2026-12-09 :
+
+- Décidé : l'attaque du filtre s'affiche de 0 à 100, comme toute valeur dont le minimum réel n'est pas 0.
+- AMP ne semble toujours pas agir sur le son (voir l'ADSR plus haut, Syntakt seul).
+- Seq : on ne peut pas dupliquer un pattern, pour l'agrandir par exemple.
+- Le chargement des samples et des machines n'est toujours pas clair.
+- Seq : un pas sélectionné ne montre pas le passage de la lecture sur sa case.
+- VOICE : toujours deux paramètres pour accorder une voix (PITCH et TUNE), pas un seul qui accorde comme on veut.
+- Les sous-menus ne suivent toujours pas le design actuel.
+- Question ouverte : ne garder que l'écran pour l'interface, dans la même direction artistique, avec plus de
+  contrôles et sans pages.
+
 ## Fait
 
 - 2026-12-04, les frames au rythme de l'écran. Mesuré d'abord (`edDrumsPerfBench`, qui dessine maintenant ce que
@@ -138,6 +150,10 @@ l'utilisateur l'a dit, puis ce que le code en dit quand on l'a regardé.
   eux. La première barre surveillée décide pour la frame, sur une grille d'un 60e de seconde. Master en lecture, bench
   en mémoire : 231 frames repeintes sur 1 378, 2,3 % d'un cœur au lieu de 7,3. La fenêtre n'a pu être mesurée, la
   machine chargée (Live ouvert).
+- 2026-12-04, l'arc de MAIN s'allumait par moitiés : les parts de ses 27 tirets font 6 unités de côté pour un pas de
+  3,3, et chaque tiret allumé copiait la moitié du suivant depuis la plaque allumée. L'arc allumé se dessine
+  maintenant dans un secteur d'anneau autour du bouton, jusqu'à mi-chemin entre le dernier tiret allumé et le suivant.
+  `mainKnob` le vérifie : 19 tirets allumés entiers, les autres intacts ; sans la correction le 20e l'était à 47 %.
 - Un test nouveau dans `paintsByFrame` : chaque page en lecture, dessinée entière une fois puis 20 frames ne
   peignant que ce qu'elles repeignent, doit finir comme la fenêtre dessinée entière. Il a trouvé un bug d'avant : la
   zone de l'en-tête (`Editor::buildHardware`) s'arrêtait au-dessus des jambages de « playing », qui restaient de

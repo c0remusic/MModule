@@ -1332,6 +1332,8 @@ namespace
 		processor.removeListener(&gestures);
 		doubleClick(editor, knob);
 		const bool reset = std::abs(volume->getValue() - volume->getDefaultValue()) < 0.001f;
+		editor.tick();
+		const auto silent = memorySnapshot(editor, editor.getLocalBounds());
 		processor.setRateAndBufferSizeDetails(44100, 256);
 		processor.prepareToPlay(44100, 256);
 		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
@@ -1345,6 +1347,41 @@ namespace
 		check(raised > 0.55f && gestures.begun == 1 && gestures.ended == 1 && reset && editor.repaintedAt({566, 232}),
 			"Main dragged up 10 mm raises master_volume from 0.5 to " + juce::String(raised, 3)
 				+ " in one gesture, a double-click resets it, its arc repainted as it sounds");
+		// Its dashes light one by one, each whole or not at all: the part of each a box of 2 units round its centre,
+		// on a radius of 19.7 units from -135 to 135 degrees, that the sound changes from silence (a channel by more
+		// than 24). The dashes lit come first, each changed as much as the first within a quarter, the others not
+		const auto sounding = memorySnapshot(editor, editor.getLocalBounds());
+		std::vector<float> changed;
+		for(int i = 0; i < 27; ++i)
+		{
+			const float a = juce::degreesToRadians(-135.0f + 270.0f * static_cast<float>(i) / 26);
+			const int cx = juce::roundToInt((566 + std::sin(a) * 19.7f) * 3);
+			const int cy = juce::roundToInt((251 - std::cos(a) * 19.7f) * 3);
+			int n = 0, all = 0;
+			for(int y = cy - 3; y < cy + 3; ++y)
+			{
+				for(int x = cx - 3; x < cx + 3; ++x)
+				{
+					const auto p = sounding.getPixelAt(x, y), q = silent.getPixelAt(x, y);
+					n += std::abs(p.getRed() - q.getRed()) > 24 || std::abs(p.getGreen() - q.getGreen()) > 24
+						|| std::abs(p.getBlue() - q.getBlue()) > 24;
+					++all;
+				}
+			}
+			changed.push_back(static_cast<float>(n) / static_cast<float>(all));
+		}
+		int lit = 0;
+		while(lit < 27 && changed[static_cast<size_t>(lit)] > 0)
+			++lit;
+		bool whole = lit > 0;
+		juce::String shown;
+		for(int i = 0; i < 27; ++i)
+		{
+			const float c = changed[static_cast<size_t>(i)];
+			shown << juce::String(c, 2) << " ";
+			whole = whole && (i < lit ? std::abs(c - changed[0]) <= 0.25f * changed[0] : c == 0);
+		}
+		check(whole, "Main's dashes light whole, one by one: " + juce::String(lit) + " lit (" + shown.trim() + ")");
 	}
 
 	// Ticket 40, the frames at the display's rate. A paint clipped to some areas of the window, as a frame's repaints
