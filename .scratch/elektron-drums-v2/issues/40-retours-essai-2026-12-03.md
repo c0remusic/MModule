@@ -366,3 +366,18 @@ Retours du 2026-12-09 :
   mot cliquable prend le pointeur sur 28×26 au moins, dessin inchangé. Numéro de Track en case. Indices au survol
   seulement : pas sur Pattern (à côté de STEP), pas sur Track (en-tête), pattern de liste (clic droit). Paste à
   place fixe, grisé sans copie ; sa question sous lui. « returns » n'était écrit qu'en commentaire : renommé là.
+- 2026-12-11, v25 (`mockup/v25-four-pages.html`), fin de deuxième critique (points 4 et 6) : niveau de Mix glissé
+  de haut en bas comme toute valeur (Maj plus fin, 240 px pour 0-127), plus de saut au pointeur sous la presse ;
+  mètre horizontal inchangé. Flèches ↑ ↓ choisissent Track au-dessus ou en dessous, sur les quatre pages, sauf
+  pendant qu'un nom se tape ; ← → laissées libres (leurs ‹ › veulent dire pattern, machine ou Track selon page).
+  Point 5 (sélecteur de maquette, mètre figé, valeurs du Sampler) : propre à maquette, rien à faire.
+  Retours sur v25 : niveau de main (« -6.0 dB ») écrit sur fin de son mètre, déplacé après lui (1502, mètre finit à
+  1492). Tempo revenu dans barre du haut, sorti du menu : « tempo », valeur, « host » ; host allumé par défaut
+  (tempo de l'hôte, gris, fixe, comme Processor où playhead gagne), éteint : tempo propre, glissé ou molette, 30 à
+  300. Numéros de pas comme sur façade de RD-9 (référence de l'utilisateur) : bande sombre par groupe de 4, écart
+  ouvert entre deux, chiffres centrés sous leur pas. Track : bande sous cases (cases 36 → 28 px de haut, ligne de
+  lecture entre case et bande). Pattern : bande derrière numéros de colonne. Rejetés avant : numéro dans case,
+  trait vertical entre groupes, barre au-dessus de chaque groupe. Ligne « mockup: SAMPLER / VA HIHAT / SOPHIE »
+  retirée ; place rendue aux pas : tuiles montent de 104 à 96, écart entre rangées de tuiles 24 → 20, tuiles
+  finissent à 672, pas à 700 (28 px d'écart au lieu de 16, plus que entre deux rangées : zone à part), cases 28 px,
+  bande de numéros 732-748, pads 760-828 (Track et Library).
