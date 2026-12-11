@@ -285,6 +285,7 @@ namespace
 		for(const auto& spec : parameters::denseSpecs)
 			afterRelays.add(spec.id);
 		afterRelays.add(parameters::masterModelSpec.id);
+		afterRelays.add("tempo_host");
 		const auto& relays = _processor.ids(Processor::Section::Relays);
 		require(relays.size() == parameters::RelayCount
 			&& ids.indexOf(relays[0]) == ids.size() - parameters::RelayCount - afterRelays.size(),
@@ -987,7 +988,8 @@ namespace
 		for(const auto& step : steps)
 		{
 			const bool perTrack = trackSetters().count(step.toStdString()) != 0;
-			require(perTrack || sharedSetters().count(step.toStdString()) || step == "master_on" || step == "pattern",
+			require(perTrack || sharedSetters().count(step.toStdString()) || step == "master_on" || step == "pattern"
+				|| step == "tempo_host",
 				"no engine call for " + step.toStdString());
 			bool heard = false;
 			for(int b = 0; b < 2; ++b)

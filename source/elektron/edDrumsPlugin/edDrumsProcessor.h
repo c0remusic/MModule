@@ -294,6 +294,9 @@ namespace elektron::drums
 		void requestChain() { m_chainAsked.store(true); }
 		// Any thread: the chain's entry playing, -1 for none, and its pass; fill playing, held or the chain entry's
 		int chainSlot() const { return m_chainSlot.load(std::memory_order_relaxed); }
+		// Any thread: the tempo the last block played at, the host's while "tempo_host" is on and its playhead gives
+		// one, else "tempo"; 0 before the first block
+		double playedTempo() const { return m_playedTempo.load(std::memory_order_relaxed); }
 		// The step playing counted from the pattern's start, past the Track's length, -1 stopped (Sequencer::stepSinceStart)
 		int playingRowStep(const int _track) const { return m_playingRowStep[static_cast<size_t>(_track)].load(std::memory_order_relaxed); }
 		int chainPass() const { return m_chainPass.load(std::memory_order_relaxed); }
@@ -372,8 +375,6 @@ namespace elektron::drums
 		// The pattern asked for that has not started yet, -1 for none
 		int askedPattern() const { return m_askedPattern.load(std::memory_order_relaxed); }
 		uint32_t liveTracks() const { return m_liveTracks.load(std::memory_order_relaxed); }
-		// How many notes the host has played on the Tracks so far (the editor's MIDI light), wrapping
-		uint32_t hostNotes() const { return m_hostNotes.load(std::memory_order_relaxed); }
 		// The share of the audio callback's time that processBlock takes, 1 a whole block, smoothed over about 0.3 s
 		float cpuLoad() const { return m_cpu.load(std::memory_order_relaxed); }
 		// Whether every parameter the audio thread gives the engine tells it when it changes, so that a block reads
@@ -550,7 +551,7 @@ namespace elektron::drums
 		void takeKitSwitch();
 		void switchKit(const PreparedKit& _kit);
 		std::unique_ptr<juce::XmlElement> trackSoundOf(int _track) const;
-		void sync(bool _hostIsTruth);
+		void sync(bool _hostIsTruth, int _samples);
 		void syncSound(bool _hostIsTruth);
 		void syncShared();
 		template<typename P> P* add(P* _parameter, Section _section, int _track = -1);
@@ -567,6 +568,8 @@ namespace elektron::drums
 		std::vector<Machine> m_machines;	// Machine's choices
 		std::array<TrackParameters, Tracks> m_tracks{};
 		juce::AudioParameterFloat* m_tempo = nullptr;
+		juce::AudioParameterBool* m_tempoHost = nullptr;
+		std::atomic<double> m_playedTempo{0};
 		std::array<float*, 2 * Outputs> m_outputs{};
 
 		// The shared effects, the master and the oversampling, each byte in its setter's order
@@ -767,6 +770,9 @@ namespace elektron::drums
 		double m_blockBpm = 120;
 		bool m_blockPlaying = false;
 		double m_blockQuarters = 0;
+		// HOST off while the host plays: the sequencer's own position in quarters, and whether it runs (sync)
+		double m_ownQuarters = 0;
+		bool m_ownClock = false;
 
 		std::array<std::atomic<int>, Tracks> m_playingStep{};
 		std::atomic<int> m_currentPattern{0}, m_askedPattern{-1};
@@ -781,7 +787,6 @@ namespace elektron::drums
 		std::atomic<bool> m_holding{false};
 		int m_relaysHold = -1;
 		std::atomic<uint32_t> m_liveTracks{0};
-		std::atomic<uint32_t> m_hostNotes{0};
 		std::array<std::atomic<float>, Outputs> m_outputPeak{};
 		std::array<std::atomic<float>, SendCount> m_returnPeak{};
 		std::array<std::atomic<float>, Tracks> m_trackPeak{};

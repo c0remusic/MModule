@@ -484,10 +484,6 @@ namespace elektron::drums
 		Cell os = cellOf(m_processor.parameter("oversampling"), "oversampling", cx(13), r1, 2 * Col, hue::k, "menu");
 		os.labels = {"off", "2x", "4x"};
 		thin(os);
-		// The sequencer's tempo where the host gives none (Processor: the playhead's wins)
-		Cell tempo = cellOf(m_processor.parameter("tempo"), "tempo", cx(18), r1, 2 * Col, hue::t, "menu");
-		tempo.format = Format::Bpm;
-		thin(tempo);
 	}
 
 	void Editor::drawMenu(Painter& _p)
@@ -514,7 +510,6 @@ namespace elektron::drums
 		cell(10, "size", juce::String(getWidth()) + " x " + juce::String(getHeight()), {}, look::ink);
 		head(13, 5, "audio", hue::k);
 		cell(15, "96 khz native", "off", {}, look::low);
-		head(18, 3, "without host", hue::t);
 		for(const auto& c : m_cells)
 			if(c.section == "menu")
 				drawCell(_p, c);

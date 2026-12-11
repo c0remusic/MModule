@@ -204,13 +204,41 @@ namespace elektron::drums::ui
 		return font;
 	}
 
+	namespace
+	{
+		// The face at a cap height in mm, unsnapped
+		juce::Font fontCap(const float _cap, const int _weight)
+		{
+			const auto& f = face();
+			juce::Font font(_weight >= 600 ? f.bold : f.regular);
+			font.setHeight(_cap / f.capRatio);
+			return font;
+		}
+	}
+
 	juce::Font Painter::fontPx(const Px _size, const int _weight)
 	{
-		const auto& f = face();
-		const float cap = capOf(_size);
-		juce::Font font(_weight >= 600 ? f.bold : f.regular);
-		font.setHeight(cap / f.capRatio);
-		return font;
+		return fontCap(capOf(_size), _weight);
+	}
+
+	void Painter::textIn(const juce::Font& _font, const float _cap, const float _x, const float _baseline,
+		const juce::String& _text, const juce::Colour _colour, const Align _align) const
+	{
+		if(_text.isEmpty() || hidden(_font, _x, _baseline, _text, _cap, _align))
+			return;
+		auto ga = placed(_font, _text, _x, _baseline);
+		draw(ga, _x, _text, _colour, _align);
+	}
+
+	void Painter::textV25(const float _x, const float _baseline, const juce::String& _text, const float _px,
+		const juce::Colour _colour, const int _weight, const Align _align) const
+	{
+		textIn(fontCap(v25Cap(_px), _weight), v25Cap(_px), _x, _baseline, _text, _colour, _align);
+	}
+
+	float Painter::widthV25(const juce::String& _text, const float _px, const int _weight)
+	{
+		return widthOf(laidOut(fontCap(v25Cap(_px), _weight), _text), 0);
 	}
 
 	float Painter::textWidth(const juce::String& _text, const float _cap, const int _weight)
@@ -222,21 +250,13 @@ namespace elektron::drums::ui
 	void Painter::text(float _x, const float _baseline, const juce::String& _text, const float _cap,
 		const juce::Colour _colour, const int _weight, const Align _align) const
 	{
-		const auto f = font(_cap, _weight);
-		if(_text.isEmpty() || hidden(f, _x, _baseline, _text, _cap, _align))
-			return;
-		auto ga = placed(f, _text, _x, _baseline);
-		draw(ga, _x, _text, _colour, _align);
+		textIn(font(_cap, _weight), _cap, _x, _baseline, _text, _colour, _align);
 	}
 
 	void Painter::text(const float _x, const float _baseline, const juce::String& _text, const Px _size,
 		const juce::Colour _colour, const int _weight, const Align _align) const
 	{
-		const auto f = fontPx(_size, _weight);
-		if(_text.isEmpty() || hidden(f, _x, _baseline, _text, capOf(_size), _align))
-			return;
-		auto ga = placed(f, _text, _x, _baseline);
-		draw(ga, _x, _text, _colour, _align);
+		textIn(fontPx(_size, _weight), capOf(_size), _x, _baseline, _text, _colour, _align);
 	}
 
 	float Painter::textWidth(const juce::String& _text, const Px _size, const int _weight)
@@ -759,8 +779,6 @@ namespace elektron::drums::ui
 					tracks.add(juce::String(t + 1));
 			return tracks.isEmpty() ? juce::String("NONE") : tracks.joinIntoString(",");
 		}
-		case Format::Bpm:
-			return juce::String(plain, 1) + " BPM";
 		case Format::Pitch:
 			return parameters::noteName(noteOf(n));
 		case Format::Plain:

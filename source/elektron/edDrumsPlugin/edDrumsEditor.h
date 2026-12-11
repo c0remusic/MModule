@@ -2,7 +2,6 @@
 
 #include <array>
 #include <functional>
-#include <map>
 #include <memory>
 #include <set>
 #include <vector>
@@ -17,12 +16,12 @@
 #include "edDrumsProcessor.h"
 
 // The instrument's editor in JUCE alone, after the Lockstep mockups (.scratch/elektron-drums/concepts: HANDOFF.md, the
-// screen's v17 pages) and spec section 10: concept B's unit (ticket 10 of .scratch/lockstep-redesign) drawn from
-// rendered
-// plates (drawImage), a screen drawn in paint on a grid of millimetres scaled to the window, a deck at its right (Menu,
-// six page keys, Page and Follow, the step pages, Main, the activity lights), and 16 Tracks under the screen, each with
-// its name's pane, its PLAY light, its step key and its Lock strip. Every value is a cell on the screen, set by a drag,
-// the mouse alone, no right-click, no modifier.
+// screen's v17 pages) and spec section 10: concept B's unit (ticket 10 of .scratch/lockstep-redesign), drawn flat in
+// paint on a grid of millimetres scaled to the window since its plates went (ticket 01 of .scratch/lockstep-v25): the
+// v25 mockup's top bar (four pages and the menu, the pattern, the tempo and HOST, Main), the screen under it, a column
+// at its right (the old pages under the word shown, the step pages and FOLLOW), and 16 Tracks under the screen, each
+// with its name's pane, its PLAY light, its step key and its Lock strip. Every value is a cell on the screen, set by a
+// drag, the mouse alone, no right-click; Up and Down choose the Track.
 //
 // Every value change is one host gesture (beginChangeGesture, setValueNotifyingHost, endChangeGesture). Each frame of
 // the display that shows the window (juce::VBlankAttachment, 165 times a second on a 165 Hz screen) reads the
@@ -77,14 +76,17 @@ namespace elektron::drums
 		int assigning() const override { return m_assign; }
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
-		// key's area in pixels; a step page's light (0 for 1-16)
+		// key's area in pixels; a step page's word (0 for 1-16, 4 FOLLOW)
 		const std::vector<ui::Cell>& cells() const { return m_cells; }
 		juce::Rectangle<int> cellArea(const juce::String& _parameterId) const;
 		juce::Rectangle<int> stepKeyArea(int _key) const;
-		juce::Rectangle<int> stepPageLightArea(int _page) const;
-		// The deck's activity lights (concept B): 0 OUT 1-15, sound on any Out; 1 MAIN, sound on Main; 2 MIDI, a note
-		// from the host lately. USB and ACTIVE stay lit while the plug-in runs
-		bool activityLight(int _light) const;
+		juce::Rectangle<int> stepPageArea(int _page) const;
+		// The top bar of the v25 mockup (ticket 01 of .scratch/lockstep-v25): its four pages and the menu, the tempo's
+		// value, HOST, Main's level; where the pointer takes each, in pixels
+		enum class Bar { Track, Pattern, Mix, Library, Menu, Tempo, Host, Main };
+		juce::Rectangle<int> barArea(Bar _item) const;
+		// The column at the screen's right: the old page _i (0 or 1) under the word shown, in pixels
+		juce::Rectangle<int> sidePageArea(int _i) const { return toPxUnit(sidePageBox(_i)); }
 		// Kits' views (ticket 06 of .scratch/lockstep-redesign): -1 the Slots' rows at their page, else Slot _slot's
 		// detail; the page itself, what it shows and its areas
 		void showKits(int _slot);
@@ -131,6 +133,8 @@ namespace elektron::drums
 		void mouseUp(const juce::MouseEvent& _e) override;
 		void mouseMove(const juce::MouseEvent& _e) override;
 		void mouseWheelMove(const juce::MouseEvent& _e, const juce::MouseWheelDetails& _wheel) override;
+		// Up and down: the Track above or below (the v25 mockup), on every page
+		bool keyPressed(const juce::KeyPress& _key) override;
 
 		bool isInterestedInFileDrag(const juce::StringArray& _files) override;
 		void filesDropped(const juce::StringArray& _files, int _x, int _y) override;
@@ -228,7 +232,19 @@ namespace elektron::drums
 		int dropTrack() const override { return trackAt(unitOf(m_press.last)); }
 		void dropSample(int _track, const SampleLibrary::Entry& _entry) override;
 		void assign(int _lfo) override { m_assign = _lfo; }
+		// The top bar, the column at the right and the Tracks under the screen, in the unit's frame
 		void buildHardware();
+		// The bar's words: the old page word _word (0-3) opens, the one that stands for the page shown; the old pages
+		// under that word (Master and FX, Browse and Kits) with their place in the column, each word's area in mm
+		Page pageOfWord(int _word) const;
+		int wordOfPage() const;
+		std::vector<std::pair<Page, int>> sidePages() const;
+		static juce::Rectangle<float> sidePageBox(int _i);
+		static juce::Rectangle<float> stepPageBox(int _page);
+		juce::Rectangle<float> barBox(Bar _item) const;
+		// HOST lit ("tempo_host"); the tempo the bar shows, the host's played then, else "tempo"
+		bool hostTempo() const;
+		double shownTempo() const;
 		void buildMenu();
 		void buildSelector();
 		// A block: its title line, and a press anywhere in its _h mm gives it the focus
@@ -246,8 +262,7 @@ namespace elektron::drums
 		LfoTarget lfoTargetOf(const ui::Cell& _cell) const;
 
 		// Drawing
-		void drawSprites(juce::Graphics& _g);
-		void drawHardware(ui::Painter& _p);
+		void drawFrame(ui::Painter& _p);
 		void drawPage(ui::Painter& _p);
 		// _right in place of the pattern's name at the right (Seq: CHAIN n/m while a chain plays)
 		void drawHeader(ui::Painter& _p, const juce::String& _title, const juce::String& _sub,
@@ -275,10 +290,6 @@ namespace elektron::drums
 		// Segments from _enabled on are greyed
 		void drawSegments(ui::Painter& _p, float _x, float _y, float _w, const juce::StringArray& _items, int _on,
 			const ui::Hue* _hue = nullptr, int _enabled = 1 << 30);
-		// A part of the lit plate drawn over the plate at rest, at _alpha (a dim state)
-		void sprite(juce::Graphics& _g, const juce::Image& _plate, juce::Rectangle<float> _mm, float _alpha = 1) const;
-		// A lit part of the deck by its name in deck_manifest.json, in the unit's mm
-		juce::Rectangle<float> part(const juce::String& _name) const;
 
 		// Values
 		juce::RangedAudioParameter* trackParameter(const juce::String& _suffix, int _track = -1) const override;
@@ -357,6 +368,10 @@ namespace elektron::drums
 			std::function<void(const juce::File&)> _then) override;
 
 		Processor& m_processor;
+		// The bar's parameters, read every frame
+		juce::RangedAudioParameter* const m_tempo = m_processor.parameter("tempo");
+		juce::RangedAudioParameter* const m_tempoHost = m_processor.parameter("tempo_host");
+		juce::RangedAudioParameter* const m_volume = m_processor.parameter("master_volume");
 		Page m_page = Page::Sound;
 		int m_track = 0;
 		bool m_menu = false;
@@ -401,12 +416,7 @@ namespace elektron::drums
 		std::vector<ui::Hit> m_hits;
 		std::vector<ui::Region> m_regions;
 		std::array<float, 16> m_activity{};		// a Track's voice sounding, falling after
-		struct Plates;
-		std::shared_ptr<Plates> m_plates;	// the deck at rest and lit, shared by the editors open
-		std::map<juce::String, juce::Rectangle<float>> m_parts;	// its lit parts (deck_manifest.json)
 		bool m_buildingUnit = false;	// buildHardware's hits and regions are in the unit's frame
-		uint32_t m_hostNotes = 0;		// the Processor's count of the host's notes, as the last frame read it
-		double m_midiAt = 0;			// when it last moved: MIDI lights a little while after
 		std::unique_ptr<juce::FileChooser> m_chooser;
 		// The display's frames tick the editor while it shows, at the display's rate; last, so that it stops first
 		double m_lastFrame = 0;			// ms, when the last one came

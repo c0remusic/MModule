@@ -992,7 +992,7 @@ namespace
 		editor.showSeqTab(0);
 		editor.tick();
 		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Copy).getCentre());
-		click(editor, editor.stepPageLightArea(1).getCentre());
+		click(editor, editor.stepPageArea(1).getCentre());
 		editor.tick();
 		const auto& p = processor.sequencer().pattern(pattern);
 		check(p.trackLength[0] == 32, "the light of 17-32 lengthens Track 1 to 32: " + juce::String(p.trackLength[0]));
@@ -1234,14 +1234,16 @@ namespace
 			_editor.showFx(-1);
 		}
 		{
-			_editor.showMenu(true);
-			_editor.tick();
+			// The bar's TEMPO, HOST off (ticket 01 of .scratch/lockstep-v25)
 			auto* tempo = _processor.parameter("tempo");
+			auto* host = _processor.parameter("tempo_host");
 			const float before = tempo->getValue();
-			drag(_editor, _editor.cellArea("tempo").getCentre(), {60, 0});
-			check(tempo->getValue() > before, "the Menu's TEMPO dragged: " + tempo->getCurrentValueAsText());
+			host->setValueNotifyingHost(0);
+			_editor.tick();
+			drag(_editor, _editor.barArea(Editor::Bar::Tempo).getCentre(), {0, -60});
+			check(tempo->getValue() > before, "the bar's TEMPO dragged: " + tempo->getCurrentValueAsText());
 			tempo->setValueNotifyingHost(before);
-			_editor.showMenu(false);
+			host->setValueNotifyingHost(1);
 			_editor.showPage(Editor::Page::Sound);
 			_editor.tick();
 		}
@@ -1256,7 +1258,8 @@ namespace
 	{
 		Processor processor;
 		Editor editor(processor);
-		std::set<juce::String> bound;
+		// The top bar's, which are no cells: its tempo and HOST (topBar plays their gestures)
+		std::set<juce::String> bound{"tempo", "tempo_host"};
 		const auto collect = [&](const bool _shownOnly)
 		{
 			editor.tick();
@@ -1386,111 +1389,194 @@ namespace
 				+ juce::String(now, 1) + " at the tick, the bar repainted");
 	}
 
-	// Ticket 10: the deck's activity lights. Silent, OUT, MAIN and MIDI are off; a note from the host lights MIDI and,
-	// as its Track sounds on Main, MAIN; the lights' area repainted; silence again puts both out
-	void activityLights()
+	// Ticket 01 of .scratch/lockstep-v25: the window without plates, the v25 mockup's top bar. Black where the plates
+	// had the deck; the bar's words where the mockup has them; the four pages open the old pages, the column the others
+	// under mix and library, the menu its panel; HOST on plays and shows the host's tempo, fixed; off, the sequencer's
+	// own, dragged a beat a minute every 8 of the mockup's pixels or by the wheel; Main's level dragged in one gesture,
+	// a double-click back to its default; Up and Down choose the Track above and below; a frame with nothing new
+	// repaints nothing
+	void topBar()
 	{
+		struct HostAt90 : juce::AudioPlayHead
+		{
+			juce::Optional<PositionInfo> getPosition() const override
+			{
+				PositionInfo p;
+				p.setBpm(90);
+				return p;
+			}
+		} playHead;
 		Processor processor;
 		Editor editor(processor);
-		processor.setRateAndBufferSizeDetails(44100, 256);
-		processor.prepareToPlay(44100, 256);
-		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
-		const auto play = [&](const int _blocks, const bool _note)
+		editor.tick();
+		// A point of the mockup (1600 x 840) in the window's pixels: 0.4 mm a pixel, 3 pixels a mm
+		const auto at = [](const float _x, const float _y)
 		{
-			for(int i = 0; i < _blocks; ++i)
-			{
-				juce::MidiBuffer midi;
-				if(_note && i == 0)
-					midi.addEvent(juce::MidiMessage::noteOn(1, 36, static_cast<juce::uint8>(127)), 0);
-				processor.processBlock(buffer, midi);
-			}
+			return juce::Point<int>(juce::roundToInt(ui::v25(_x) * 3), juce::roundToInt(ui::v25(_y) * 3));
 		};
-		play(4, false);
-		editor.tick();
-		const bool quiet = !editor.activityLight(0) && !editor.activityLight(1) && !editor.activityLight(2);
-		play(8, true);
-		editor.tick();
-		const bool lit = editor.activityLight(1) && editor.activityLight(2) && editor.repaintedAt({560, 330});
-		// About 4 s of silence: the Hit's tail under -50 dB, the MIDI light's 150 ms long gone
-		play(700, false);
-		juce::Thread::sleep(200);
-		editor.tick();
-		const bool out = !editor.activityLight(1) && !editor.activityLight(2) && editor.repaintedAt({560, 330});
-		check(quiet && lit && out, "the deck's lights: off at rest, MAIN and MIDI on a host note, repainted, off again"
-			" in silence (" + juce::String(quiet ? 1 : 0) + juce::String(lit ? 1 : 0) + juce::String(out ? 1
-				: 0) + ")");
-	}
-
-	// Ticket 11: Main on the deck. Dragged up, master_volume rises in one host gesture; a double-click gives its
-	// default
-	// back; its arc repainted as Main sounds
-	void mainKnob()
-	{
-		Processor processor;
-		Editor editor(processor);
-		auto* volume = processor.parameter("master_volume");
-		volume->setValueNotifyingHost(0.5f);
-		editor.tick();
-		Gestures gestures;
-		processor.addListener(&gestures);
-		const juce::Point<int> knob(566 * 3, 251 * 3);
-		drag(editor, knob, {0, -30});
-		const float raised = volume->getValue();
-		processor.removeListener(&gestures);
-		doubleClick(editor, knob);
-		const bool reset = std::abs(volume->getValue() - volume->getDefaultValue()) < 0.001f;
-		editor.tick();
-		const auto silent = memorySnapshot(editor, editor.getLocalBounds());
-		processor.setRateAndBufferSizeDetails(44100, 256);
-		processor.prepareToPlay(44100, 256);
-		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
-		juce::MidiBuffer midi;
-		midi.addEvent(juce::MidiMessage::noteOn(1, 36, static_cast<juce::uint8>(127)), 0);
-		processor.processBlock(buffer, midi);
-		midi.clear();
-		for(int i = 0; i < 6; ++i)
-			processor.processBlock(buffer, midi);
-		editor.tick();
-		check(raised > 0.55f && gestures.begun == 1 && gestures.ended == 1 && reset && editor.repaintedAt({566, 232}),
-			"Main dragged up 10 mm raises master_volume from 0.5 to " + juce::String(raised, 3)
-				+ " in one gesture, a double-click resets it, its arc repainted as it sounds");
-		// Its dashes light one by one, each whole or not at all: the part of each a box of 2 units round its centre,
-		// on a radius of 19.7 units from -135 to 135 degrees, that the sound changes from silence (a channel by more
-		// than 24). The dashes lit come first, each changed as much as the first within a quarter, the others not
-		const auto sounding = memorySnapshot(editor, editor.getLocalBounds());
-		std::vector<float> changed;
-		for(int i = 0; i < 27; ++i)
 		{
-			const float a = juce::degreesToRadians(-135.0f + 270.0f * static_cast<float>(i) / 26);
-			const int cx = juce::roundToInt((566 + std::sin(a) * 19.7f) * 3);
-			const int cy = juce::roundToInt((251 - std::cos(a) * 19.7f) * 3);
-			int n = 0, all = 0;
-			for(int y = cy - 3; y < cy + 3; ++y)
+			const auto shot = memorySnapshot(editor, editor.getLocalBounds());
+			const auto black = [&](const float _x, const float _y)
 			{
-				for(int x = cx - 3; x < cx + 3; ++x)
-				{
-					const auto p = sounding.getPixelAt(x, y), q = silent.getPixelAt(x, y);
-					n += std::abs(p.getRed() - q.getRed()) > 24 || std::abs(p.getGreen() - q.getGreen()) > 24
-						|| std::abs(p.getBlue() - q.getBlue()) > 24;
-					++all;
-				}
-			}
-			changed.push_back(static_cast<float>(n) / static_cast<float>(all));
+				return shot.getPixelAt(juce::roundToInt(_x * 3), juce::roundToInt(_y * 3)).getARGB() == 0xff000000;
+			};
+			check(black(620, 150) && black(600, 330) && black(560, 60), "no plate: black where the deck was");
 		}
-		int lit = 0;
-		while(lit < 27 && changed[static_cast<size_t>(lit)] > 0)
-			++lit;
-		bool whole = lit > 0;
-		juce::String shown;
-		for(int i = 0; i < 27; ++i)
 		{
-			const float c = changed[static_cast<size_t>(i)];
-			shown << juce::String(c, 2) << " ";
-			whole = whole && (i < lit ? std::abs(c - changed[0]) <= 0.25f * changed[0] : c == 0);
+			using B = Editor::Bar;
+			const auto area = [&](const B _b) { return editor.barArea(_b); };
+			bool inOrder = true;
+			for(int w = 0; w < 4; ++w)
+				inOrder = inOrder && area(static_cast<B>(w)).getRight() < area(static_cast<B>(w + 1)).getX();
+			check(area(B::Track).contains(at(190, 25)) && inOrder && area(B::Menu).getRight() < at(1072, 0).x
+				&& area(B::Tempo).contains(at(1250, 25)) && area(B::Host).contains(at(1286, 25))
+				&& area(B::Main).contains(at(1504, 25)),
+				"the bar's words where the v25 mockup has them: track from 186, the pages in order before the pattern,"
+				" the tempo at 1248, host at 1284, Main's level at 1502");
 		}
-		check(whole, "Main's dashes light whole, one by one: " + juce::String(lit) + " lit (" + shown.trim() + ")");
+		{
+			const auto press = [&](const Editor::Bar _b)
+			{
+				click(editor, editor.barArea(_b).getCentre());
+				editor.tick();
+			};
+			press(Editor::Bar::Mix);
+			const bool master = editor.page() == Editor::Page::Master;
+			click(editor, editor.sidePageArea(1).getCentre());
+			editor.tick();
+			const bool fx = editor.page() == Editor::Page::Fx;
+			press(Editor::Bar::Mix);
+			const bool staysFx = editor.page() == Editor::Page::Fx;
+			press(Editor::Bar::Library);
+			const bool browse = editor.page() == Editor::Page::Browse;
+			click(editor, editor.sidePageArea(1).getCentre());
+			editor.tick();
+			const bool kits = editor.page() == Editor::Page::Kits;
+			press(Editor::Bar::Pattern);
+			const bool seq = editor.page() == Editor::Page::Seq;
+			press(Editor::Bar::Track);
+			const bool sound = editor.page() == Editor::Page::Sound;
+			press(Editor::Bar::Menu);
+			const bool menu = !editor.cellArea("oversampling").isEmpty();
+			press(Editor::Bar::Menu);
+			check(master && fx && staysFx && browse && kits && seq && sound && menu && editor.cellArea("oversampling")
+				.isEmpty(), "mix opens Master, FX beside it; library Browse, Kits beside it; pattern Seq; track Sound;"
+				" the menu its panel, again shut (" + juce::String(int(master)) + juce::String(int(fx))
+				+ juce::String(int(staysFx)) + juce::String(int(browse)) + juce::String(int(kits))
+				+ juce::String(int(seq)) + juce::String(int(sound)) + juce::String(int(menu)) + ")");
+		}
+		{
+			auto* tempo = processor.parameter("tempo");
+			auto* host = processor.parameter("tempo_host");
+			processor.setPlayHead(&playHead);
+			processor.setRateAndBufferSizeDetails(44100, 256);
+			processor.prepareToPlay(44100, 256);
+			juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
+			juce::MidiBuffer midi;
+			const auto shown = [&]
+			{
+				juce::StringArray texts;
+				ui::Painter::drawnTexts = &texts;
+				memorySnapshot(editor, editor.getLocalBounds());
+				ui::Painter::drawnTexts = nullptr;
+				return texts;
+			};
+			const auto bpm = [&] { return juce::roundToInt(tempo->convertFrom0to1(tempo->getValue())); };
+			processor.processBlock(buffer, midi);
+			editor.tick();
+			const int before = bpm();
+			drag(editor, editor.barArea(Editor::Bar::Tempo).getCentre(), {0, -96});
+			const bool hostWins = juce::roundToInt(processor.playedTempo()) == 90 && shown().contains("90")
+				&& bpm() == before;
+			click(editor, editor.barArea(Editor::Bar::Host).getCentre());
+			editor.tick();
+			processor.processBlock(buffer, midi);
+			const bool own = host->getValue() < 0.5f && juce::roundToInt(processor.playedTempo()) == before;
+			Gestures gestures;
+			processor.addListener(&gestures);
+			drag(editor, editor.barArea(Editor::Bar::Tempo).getCentre(), {0, -96});
+			processor.removeListener(&gestures);
+			const int dragged = bpm();
+			juce::MouseWheelDetails wheel{};
+			wheel.deltaY = 0.1f;
+			const auto centre = editor.barArea(Editor::Bar::Tempo).getCentre();
+			editor.mouseWheelMove(mouse(editor, centre, centre), wheel);
+			processor.processBlock(buffer, midi);
+			editor.tick();
+			check(hostWins && own && dragged == before + 10 && gestures.begun == 1 && gestures.ended == 1
+				&& bpm() == before + 11 && juce::roundToInt(processor.playedTempo()) == before + 11
+				&& shown().contains(juce::String(before + 11)),
+				"HOST on: the host's 90 played and shown, the tempo fixed; off: " + juce::String(before)
+					+ " played, dragged 32 mm up to " + juce::String(dragged) + " in one gesture, a wheel's notch to "
+					+ juce::String(bpm()));
+			host->setValueNotifyingHost(1);
+			processor.setPlayHead(nullptr);
+		}
+		// HOST off while the host plays at 120: the steps go at the sequencer's own 60, from where the host started
+		{
+			struct Playing : juce::AudioPlayHead
+			{
+				double quarters = 0;
+				juce::Optional<PositionInfo> getPosition() const override
+				{
+					PositionInfo p;
+					p.setBpm(120);
+					p.setIsPlaying(true);
+					p.setPpqPosition(quarters);
+					return p;
+				}
+			} playing;
+			auto* tempo = processor.parameter("tempo");
+			auto* host = processor.parameter("tempo_host");
+			host->setValueNotifyingHost(0);
+			tempo->setValueNotifyingHost(tempo->convertTo0to1(60));
+			processor.setPlayHead(&playing);
+			juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
+			juce::MidiBuffer midi;
+			// Two of the host's quarters, one of the sequencer's: its fourth sixteenth
+			for(int b = 0; b < 2 * 44100 / 2 / 256; ++b)
+			{
+				processor.processBlock(buffer, midi);
+				playing.quarters += 256 * 120.0 / (60.0 * 44100);
+			}
+			const int step = processor.playingRowStep(0);
+			check(step == 3 || step == 4, "HOST off at 60 while the host plays at 120: step " + juce::String(step)
+				+ " after a second, the sequencer's own (3 or 4), not the host's (7 or 8)");
+			host->setValueNotifyingHost(1);
+			tempo->setValueNotifyingHost(tempo->getDefaultValue());
+			processor.setPlayHead(nullptr);
+		}
+		{
+			auto* volume = processor.parameter("master_volume");
+			volume->setValueNotifyingHost(0.5f);
+			editor.tick();
+			Gestures gestures;
+			processor.addListener(&gestures);
+			const auto main = editor.barArea(Editor::Bar::Main).getCentre();
+			drag(editor, main, {0, -30});
+			const float raised = volume->getValue();
+			processor.removeListener(&gestures);
+			doubleClick(editor, main);
+			check(raised > 0.55f && gestures.begun == 1 && gestures.ended == 1
+				&& std::abs(volume->getValue() - volume->getDefaultValue()) < 0.001f,
+				"Main's level dragged up 10 mm raises master_volume from 0.5 to " + juce::String(raised, 3)
+					+ " in one gesture, a double-click resets it");
+		}
+		{
+			editor.showTrack(0);
+			editor.keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+			const int above = editor.track();
+			editor.keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+			editor.keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+			check(above == 15 && editor.track() == 1 && processor.shownTrack() == 1,
+				"Up from Track 1 shows Track 16, Down twice Track 2: " + juce::String(above + 1) + ", "
+					+ juce::String(editor.track() + 1));
+		}
+		editor.tick();
+		editor.tick();
+		check(editor.repainted() == 0, "the bar: a frame with nothing new repaints nothing ("
+			+ juce::String(editor.repainted()) + ")");
 	}
-
 	// Ticket 40, the frames at the display's rate. A paint clipped to some areas of the window, as a frame's repaints
 	// give it, draws in them the pixels the whole window draws there: what it skips outside them (a cell, a text, a
 	// path) is never one it draws in them. Each page while four Tracks play, cut in tiles of odd sizes that cross what
@@ -2891,7 +2977,9 @@ namespace
 			// SIZE's list in its place, closed by a click beside it
 			click(editor, editor.menuSizeArea().getCentre());
 			snapshot(editor, _folder.getChildFile("menu-size-selector.png"));
-			click(editor, editor.cellArea("tempo").getCentre());
+			// Where the Menu had TEMPO, its panel now empty there
+			click(editor, (juce::Point<float>(ui::cx(18) + ui::Col + ui::PageDX, 178.2f + 6.3f + ui::PageDY) * 3.0f)
+				.toInt());
 		}
 		editor.showMenu(false);
 		editor.showPage(Editor::Page::Seq);
@@ -3386,7 +3474,10 @@ namespace
 			editor.tick();
 			check(editor.repainted() == 0, "a frame with the load unchanged in whole percent repaints nothing");
 		}
-		// What a full repaint of Sound and of Seq costs at 1920: printed, to compare before and after a layout's change
+		// What a full repaint of Sound and of Seq costs at 1920: printed, to compare before and after a layout's
+		// change. Drawn into a software image, as a window's paint is: JUCE 9's native (Direct2D) image adds the
+		// picture's read-back, which no window pays (without the plates about 270 ms a frame, while a window on the
+		// desktop repainted the same pages at the display's rate: ticket 01 of .scratch/lockstep-v25)
 		for(const auto page : {Editor::Page::Sound, Editor::Page::Seq})
 		{
 			editor.showPage(page);
@@ -3394,13 +3485,20 @@ namespace
 			const int frames = 40;
 			const double start = juce::Time::getMillisecondCounterHiRes();
 			for(int i = 0; i < frames; ++i)
-				editor.createComponentSnapshot(editor.getLocalBounds(), true, 1.0f);
+				memorySnapshot(editor, editor.getLocalBounds());
 			std::printf("frame cost, %s: %.2f ms a full repaint\n", page == Editor::Page::Sound ? "Sound" : "Seq",
 				(juce::Time::getMillisecondCounterHiRes() - start) / frames);
 		}
 		// Browse's wheel repaints its rows alone: nothing outside them changes, and the rows drawn alone are what the
-		// whole window draws there (the texts outside a paint's clip are skipped)
+		// whole window draws there (the texts outside a paint's clip are skipped), but for a path's antialiased edge,
+		// a level off at most in a channel: drawn from another origin, its coverage rounds otherwise (since the screen
+		// went 8 mm lower, ticket 01 of .scratch/lockstep-v25, a machine's line on its row differs so in 9 pixels)
 		{
+			const auto near = [](const juce::Colour _a, const juce::Colour _b)
+			{
+				return std::abs(_a.getRed() - _b.getRed()) <= 1 && std::abs(_a.getGreen() - _b.getGreen()) <= 1
+					&& std::abs(_a.getBlue() - _b.getBlue()) <= 1 && _a.getAlpha() == _b.getAlpha();
+			};
 			editor.showPage(Editor::Page::Browse);
 			editor.showBrowseLibrary(3);
 			editor.tick();
@@ -3419,7 +3517,7 @@ namespace
 				{
 					if(rows.contains(x, y))
 					{
-						if(after.getPixelAt(x, y) != alone.getPixelAt(x - rows.getX(), y - rows.getY()))
+						if(!near(after.getPixelAt(x, y), alone.getPixelAt(x - rows.getX(), y - rows.getY())))
 							++differs;
 						inside += before.getPixelAt(x, y) != after.getPixelAt(x, y) ? 1 : 0;
 					}
@@ -3469,8 +3567,7 @@ int main(const int _argc, char** _argv)
 	run(folder);
 	reachable();
 	masterReduction();
-	activityLights();
-	mainKnob();
+	topBar();
 	paintsByFrame();
 	resizing();
 	std::printf("%s: %d failure(s)\n", g_failures == 0 ? "PASSED" : "FAILED", g_failures);

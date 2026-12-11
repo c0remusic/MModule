@@ -749,6 +749,9 @@ namespace elektron::drums
 			shared(m_dense[i], denseSpecs[i], denseDefaults[i], Section::Effects);
 		// ... then the master saturation's model
 		shared(m_masterModel, masterModelSpec, 0, Section::Master);
+		// ... then whether the host's tempo wins over "tempo" (ticket 01 of .scratch/lockstep-v25): on, as it always
+		// did before, the sequencer's own tempo off
+		m_tempoHost = add(new juce::AudioParameterBool({"tempo_host", 1}, "Tempo Host", true), Section::Global);
 
 		m_edited = std::make_unique<Sequencer>();
 		m_sequencers = std::make_unique<handoff::TripleBuffer<Sequencer>>(std::array<std::unique_ptr<Sequencer>, 3>{
@@ -2261,24 +2264,37 @@ namespace elektron::drums
 			syncShared();
 	}
 
-	void Processor::sync(const bool _hostIsTruth)
+	void Processor::sync(const bool _hostIsTruth, const int _samples)
 	{
 		auto& e = *m_engine;
 		syncSound(_hostIsTruth);
 
 		double bpm = m_tempo->get();
+		const bool host = m_tempoHost->get();
 		juce::Optional<double> quarters;
 		if(auto* playHead = getPlayHead())
 			if(const auto position = playHead->getPosition())
 			{
-				if(const auto hostBpm = position->getBpm(); hostBpm && std::isfinite(*hostBpm))
+				if(const auto hostBpm = position->getBpm(); host && hostBpm && std::isfinite(*hostBpm))
 					bpm = *hostBpm;
 				if(position->getIsPlaying())
 					quarters = position->getPpqPosition();
 			}
+		// HOST off while the host plays: the sequencer's own clock at its own tempo, started where the host's
+		// transport started, so that every step, LFO and LIVE note keeps one timeline (ticket 01 of
+		// .scratch/lockstep-v25)
+		if(!host && quarters && std::isfinite(*quarters))
+		{
+			if(!m_ownClock)
+				m_ownQuarters = *quarters;
+			quarters = m_ownQuarters;
+			m_ownQuarters += _samples * bpm / (60.0 * m_rate);
+		}
+		m_ownClock = !host && quarters.hasValue();
 		e.setTempo(bpm);
 		// A transport that stands still leaves the LFOs running on at the tempo, as the machines' run without their sequencer
 		m_blockBpm = bpm;
+		m_playedTempo.store(bpm, std::memory_order_relaxed);
 		m_blockPlaying = quarters && std::isfinite(*quarters);
 		m_blockQuarters = m_blockPlaying ? *quarters : 0.0;
 		if(m_blockPlaying)
@@ -2368,7 +2384,7 @@ namespace elektron::drums
 			return;
 		}
 		const uint32_t serial = m_stateSerial.load(std::memory_order_acquire);
-		sync(serial != m_stateSeen);
+		sync(serial != m_stateSeen, _buffer.getNumSamples());
 		m_stateSeen = serial;
 
 		// The sequencer published last, which carries on from where the one it replaces stands, copied out before that
@@ -2507,7 +2523,6 @@ namespace elektron::drums
 			{
 				releaseLocks(track);
 				m_engine->noteOn(track, velocity);
-				m_hostNotes.fetch_add(1, std::memory_order_relaxed);
 				// LIVE: the note to the timer, as a trig of the step nearest; a full queue drops it
 				int step = 0, timing = 0;
 				if(m_live.load(std::memory_order_relaxed) && sequencer.nearestStep(track,

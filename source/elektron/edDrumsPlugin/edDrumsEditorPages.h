@@ -16,17 +16,24 @@ namespace elektron::drums::ui
 {
 	// The unit, in mm: concept B (ticket 10 of .scratch/lockstep-redesign), 640 x 336, 3 px/mm at 1920 x 1008
 	constexpr float UnitWidth = 640, UnitHeight = 336;
-	// The screen's pages keep the frame they were drawn in, the screen at 12, 12; the unit's screen stands at 14, 16,
-	// so
-	// a page is drawn, hit and repainted that much further (Editor::toPx, the Hit's and the Region's unit)
-	constexpr float PageDX = 2, PageDY = 4;
+	// The screen's pages keep the frame they were drawn in, the screen at 12, 12; the unit's screen stands at 14, 24,
+	// under the top bar (ticket 01 of .scratch/lockstep-v25), so a page is drawn, hit and repainted that much further
+	// (Editor::toPx, the Hit's and the Region's unit)
+	constexpr float PageDX = 2, PageDY = 12;
 	constexpr float ScreenX = 12, ScreenY = 12, ScreenW = 466, ScreenH = 230.5f;
 	constexpr float Col = 19.25f;	// the screen's 24 columns, from x 16
 	constexpr float cx(const float _k) { return 16 + _k * Col; }
 	// The 16 Tracks under the screen, in the unit's frame: a column each from x 14, the name's pane, the PLAY light,
-	// the step key, the Lock strip
+	// the step key, the Lock strip; drawn flat since the plates went (ticket 01 of .scratch/lockstep-v25), 8 mm lower
+	// than the plates had them, under the screen moved down
 	constexpr float TrackX = 14, TrackPitch = 466.0f / 16;
-	constexpr float TrackTop = 253, StepTop = 271, StripY = 303.5f, StripH = 8, TrackBottom = 312;
+	constexpr float TrackTop = 261, StepTop = 279, StripY = 311.5f, StripH = 8, TrackBottom = 320;
+	// The top bar of the v25 mockup (.scratch/elektron-drums-v2/mockup/v25-four-pages.html), 1600 x 840 over the
+	// unit's 640 x 336 mm: a mockup pixel is 0.4 mm, in the unit's frame; its text sizes in those pixels are a cap of
+	// 0.7 of them, Barlow's capitals
+	constexpr float v25(const float _px) { return _px * 0.4f; }
+	constexpr float v25Cap(const float _px) { return _px * 0.4f * 0.7f; }
+	constexpr float BarBottom = v25(47);	// the bar's hairline
 
 	// A section's hue: the ring, three darks (rule, fill, cell), the light
 	struct Hue
@@ -42,8 +49,8 @@ namespace elektron::drums::ui
 		const juce::Colour button{0xff1F2022}, panel{0xff0B0C0D}, panelLine{0xff3A3B3D}, rule{0xff4A4B4D};
 		// Printed on the aluminium plate, outside the screen and the LCDs: the plates' own ink
 		const juce::Colour plateInk{0xff38383A};
-		// Concept B's deck (ticket 10): its printed ink as the plate renders it, a Track name's on its pane's glass
-		const juce::Colour deckInk{0xffECECEC}, oled{0xffE8ECF0}, oledDim{0xff8C9096};
+		// Concept B's deck (ticket 10): a Track name's ink on its pane's glass
+		const juce::Colour oled{0xffE8ECF0}, oledDim{0xff8C9096};
 	}
 
 	namespace hue
@@ -107,6 +114,10 @@ namespace elektron::drums::ui
 		static float textWidth(const juce::String& _text, Px _size, int _weight = 500);
 		static float capOf(Px _size) { return static_cast<float>(_size.px) / 3 * 0.7f; }
 		static juce::Font fontPx(Px _size, int _weight);
+		// The v25 mockup's sizes, in its pixels (ui::v25Cap), unsnapped
+		void textV25(float _x, float _baseline, const juce::String& _text, float _px, juce::Colour _colour,
+			int _weight = 500, Align _align = Align::Left) const;
+		static float widthV25(const juce::String& _text, float _px, int _weight = 500);
 		void rect(float _x, float _y, float _w, float _h, juce::Colour _colour, float _radius = 0) const;
 		void frame(float _x, float _y, float _w, float _h, juce::Colour _colour, float _radius, float _line) const;
 		void line(float _x0, float _y0, float _x1, float _y1, juce::Colour _colour, float _width) const;
@@ -172,6 +183,9 @@ namespace elektron::drums::ui
 		// character, more than any of the faces' glyphs is wide, then as _font lays it out
 		bool hidden(const juce::Font& _font, float _x, float _baseline, const juce::String& _text, float _cap,
 			Align _align) const;
+		// The text overloads' one body: culled by hidden, laid out, drawn
+		void textIn(const juce::Font& _font, float _cap, float _x, float _baseline, const juce::String& _text,
+			juce::Colour _colour, Align _align) const;
 		void draw(juce::GlyphArrangement& _ga, float _x, const juce::String& _text,
 			juce::Colour _colour, Align _align) const;
 	};
@@ -191,7 +205,7 @@ namespace elektron::drums::ui
 		enum class Look { Cell, Plain, Field, Title, Button, Segments, Fader, Small, Encoder, Words, Level, Thin, Row,
 			Name };
 		// Pitch: a note name, the value plus shift (ticket 39: PITCH shows NOTE plus TUNE's distance from its reference)
-		enum class Format { Plain, Pan, Pattern, Chokes, Bpm, Pitch };
+		enum class Format { Plain, Pan, Pattern, Chokes, Pitch };
 		int shift = 0;
 		juce::RangedAudioParameter* tune = nullptr;	// Pitch: the TUNE it holds, set to tuneTo as the cell is touched
 		int tuneTo = 0;
