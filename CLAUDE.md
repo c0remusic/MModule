@@ -53,16 +53,10 @@ A release build adds `"-DMD_DRUMS_VERSION=X.Y.Z"`, quoted: unquoted, PowerShell 
 
 - `jucePluginLib/pluginVersion.cpp` recompiles on every build (version timestamp, MSB8065 by design): a build with no change still compiles one file.
 - Run firmware executables by hand only under a wall-clock guard (`Start-Process -PassThru` + `WaitForExit(ms)`, kill on timeout).
-- Worktrees (`.claude/worktrees/*`) start without submodules or build directory. Check the submodules out from this checkout's module repositories, offline, then configure a fresh `temp/cmake_vs22`:
+- Worktrees (`.claude/worktrees/*`) start without submodules or build directory. The `worktree-setup` skill checks the submodules out offline, each from the local repository that holds its pinned commit (the main checkout's `.git/modules`, or a worktree's own: `source/JUCE9` lives only there), then configures a fresh `temp/cmake_vs22`:
 
-```bash
-M=C:/dev/MModule/.git/modules/source
-git -c protocol.file.allow=always \
-  -c submodule.source/dsp56300.url=$M/dsp56300 -c submodule.source/JUCE.url=$M/JUCE \
-  -c submodule.source/mc68k.url=$M/mc68k \
-  -c submodule.source/3rdparty/RmlUi.url=$M/3rdparty/RmlUi -c submodule.source/3rdparty/freetype.url=$M/3rdparty/freetype \
-  -c submodule.source/asmjit.url=$M/dsp56300/modules/source/asmjit -c submodule.dlg.url=$M/3rdparty/freetype/modules/dlg \
-  submodule update --init --recursive
+```powershell
+pwsh -NoProfile -File .claude\skills\worktree-setup\setup.ps1
 ```
 
 `git submodule status` then shows `-` on every submodule although each is checked out: the URLs were given on the command line, not written to `.git/config`.
