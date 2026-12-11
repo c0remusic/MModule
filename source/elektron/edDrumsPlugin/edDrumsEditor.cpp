@@ -20,6 +20,14 @@ namespace elektron::drums
 		// is
 		// drawn from the second over the first (deck_manifest.json names them)
 		enum Plate { Rest, Lit };
+
+		// A toast's line: the pages' foot words' baseline (692 - 18 px of the screen); its box, black under its words
+		constexpr float ToastBase = ScreenY + (692.0f - 18) / 3;
+		juce::Rectangle<float> toastBox(const juce::String& _text)
+		{
+			const float w = Painter::textWidth(_text, Px{14}) + 6, cap = Painter::capOf(Px{14});
+			return {ScreenX + ScreenW / 2 - w / 2, ToastBase - cap - 2, w, cap + 4};
+		}
 	}
 
 	// The plates decoded, each when first drawn: the 2x pair (23 MB each) only on a display that draws it. One set for
@@ -317,6 +325,11 @@ namespace elektron::drums
 		return toPxUnit(stepKeyBox(_key));
 	}
 
+	juce::Rectangle<int> Editor::stepPageLightArea(const int _page) const
+	{
+		return toPxUnit(part("steps_" + juce::String(_page * 16 + 1)));
+	}
+
 
 	void Editor::resized()
 	{
@@ -368,8 +381,12 @@ namespace elektron::drums
 		key << choiceOf(*shown.lfo1Track) << "," << choiceOf(*shown.lfo2Track) << ",";
 		// LFO 1 on its LFO 2 shows no ON TRACK
 		key << (aimsAtLfo(static_cast<LfoTarget>(choiceOf(*shown.lfo1Target))) ? 1 : 0) << ",";
-		// PITCH shows NOTE plus TUNE's distance from its reference (ticket 39)
-		key << choiceOf(*shown.tune) << ",";
+		// PITCH shows NOTE plus TUNE's distance from its reference (ticket 39), SOPHIE's TUNE its Machine 2; a
+		// Machinedrum voice its KEY where a key track reads it (ticket 40)
+		key << choiceOf(*shown.tune) << ","
+			<< (trackMachine(m_track).family == Family::Sophie ? choiceOf(*trackParameter("m2")) : 0) << ","
+			<< (choiceOf(*trackParameter("flt_key")) != 0 ? 1 : 0)
+			<< choiceOf(*trackParameter("layer_on")) << choiceOf(*trackParameter("layer_note")) << ",";
 		for(const auto& t : m_keyChoices)
 			key << choiceOf(*t.machine) << ",";
 		// What of the instrument the page shown shows (Browse's libraries, Seq's pattern)
@@ -573,7 +590,7 @@ namespace elektron::drums
 		if(m_toastUntil > 0 && juce::Time::getMillisecondCounterHiRes() > m_toastUntil)
 		{
 			m_toastUntil = 0;
-			const auto px = toPx({ScreenX, 195, ScreenW, 20});
+			const auto px = toPx({ScreenX, ToastBase - 6, ScreenW, 9});
 			repaint(px);
 			m_repaintedPixels.add(px);
 			m_toPaint.add(px);
@@ -622,18 +639,18 @@ namespace elektron::drums
 			follow.r = roundKey(FollowKey, 20);
 			follow.click = [this] { m_follow = !m_follow; };
 			addHit(std::move(follow));
-			// A step page's light chooses it, where the Track is that long
+			// A step page's light chooses it; past the Track's length it lengthens the Track to that page's end, the
+			// steps it opens as a shorter length left them, for a page copied in Seq's Detail (ticket 40)
 			for(int pg = 0; pg < 4; ++pg)
 			{
 				Hit light;
 				light.r = part("steps_" + juce::String(pg * 16 + 1)).expanded(0, 3);
 				light.click = [this, pg]
 				{
-					if(pg < (trackLength(m_track) + 15) / 16)
-					{
-						m_stepPage = pg;
-						m_follow = false;
-					}
+					if(pg >= (trackLength(m_track) + 15) / 16)
+						editPattern([&](Pattern& _p) { _p.trackLength[static_cast<size_t>(m_track)] = (pg + 1) * 16; });
+					m_stepPage = pg;
+					m_follow = false;
 				};
 				addHit(std::move(light));
 			}
@@ -975,9 +992,11 @@ namespace elektron::drums
 		}
 		if(m_toastUntil > 0)
 		{
-			const float w = p.textWidth(m_toast, 3.2f, 600) + 10;
-			p.rect(ScreenX + ScreenW / 2 - w / 2, ScreenY + 192, w, 12, juce::Colour(0xff26282A), 2);
-			p.text(ScreenX + ScreenW / 2, ScreenY + 200, m_toast, 3.2f, colour::ink, 600, Painter::Align::Centre);
+			// In the foot line's middle, words on black over what it covers there a moment
+			const auto r = toastBox(m_toast);
+			p.rect(r.getX(), r.getY(), r.getWidth(), r.getHeight(), look::black);
+			p.text(r.getCentreX(), ToastBase, m_toast, Px{14}, m_toastError ? look::red : look::ink, 500,
+				Painter::Align::Centre);
 		}
 	}
 
@@ -1029,12 +1048,12 @@ namespace elektron::drums
 				const auto name = cell.name.isNotEmpty() || !cell.parameter ? cell.name : cell.parameter->getName(32);
 				if(target == LfoTarget::None)
 				{
-					toast(name + " IS NO LFO TARGET");
+					toast(name + " is no LFO target", true);
 					return;
 				}
 				auto& p = *trackParameter("lfo" + juce::String(m_assign + 1) + "_target");
 				setNormalised(p, p.convertTo0to1(static_cast<float>(target)));
-				toast("LFO " + juce::String(m_assign + 1) + " TARGET " + name);
+				toast("LFO " + juce::String(m_assign + 1) + " target: " + name);
 				m_assign = -1;
 				layout();
 				repaint();
@@ -1184,16 +1203,20 @@ namespace elektron::drums
 
 	void Editor::cellDown(const Cell& _cell)
 	{
-		// PITCH over a TUNE away from its reference (ticket 39): NOTE takes the pitch shown and TUNE its reference, the
-		// sound unchanged, before the gesture moves NOTE alone
-		if(_cell.format == Cell::Format::Pitch && _cell.shift != 0 && !lockEdit() && _cell.parameter)
+		// PITCH over a TUNE away from its reference (ticket 39): NOTE takes the pitch shown and TUNE its reference, or
+		// what is left of a semitone (tuneTo), the sound unchanged, before the gesture moves NOTE alone; a pitch past
+		// the machine's bound, which it plays at the bound, the bound and TUNE its reference
+		if(_cell.format == Cell::Format::Pitch && !lockEdit() && _cell.parameter && _cell.tune)
 		{
 			auto* note = _cell.parameter;
-			auto* tune = trackParameter("m1");
-			const int shown = juce::jlimit(0, 127, juce::roundToInt(note->convertFrom0to1(note->getValue())) + _cell.shift);
-			const int reference = juce::roundToInt(tune->convertFrom0to1(tune->getValue())) - _cell.shift;
-			setNormalised(*tune, tune->convertTo0to1(static_cast<float>(reference)));
-			setNormalised(*note, note->convertTo0to1(static_cast<float>(shown)));
+			auto* tune = _cell.tune;
+			const int n = juce::roundToInt(note->convertFrom0to1(note->getValue())), shown = _cell.noteOf(n);
+			if(shown != n + _cell.shift)
+				setNormalised(*tune, tune->convertTo0to1(static_cast<float>(_cell.tuneReference)));
+			else if(_cell.shift != 0)
+				setNormalised(*tune, tune->convertTo0to1(static_cast<float>(_cell.tuneTo)));
+			if(shown != n)
+				setNormalised(*note, note->convertTo0to1(static_cast<float>(shown)));
 			m_cells[static_cast<size_t>(&_cell - m_cells.data())].shift = 0;
 		}
 		float lock = 0;
@@ -1239,7 +1262,12 @@ namespace elektron::drums
 		const float width = _cell.look == Cell::Look::Small ? 40
 			: _cell.look == Cell::Look::Encoder || _cell.look == Cell::Look::Thin || _cell.look == Cell::Look::Row ? 60
 			: std::max(_cell.w - 4, 20.0f);
-		m_press.value = juce::jlimit(0.0f, 1.0f, m_press.value + move / width * (_fine ? 0.1f : 1.0f));
+		// PITCH stops at the machine's bound (ticket 39: SOPHIE's and VINTAGE's 24 semitones about C4)
+		const auto* p = _cell.parameter;
+		const bool bound = _cell.format == Cell::Format::Pitch && _cell.bound;
+		const float low = bound ? p->convertTo0to1(static_cast<float>(60 - _cell.bound)) : 0.0f;
+		const float high = bound ? p->convertTo0to1(static_cast<float>(60 + _cell.bound)) : 1.0f;
+		m_press.value = juce::jlimit(low, high, m_press.value + move / width * (_fine ? 0.1f : 1.0f));
 		cellSet(_cell, m_press.value);
 	}
 
@@ -1249,8 +1277,29 @@ namespace elektron::drums
 		if(!m_press.moved && p && !_cell.off && !sectionOff(_cell.section))
 		{
 			const int count = _cell.count();
-			const float x = _cell.look == Cell::Look::Title ? _cell.x - _cell.w : _cell.x - 1;
-			const float y = _cell.look == Cell::Look::Field ? _cell.y - 4 : _cell.y;
+			// Where drawCell writes the cell's name (x, baseline, size) and starts its value, for the looks whose list
+			// takes the cell's place; the others open theirs at their area's top left
+			const auto area = _cell.area();
+			float x = area.getX() + 2, y = area.getY(), nameX = 0, nameBase = 0;
+			int namePx = 12;
+			const bool inPlace = _cell.look == Cell::Look::Thin || _cell.look == Cell::Look::Row;
+			if(_cell.look == Cell::Look::Thin && _cell.icon != Icon::None)
+			{
+				x = _cell.x + 58.0f / 3;
+				nameX = _cell.x + 20;
+				nameBase = _cell.y + 16.0f / 3;
+				namePx = 14;
+			}
+			else if(_cell.look == Cell::Look::Thin)
+			{
+				x = nameX = _cell.x;
+				nameBase = _cell.y + 4;
+			}
+			else if(_cell.look == Cell::Look::Row)
+			{
+				x = nameX = _cell.x + 44.0f / 3;
+				nameBase = _cell.y + 14.0f / 3;
+			}
 			if(_cell.format == Cell::Format::Chokes)
 			{
 				openSelector(x, y, [] { juce::StringArray t; for(int i = 1; i <= 16; ++i) t.add("T" + juce::String(i)); return t; }(),
@@ -1261,6 +1310,8 @@ namespace elektron::drums
 						setNormalised(*p, p->convertTo0to1(static_cast<float>(bits)));
 					},
 					[this](const int _i) { return _i == m_track; }, true);
+				if(inPlace)
+					selectInPlace(_cell.name, nameX, nameBase, namePx, area);
 			}
 			else if(p == trackParameter("machine"))
 			{
@@ -1287,6 +1338,8 @@ namespace elektron::drums
 					else
 						setNormalised(*cell.parameter, v);
 				});
+				if(inPlace)
+					selectInPlace(_cell.name, nameX, nameBase, namePx, area);
 			}
 			// Segments of more than two (an LFO's shapes): the one clicked
 			else if(_cell.look == Cell::Look::Segments && count > 2)
@@ -1515,6 +1568,18 @@ namespace elektron::drums
 		repaint();
 	}
 
+	void Editor::selectInPlace(const juce::String& _title, const float _x, const float _baseline, const int _px,
+		const juce::Rectangle<float> _area)
+	{
+		m_selector.y = _baseline;
+		m_selector.cell = _area;
+		m_selector.title = _title;
+		m_selector.titleX = _x;
+		m_selector.titlePx = _px;
+		layout();	// the entries' areas under the title
+		repaint();
+	}
+
 	void Editor::chooseColour(const int _track, const float _x, const float _y)
 	{
 		static_assert(Processor::TrackColours == 10, "trackColourNames and trackHue name ten");
@@ -1573,7 +1638,7 @@ namespace elektron::drums
 			if(onLayer)
 				importRytmSound(m_track, juce::File(file));
 			else
-				toast("A RYTM SOUND GOES ON THE LAYER'S ROW OR ITS DETAIL");
+				toast("A Rytm sound goes on the layer's row or its detail", true);
 			return;
 		}
 		// On a Track's name or PLAY, that Track's
@@ -1594,7 +1659,7 @@ namespace elektron::drums
 		juce::String error;
 		if(!m_processor.loadSample(_track, _file, error))
 		{
-			toast(error);
+			toast(error, true);
 			return;
 		}
 		sampleLoaded(_track);
@@ -1611,7 +1676,7 @@ namespace elektron::drums
 		juce::String error;
 		if(!m_processor.loadLibrarySample(_track, _entry.fingerprint, error))
 		{
-			toast(error);
+			toast(error, true);
 			return;
 		}
 		sampleLoaded(_track);
@@ -1632,10 +1697,10 @@ namespace elektron::drums
 	{
 		if(!m_processor.lockSample(_pattern, m_track, _step, _entry.fingerprint, _entry.name, _layer))
 		{
-			toast(_entry.name.toUpperCase() + " HAS NO FINGERPRINT TO LOCK");
+			toast(_entry.name + " has no fingerprint to lock", true);
 			return false;
 		}
-		toast("STEP " + juce::String(_step + 1) + (_layer ? " LAYER PLAYS " : " PLAYS ") + _entry.name.toUpperCase());
+		toast("Step " + juce::String(_step + 1) + (_layer ? "'s layer plays " : " plays ") + _entry.name);
 		return true;
 	}
 
@@ -1683,20 +1748,20 @@ namespace elektron::drums
 		juce::MemoryBlock data;
 		if(_file.getSize() > 4096 || !_file.loadFileAsData(data))
 		{
-			toast(_file.getFileName().toUpperCase() + ": NOT A RYTM SOUND");
+			toast(_file.getFileName() + " is not a Rytm sound", true);
 			return;
 		}
 		std::string error;
 		const auto sound = rytm::readSound(static_cast<const uint8_t*>(data.getData()), data.getSize(), error);
 		if(!sound)
 		{
-			toast(_file.getFileName().toUpperCase() + ": " + juce::String(error).toUpperCase());
+			toast(_file.getFileName() + ": " + juce::String(error), true);
 			return;
 		}
 		const juce::String name = sound->name.empty() ? _file.getFileNameWithoutExtension() : juce::String(sound->name);
 		if(!sound->sample)
 		{
-			toast("RYTM SOUND " + name.toUpperCase() + " PLAYS NO SAMPLE");
+			toast("Rytm sound " + name + " plays no sample", true);
 			return;
 		}
 		const auto values = parameters::valuesOf(rytm::layerOf(*sound));
@@ -1710,8 +1775,8 @@ namespace elektron::drums
 		showTrack(_track);
 		showPage(Page::Browse);
 		m_pickLayer = true;
-		toast("RYTM SOUND " + name.toUpperCase() + " ON TRACK " + juce::String(_track + 1)
-			+ "'S LAYER: CHOOSE ITS SAMPLE (+DRIVE SLOT " + juce::String(sound->sample) + ")");
+		toast("Rytm sound " + name + " on Track " + juce::String(_track + 1)
+			+ "'s layer: choose its sample (+Drive slot " + juce::String(sound->sample) + ")");
 		layout();
 		repaint();
 	}
@@ -1739,8 +1804,6 @@ namespace elektron::drums
 			if(machine->getValue() != sampler)
 				setNormalised(*machine, sampler);
 		}
-		toast(m_processor.sampleName(_track) + " on Track " + juce::String(Processor::trackOfSlot(_track) + 1)
-			+ (layer ? "'s layer" : ""));
 		layout();
 		repaint();
 	}
@@ -1782,7 +1845,7 @@ namespace elektron::drums
 		if(!m_processor.addToLocker(_folder, _copy))
 		{
 			toast(m_processor.importing() ? "The Locker reads a folder: wait for its end"
-				: _folder.getFileName() + " cannot be read");
+				: _folder.getFileName() + " cannot be read", true);
 			return;
 		}
 		m_browse.showLocker();
@@ -1842,11 +1905,12 @@ namespace elektron::drums
 		repaint();
 	}
 
-	void Editor::toast(const juce::String& _text)
+	void Editor::toast(const juce::String& _text, const bool _error)
 	{
 		m_toast = _text;
+		m_toastError = _error;
 		m_toastUntil = juce::Time::getMillisecondCounterHiRes() + 2200;
-		repaint(toPx({ScreenX, 195, ScreenW, 20}));
+		repaint(toPx({ScreenX, ToastBase - 6, ScreenW, 9}));
 	}
 
 	void Editor::saveTrackSound()
@@ -1866,7 +1930,8 @@ namespace elektron::drums
 			if(!self || _result != 1 || name.isEmpty())
 				return;
 			const auto file = self->m_processor.saveTrackSound(track, name);
-			self->toast(file.existsAsFile() ? "Saved the sound " + name : "The sound could not be written");
+			const bool saved = file.existsAsFile();
+			self->toast(saved ? "Saved the sound " + name : "The sound could not be written", !saved);
 			self->layout();
 			self->repaint();
 		}), true);
@@ -1876,10 +1941,9 @@ namespace elektron::drums
 	{
 		if(!m_processor.loadTrackSound(_track, _file))
 		{
-			toast(_file.getFileNameWithoutExtension() + " could not be read");
+			toast(_file.getFileNameWithoutExtension() + " could not be read", true);
 			return;
 		}
-		toast(_file.getFileNameWithoutExtension() + " on Track " + juce::String(_track + 1));
 		layout();
 		repaint();
 	}
@@ -1896,8 +1960,8 @@ namespace elektron::drums
 				if(file == juce::File())
 					return;
 				const auto mid = file.withFileExtension("mid");
-				toast(m_processor.exportPatternMidi(_pattern, mid) ? "Exported " + mid.getFileName()
-					: "Could not write " + mid.getFileName());
+				const bool written = m_processor.exportPatternMidi(_pattern, mid);
+				toast(written ? "Exported " + mid.getFileName() : "Could not write " + mid.getFileName(), !written);
 			});
 	}
 

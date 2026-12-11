@@ -193,6 +193,11 @@ namespace elektron::drums::ui
 		// Pitch: a note name, the value plus shift (ticket 39: PITCH shows NOTE plus TUNE's distance from its reference)
 		enum class Format { Plain, Pan, Pattern, Chokes, Bpm, Pitch };
 		int shift = 0;
+		juce::RangedAudioParameter* tune = nullptr;	// Pitch: the TUNE it holds, set to tuneTo as the cell is touched
+		int tuneTo = 0;
+		int tuneReference = 0;		// Pitch: what TUNE takes where the pitch shown stops at the bound
+		int bound = 0;				// Pitch: the semitones about C4 the machine plays at most (SOPHIE, VINTAGE)
+		int noteOf(int _note) const;	// Pitch: a NOTE plus the shift, as the machine plays it
 
 		juce::RangedAudioParameter* parameter = nullptr;	// nullptr: a greyed cell with no engine behind it
 		juce::String name;

@@ -271,9 +271,17 @@ namespace elektron::drums
 				d[static_cast<size_t>(i)] = openDrum_machineDefault(_machine.id, i);
 			return d;
 		}
-		const auto& first = _machine == Sampler ? SamplerDefaults
-			: _machine.family == Family::Machinedrum ? MachinedrumDefaults : SyntaktDefaults;
+		// A machine that plays a sample plays it whole, once (ticket 40 of the v2 map: STRT and RTRG at 64 replayed
+		// its middle some 32 times a second): a ROM machine as the Sampler, whose player it is; an E12 machine with
+		// its STRT and RTRG at 0
+		const uint8_t id = _machine.id;
+		const bool md = _machine.family == Family::Machinedrum;
+		const bool rom = md && ((id >= 128 && id < 160) || (id >= Rom33 && id < Rom33 + 16));
+		const auto& first = _machine == Sampler || rom ? SamplerDefaults
+			: md ? MachinedrumDefaults : SyntaktDefaults;
 		std::copy(first.begin(), first.end(), d.begin());
+		if(md && id >= 48 && id < 64)
+			d[4] = d[5] = 0;
 		if(_machine == Sampler)
 		{
 			// The ROM player's grain; VINTAGE's at 8 bits, companded, its low-pass at 9.9 kHz

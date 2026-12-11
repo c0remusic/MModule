@@ -11,6 +11,7 @@
 #include "cyFastKick.h"
 #include "edDrumsDt2Stages.h"
 #include "edDrumsMaster.h"
+#include "edDrumsTunePitch.h"
 #include "sophieMachine.h"
 
 namespace elektron::drums::parameters
@@ -263,9 +264,29 @@ namespace elektron::drums::parameters
 			}
 			return std::clamp(found, _min, _max);
 		}
+
+		// A Track's value whose least (_least, its text at _min) is a time, a frequency or a Q above nothing, as
+		// seconds, hertz and the filters' texts write them, shows 0 to 100 over _min to _max instead: the filter's
+		// attack read 0.667 ms turned down to its end (the user's decision of 2026-12-09, ticket 40 of the v2 map).
+		// The effects and the master keep their units
+		std::string fromNothing(const std::string& _text, const std::string& _least, const int _value, const int _min,
+			const int _max)
+		{
+			const char* start = _least.c_str();
+			if(_least.rfind("Q ", 0) == 0)
+				start += 2;
+			char* unit = nullptr;
+			const double least = std::strtod(start, &unit);
+			const std::string rest(unit);
+			const bool units = unit != start && (rest == " ms" || rest == " s" || rest == " Hz" || rest == " kHz"
+				|| rest == " oct" || (rest.empty() && start != _least.c_str()));
+			if(!units || least <= 0 || _max <= _min)
+				return _text;
+			return std::to_string(std::lround(100.0 * (_value - _min) / (_max - _min)));
+		}
 	}
 
-	std::string valueText(const std::string& _id, const int _v, const Other& _other)
+	static std::string unitText(const std::string& _id, const int _v, const Other& _other)
 	{
 		const auto is = [&_id](const char* _s) { return _id == _s; };
 		const auto starts = [&_id](const char* _s) { return _id.rfind(_s, 0) == 0; };
@@ -512,6 +533,15 @@ namespace elektron::drums::parameters
 		return std::to_string(_v);
 	}
 
+	std::string valueText(const std::string& _id, const int _v, const Other& _other, const int _min, const int _max)
+	{
+		const std::string text = unitText(_id, _v, _other);
+		for(const char* effect : {"echo_", "gate_", "delay_", "reverb_", "chorus_", "phaser_", "master_"})
+			if(_id.rfind(effect, 0) == 0)
+				return text;
+		return fromNothing(text, unitText(_id, _min, _other), _v, _min, _max);
+	}
+
 	std::string samplerText(const int _index, const int _value, const vintage::SamplerPage& _page)
 	{
 		if(vintage::isDt2(_page.grain) && _index < vintage::GrainSlot)
@@ -562,7 +592,7 @@ namespace elektron::drums::parameters
 	int valueOf(const std::string& _id, const std::string& _text, const int _min, const int _max, const Other& _other)
 	{
 		return nearestValue(_text, _min, _max, _other(_id.c_str()),
-			[&](const int _v) { return valueText(_id, _v, _other); });
+			[&](const int _v) { return valueText(_id, _v, _other, _min, _max); });
 	}
 
 	std::string noteName(const int _note)
@@ -584,7 +614,8 @@ namespace elektron::drums::parameters
 		return found ? x : 0;
 	}
 
-	std::string machineText(const Machine& _machine, const int _index, const int _value, const vintage::SamplerPage& _page)
+	static std::string machineUnitText(const Machine& _machine, const int _index, const int _value,
+		const vintage::SamplerPage& _page)
 	{
 		const int v = std::clamp(_value, 0, 127);
 		switch(_machine.family)
@@ -621,11 +652,24 @@ namespace elektron::drums::parameters
 				return std::to_string(std::min(v, 37));
 			return std::to_string(v);
 		case Family::Machinedrum:
-			return _machine == Sampler ? samplerText(_index, v, _page) : std::to_string(v);
+			if(_machine == Sampler)
+				return samplerText(_index, v, _page);
+			// TUNE: the note the machine settles on, where it has one (tuneNote, ticket 40)
+			if(_index == 0)
+				if(const double note = tuneNote(_machine.id, v); note >= 0)
+					return noteName(static_cast<int>(std::lround(note)));
+			return std::to_string(v);
 		case Family::Off:
 			break;
 		}
 		return std::to_string(v);
+	}
+
+	std::string machineText(const Machine& _machine, const int _index, const int _value,
+		const vintage::SamplerPage& _page)
+	{
+		return fromNothing(machineUnitText(_machine, _index, _value, _page),
+			machineUnitText(_machine, _index, 0, _page), std::clamp(_value, 0, 127), 0, 127);
 	}
 
 	int machineValueOf(const Machine& _machine, const int _index, const std::string& _text, const int _own,

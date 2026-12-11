@@ -51,6 +51,15 @@ namespace elektron::drums
 			_p.g.fillRectList(d);
 		}
 
+		// A selector's entry as the redesign writes it: a label in capitals (OFF, LOWPASS 4) in lower case; a name in
+		// mixed case and a code of one letter (T1, a Choke's Track) as they are
+		juce::String selectorText(const juce::String& _item)
+		{
+			int letters = 0;
+			for(const auto c : _item)
+				letters += juce::CharacterFunctions::isLetter(c) ? 1 : 0;
+			return letters < 2 || _item != _item.toUpperCase() ? _item : _item.toLowerCase();
+		}
 	}
 
 	// ---- shared pieces ----
@@ -301,6 +310,10 @@ namespace elektron::drums
 		c.labels = _item.labels;
 		c.format = _item.format;
 		c.shift = _item.shift;
+		c.tune = _item.tune;
+		c.tuneTo = _item.tuneTo;
+		c.tuneReference = _item.tuneReference;
+		c.bound = _item.bound;
 		return addCell(c);
 	}
 
@@ -413,11 +426,21 @@ namespace elektron::drums
 
 	juce::Rectangle<int> Editor::selectorItemArea(const int _item) const
 	{
-		float cw = 0;
-		const auto box = selectorBox(cw);
-		return toPx({box.getX() + static_cast<float>(_item / 8) * cw, box.getY() + static_cast<float>(_item % 8) * 7.6f, cw,
-			7.6f});
+		return toPx(selectorLayout().entry(_item));
 	}
+
+	namespace
+	{
+		// The Menu's first row, and SIZE's field on it
+		constexpr float MenuRow = 178.2f;
+		const juce::Rectangle<float> MenuSize{cx(10) - 1, MenuRow - 0.5f, 2 * Col - 1, 13};
+	}
+
+	juce::Rectangle<int> Editor::menuSizeArea() const
+	{
+		return toPx(MenuSize);
+	}
+
 
 	// ---- the Menu panel, over the third row: WINDOW and AUDIO; the samples are Browse's LOCKER ----
 
@@ -433,13 +456,13 @@ namespace elektron::drums
 		panel.r = {px, py, ScreenX + ScreenW - px, ScreenY + ScreenH - py};
 		panel.cursor = juce::MouseCursor::NormalCursor;
 		addHit(std::move(panel));
-		const float r1 = 178.2f;
+		const float r1 = MenuRow;
 		Hit size;
-		size.r = {cx(10) - 1, r1 - 0.5f, 2 * Col - 1, 13};
+		size.r = MenuSize;
 		size.click = [this, r1]
 		{
-			openSelector(cx(10) - 1, r1 - 4, {"1280 X 672", "1920 X 1008"},
-				[this](const int _i) { return (getWidth() == Width) == (_i == 1); },
+			openSelector(cx(10), r1 + 8.3f, {"1280 x 672", "1920 x 1008"},
+				[this](const int _i) { return getWidth() == (_i ? Width : SmallWidth); },	// neither at a free size
 				[this](const int _i)
 				{
 					if(_i)
@@ -447,59 +470,136 @@ namespace elektron::drums
 					else
 						setSize(SmallWidth, SmallHeight);
 				});
+			selectInPlace("size", cx(10), r1 + 3.3f, 12, MenuSize);
 		};
 		addHit(std::move(size));
-		Cell os = cellOf(m_processor.parameter("oversampling"), "OVERSAMPLING", cx(13), r1, 2 * Col, hue::k, "menu");
-		os.labels = {"OFF", "2X", "4X"};
-		addCell(os);
+		// The redesign's values (ticket 40): a name over thin numerals, the name's baseline where SIZE's is
+		const auto thin = [this, r1](Cell _c)
+		{
+			_c.look = Look::Thin;
+			_c.y = r1 - 0.7f;
+			_c.h = 14;
+			addCell(_c);
+		};
+		Cell os = cellOf(m_processor.parameter("oversampling"), "oversampling", cx(13), r1, 2 * Col, hue::k, "menu");
+		os.labels = {"off", "2x", "4x"};
+		thin(os);
 		// The sequencer's tempo where the host gives none (Processor: the playhead's wins)
-		Cell tempo = cellOf(m_processor.parameter("tempo"), "TEMPO", cx(18), r1, 2 * Col, hue::t, "menu");
+		Cell tempo = cellOf(m_processor.parameter("tempo"), "tempo", cx(18), r1, 2 * Col, hue::t, "menu");
 		tempo.format = Format::Bpm;
-		addCell(tempo);
+		thin(tempo);
 	}
 
 	void Editor::drawMenu(Painter& _p)
 	{
 		const float px = 204.5f, py = 165.2f, pw = ScreenX + ScreenW - px, ph = ScreenY + ScreenH - py, y = 169.2f,
 			r1 = y + 9;
-		_p.rect(px, py, pw, ph, colour::panel);
-		_p.rect(px, py, pw, 0.3f, colour::panelLine);
-		_p.rect(px, py, 0.3f, ph, colour::panelLine);
+		// The redesign's grammar (ticket 40): the screen's black under a hairline, a block's name in its colour over a
+		// thin rule of it, a value's name over its thin numerals
+		_p.rect(px, py, pw, ph, look::black);
+		_p.rect(px, py, pw, 0.33f, look::hair);
+		_p.rect(px, py, 0.33f, ph, look::hair);
 		const auto head = [&](const float _c, const float _span, const juce::String& _n, const Hue& _h)
 		{
-			_p.rect(cx(_c), y, _span * Col - 4, 0.4f, _h.c[1]);
-			_p.text(cx(_c), y + 6.2f, _n, 3.2f, _h.c[4], 600);
+			_p.rect(cx(_c), y, _span * Col - 4, 0.33f, _h.c[4]);
+			_p.text(cx(_c), y + 6.2f, _n, Px{12}, _h.c[4], 600);
 		};
-		const auto cell = [&](const float _c, const juce::String& _n, const juce::String& _v, const juce::Colour _col)
+		const auto cell = [&](const float _c, const juce::String& _n, const juce::String& _v, const juce::String& _u,
+			const juce::Colour _col)
 		{
-			_p.text(cx(_c), r1 + 3.3f, _n, 3.2f, colour::mid);
-			_p.text(cx(_c), r1 + 10, _v, 4, _col, 600);
+			_p.text(cx(_c), r1 + 3.3f, _n, Px{12}, look::mid);
+			_p.value(cx(_c), r1 + 3.3f + 10, _v, _u, Px{24}, _col);
 		};
-		head(10, 3, "WINDOW", hue::w);
-		cell(10, "SIZE", getWidth() == Width ? "1920 X 1008" : "1280 X 672", colour::ink);
-		head(13, 5, "AUDIO", hue::k);
-		cell(15, "96 KHZ NATIVE", "OFF", colour::dim);
-		head(18, 3, "WITHOUT HOST", hue::t);
+		head(10, 3, "window", hue::w);
+		cell(10, "size", juce::String(getWidth()) + " x " + juce::String(getHeight()), {}, look::ink);
+		head(13, 5, "audio", hue::k);
+		cell(15, "96 khz native", "off", {}, look::low);
+		head(18, 3, "without host", hue::t);
 		for(const auto& c : m_cells)
 			if(c.section == "menu")
 				drawCell(_p, c);
 	}
 
-	// ---- the selector: eight entries a column, under the cell or above it ----
+	// ---- the selector: a cell's in the cell's place, any other over what was clicked ----
 
-	juce::Rectangle<float> Editor::selectorBox(float& _columnWidth) const
+	namespace
 	{
+		// An entry's line: 6 mm, its text's baseline 4.5 mm under its top, at 14 px
+		constexpr float EntryH = 6, EntryBase = 4.5f;
+	}
+
+	juce::Rectangle<float> Editor::SelectorLayout::entry(const int _i) const
+	{
+		return {box.getX() + static_cast<float>(_i / rows) * column,
+			box.getY() + static_cast<float>(_i % rows) * EntryH, column, EntryH};
+	}
+
+	Editor::SelectorLayout Editor::selectorLayout() const
+	{
+		SelectorLayout l;
 		const int n = m_selector.items.size();
-		const int rows = std::min(8, n), cols = (n + 7) / 8;
-		int longest = 0;
+		float longest = 0;
 		for(const auto& s : m_selector.items)
-			longest = std::max(longest, s.length());
-		_columnWidth = std::max(17.0f, static_cast<float>(longest) * 2 + 4) + (m_selector.swatches.empty() ? 0.0f : 5.0f);
-		const float h = 7.6f, wd = static_cast<float>(cols) * _columnWidth, ht = static_cast<float>(rows) * h;
-		const float a = juce::jlimit(ScreenX + 4, ScreenX + ScreenW - wd - 4, m_selector.x);
-		const float b = std::max(ScreenY + 4, m_selector.y + 16 + ht <= ScreenY + ScreenH - 4 ? m_selector.y + 16
-			: m_selector.y - ht - 1);
-		return {a, b, wd, ht};
+			longest = std::max(longest, Painter::textWidth(selectorText(s), Px{14}, 600));
+		const float swatch = m_selector.swatches.empty() ? 0.0f : 5.0f;
+		l.column = std::max(10.0f, longest + 4) + swatch;
+		// Above the pages' foot line (their words at 692 - 14 px), which a list would cut through
+		const float text = 2 + swatch, bottom = sy(692 - 14) - Painter::capOf(Px{16}) - 2;
+		const bool inPlace = !m_selector.cell.isEmpty();
+		if(inPlace)
+		{
+			// Under the name, from where the value starts: inside what it chooses where four entries a row or more
+			// fit there in four columns at most (a cell of Sound, SOPHIE's drawing); else as many as the screen has
+			// room for under it, four to twelve (a column rather than a second over the next field), the whole moved
+			// up only where four do not fit
+			const float top = m_selector.y + 2.5f;
+			const int inside = static_cast<int>((m_selector.cell.getBottom() - top) / EntryH);
+			if(inside >= 4 && (n + inside - 1) / inside <= 4)
+				l.rows = std::min(inside, n);
+			else
+			{
+				const int room = juce::jlimit(4, 12, static_cast<int>((bottom - top) / EntryH));
+				l.rows = juce::jlimit(1, std::max(1, n), room);
+			}
+		}
+		else
+			l.rows = std::max(1, std::min(8, n));
+		const int cols = (n + l.rows - 1) / l.rows;
+		const float wd = static_cast<float>(cols) * l.column, ht = static_cast<float>(l.rows) * EntryH;
+		float a, b;
+		if(inPlace)
+		{
+			a = m_selector.x - text;
+			b = m_selector.y + 2.5f;
+		}
+		else
+		{
+			// The current entry (the first where several are, the first where none) over what was clicked
+			int at = 0;
+			for(int i = 0; m_selector.current && i < n; ++i)
+				if(m_selector.current(i))
+				{
+					at = i;
+					break;
+				}
+			a = m_selector.x - text - static_cast<float>(at / l.rows) * l.column;
+			b = m_selector.y - static_cast<float>(at % l.rows) * EntryH;
+		}
+		// The name's line over the entries: from its capitals' top, 1.5 mm over them, to the entries 2.5 mm under it
+		const float head = inPlace ? 2.5f + Painter::capOf(Px{m_selector.titlePx}) + 1.5f : 0.0f;
+		a = juce::jlimit(ScreenX + 4, ScreenX + ScreenW - wd - 4, a);
+		b = juce::jlimit(ScreenY + 4 + head, bottom - ht, b);
+		l.box = {a, b, wd, ht};
+		l.back = l.box.expanded(2);
+		if(inPlace)
+		{
+			// The black from the name's line to the cell's foot and its right edge: the value under it hidden whole,
+			// the cell's drawing left of the name kept
+			const float left = std::min(a, m_selector.titleX) - 2;
+			l.back = l.back.getUnion(juce::Rectangle<float>::leftTopRightBottom(left, b - head,
+				m_selector.cell.getRight() + 2, m_selector.cell.getBottom() + 2));
+		}
+		return l;
 	}
 
 	void Editor::buildSelector()
@@ -510,12 +610,11 @@ namespace elektron::drums
 		outside.cursor = juce::MouseCursor::NormalCursor;
 		outside.keepsLocks = true;
 		addHit(std::move(outside));
-		float cw = 0;
-		const auto box = selectorBox(cw);
+		const auto l = selectorLayout();
 		for(int i = 0; i < m_selector.items.size(); ++i)
 		{
 			Hit item;
-			item.r = {box.getX() + static_cast<float>(i / 8) * cw, box.getY() + static_cast<float>(i % 8) * 7.6f, cw, 7.6f};
+			item.r = l.entry(i);
 			item.keepsLocks = true;
 			item.click = [this, i]
 			{
@@ -532,20 +631,33 @@ namespace elektron::drums
 
 	void Editor::drawSelector(Painter& _p)
 	{
-		float cw = 0;
-		const auto box = selectorBox(cw);
-		_p.rect(box.getX() - 1, box.getY() - 1, box.getWidth() + 2, box.getHeight() + 2, colour::panel, 1);
-		_p.frame(box.getX() - 1, box.getY() - 1, box.getWidth() + 2, box.getHeight() + 2, colour::panelLine, 1, 0.3f);
+		// The redesign's grammar (ticket 40): the screen's black, a hairline round it, words without boxes; the
+		// current one in ink and underlined, as a row of words underlines its choice; one that cannot be chosen low.
+		// A cell's list keeps the cell's name where the cell writes it, in ink: what the list chooses
+		const auto l = selectorLayout();
+		_p.rect(l.back.getX(), l.back.getY(), l.back.getWidth(), l.back.getHeight(), look::black, 1);
+		_p.frame(l.back.getX(), l.back.getY(), l.back.getWidth(), l.back.getHeight(), look::hair, 1, 0.33f);
+		if(!m_selector.cell.isEmpty())
+		{
+			const float nameBase = l.box.getY() - 2.5f;
+			_p.text(m_selector.titleX, nameBase, m_selector.title, Px{m_selector.titlePx}, look::ink, 600);
+		}
 		for(int i = 0; i < m_selector.items.size(); ++i)
 		{
-			const float x = box.getX() + static_cast<float>(i / 8) * cw, y = box.getY() + static_cast<float>(i % 8) * 7.6f;
+			const auto e = l.entry(i);
 			const bool on = m_selector.current && m_selector.current(i);
 			const bool dis = m_selector.disabled && m_selector.disabled(i);
-			_p.rect(x + 0.3f, y + 0.3f, cw - 0.6f, 7, on ? hue::t.c[3] : colour::cellBack, 0.6f);
+			float tx = e.getX() + 2;
+			const float baseline = e.getY() + EntryBase;
 			if(static_cast<size_t>(i) < m_selector.swatches.size())
-				_p.rect(x + 1.4f, y + 1.6f, 3, 4.4f, m_selector.swatches[static_cast<size_t>(i)], 0.4f);
-			_p.text(x + cw / 2, y + 3.8f + 1.2f, m_selector.items[i], 2.8f, dis ? juce::Colour(0xff4E4E4C) : on
-				? hue::t.c[4] : colour::mid, on ? 600 : 500, Align::Centre);
+			{
+				_p.rect(tx, baseline - 3, 3, 3, m_selector.swatches[static_cast<size_t>(i)], 0.4f);
+				tx += 5;
+			}
+			const auto text = selectorText(m_selector.items[i]);
+			_p.text(tx, baseline, text, Px{14}, dis ? look::low : on ? look::ink : look::mid, on ? 600 : 500);
+			if(on)
+				_p.rect(tx, baseline + 1, Painter::textWidth(text, Px{14}, 600), 0.6f, look::ink);
 		}
 	}
 }

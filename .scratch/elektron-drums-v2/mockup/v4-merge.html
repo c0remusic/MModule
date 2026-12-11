@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound blocs fusionnés</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  /* Ticket 33, v4: A (pages) and C (stage and bar) with the user's merges: AMP into VOICE, ENVELOPE into FILTER.
+     Track 10's ROUND KICK as the editor shows it; ?full=a, ?full=c show one in the whole window */
+  :root {
+    --page: #e9e7e2; --pageInk: #1d1d1f; --pageMid: #5b5b60;
+    --screen: #0c0c0e; --cell: #141417; --rule: #26262b; --ink: #e8e6e1; --mid: #8d8b86; --dim: #55534f;
+    --voice: #3a9cc8; --timbre: #e0784f; --amp: #8f7fe0; --lfo: #d77fc0; --layer: #8cc152; --eq: #4f7fe0;
+  }
+  body { margin: 0; padding: 16px; background: var(--page); color: var(--pageInk); font: 14px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 4px; }
+  p { max-width: 74ch; margin: 0 0 10px; color: var(--pageMid); }
+  .screen { width: 1400px; height: 690px; background: var(--screen); border-radius: 10px; position: relative;
+    font-family: "Barlow Semi Condensed", system-ui, sans-serif; color: var(--ink); overflow: hidden; }
+  .head { position: absolute; left: 14px; right: 14px; top: 10px; display: flex; gap: 14px; align-items: baseline;
+    font-size: 13px; color: var(--mid); letter-spacing: .04em; }
+  .head b { font-size: 18px; color: var(--ink); font-weight: 600; }
+  .head .right { margin-left: auto; }
+  .name { font-size: 13px; color: var(--mid); letter-spacing: .05em; }
+  .val { font-size: 26px; font-weight: 600; }
+  .off .val, .off .name { color: var(--dim); }
+  .cellv { padding: 5px 4px 7px; border-bottom: 2px solid var(--rule); }
+  .title { font-weight: 600; font-size: 16px; letter-spacing: .05em; }
+  .sub { font-weight: 600; font-size: 14px; letter-spacing: .05em; margin: 14px 0 2px; }
+  .chip { display: inline-block; padding: 3px 9px; border-radius: 4px; background: var(--cell); color: var(--mid);
+    font-size: 13px; letter-spacing: .05em; margin-right: 6px; }
+  .chip.on { background: #2a2a30; color: var(--ink); }
+  .scope { background: #08080a; border: 1px solid #1f3a48; border-radius: 4px; position: relative; min-height: 0; }
+  .scope svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .scope .t { position: absolute; right: 8px; top: 6px; font-size: 12px; color: var(--mid); }
+  .g4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 18px; }
+  .g5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0 16px; }
+  .pic { background: #08080a; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>Sound : blocs fusionnés (v4, ticket 33)</h1>
+<p>AMP rejoint VOICE, ENVELOPE rejoint FILTER. Les DRIVES vont avec le filtre, dans l'ordre où le son les traverse.
+A passe à quatre pages ; C à six cases.</p>
+
+<!-- ============================== A ============================== -->
+<h2>A — Pages : VOICE, FILTER, FX, MOD</h2>
+<p>Page VOICE : la machine et l'ampli ensemble. Les autres pages listées dessous.</p>
+<div class="screen" id="a">
+  <div class="head"><b>SOUND</b><span>10 ROUND KICK</span><span>COLOR IVORY</span><span class="right">A01 · HOST STOPPED · CPU 0 %</span></div>
+  <div style="position:absolute; left:14px; top:46px">
+    <span class="chip on" style="color:var(--voice)">VOICE</span><span class="chip">FILTER</span><span class="chip">FX</span><span class="chip">MOD</span>
+  </div>
+  <div class="scope" style="position:absolute; left:14px; top:88px; width:540px; height:588px">
+    <span class="t">317 MS</span><svg viewBox="0 0 560 600" preserveAspectRatio="none" data-hit></svg>
+  </div>
+  <div style="position:absolute; left:584px; top:84px; right:24px">
+    <div style="display:flex; align-items:baseline; gap:14px">
+      <span class="title" style="color:var(--voice); font-size:22px">VOICE</span>
+      <span class="name" style="font-size:16px; color:var(--ink)">ROUND KICK</span>
+      <span style="margin-left:auto"><span class="chip on">1</span><span class="chip">2</span><span class="chip">3</span></span>
+    </div>
+    <div class="g4">
+      <div class="cellv"><div class="name">TUNE</div><div class="val">64</div></div>
+      <div class="cellv"><div class="name">DECAY</div><div class="val">64</div></div>
+      <div class="cellv"><div class="name">SWEEP</div><div class="val">64</div></div>
+      <div class="cellv"><div class="name">SWEEP TIME</div><div class="val">64</div></div>
+      <div class="cellv"><div class="name">CLICK</div><div class="val">64</div></div>
+      <div class="cellv"><div class="name">NOISE</div><div class="val">64</div></div>
+      <div class="cellv"><div class="name">HARMONICS</div><div class="val">64</div></div>
+      <div class="cellv"><div class="name">CLIP</div><div class="val">64</div></div>
+    </div>
+    <div class="sub" style="color:var(--amp)">AMP <span class="name">AHD</span></div>
+    <div class="g4">
+      <div class="cellv"><div class="name">LEVEL</div><div class="val">−4.2 dB</div></div>
+      <div class="cellv"><div class="name">PAN</div><div class="val">C</div></div>
+      <div class="cellv"><div class="name">ACCENT</div><div class="val">+0.1 dB</div></div>
+      <div class="cellv"><div class="name">AMP ENV</div><div class="val">OFF</div></div>
+      <div class="cellv off"><div class="name">ATTACK</div><div class="val">0 ms</div></div>
+      <div class="cellv off"><div class="name">HOLD</div><div class="val">INF</div></div>
+      <div class="cellv off"><div class="name">DECAY</div><div class="val">0.04 ms</div></div>
+      <div class="cellv"><div class="name">VEL TARGET</div><div class="val">NONE</div></div>
+    </div>
+    <div class="g4" style="margin-top:12px">
+      <div class="cellv"><div class="name">NOTE</div><div class="val">C4</div></div>
+      <div class="cellv"><div class="name">CHOKES</div><div class="val">NONE</div></div>
+      <div class="cellv"><div class="name">VEL AMT</div><div class="val">0 %</div></div>
+      <div class="cellv" style="border-bottom-color:transparent"><div class="name" style="color:var(--layer)">SAMPLE LAYER</div><div class="val" style="font-size:18px; color:var(--mid)">OFF · LOAD</div></div>
+    </div>
+  </div>
+</div>
+<p style="margin-top:8px"><b>Les autres pages.</b> FILTER : DRIVE 1, DRIVE 2, le filtre et sa courbe, son enveloppe
+(comme la scène de C ci-dessous). FX : EQ et ses courbes, les quatre sends. MOD : LFO 1 et LFO 2.</p>
+
+<!-- ============================== C ============================== -->
+<h2>C — Scène et barre : six cases</h2>
+<p>FILTER choisi : les deux drives, le filtre et son enveloppe ensemble. ENV AMT à 0 grise l'enveloppe sans la
+cacher.</p>
+<div class="screen" id="c">
+  <div class="head"><b>SOUND</b><span>10 ROUND KICK</span><span>COLOR IVORY</span><span class="right">A01 · HOST STOPPED · CPU 0 %</span></div>
+  <div style="position:absolute; left:14px; right:14px; top:44px; height:140px; display:grid; gap:8px;
+    grid-template-columns: 2.2fr repeat(5, 1fr)">
+    <div style="background:var(--cell); border-top:3px solid var(--voice); padding:8px; display:flex; flex-direction:column">
+      <span class="title" style="color:var(--voice); font-size:14px">VOICE <span class="name">ROUND KICK · −4.2 dB</span></span>
+      <div class="scope" style="flex:1; margin-top:6px"><span class="t">317 MS</span><svg viewBox="0 0 560 300" preserveAspectRatio="none" data-hit></svg></div>
+    </div>
+    <div style="background:#22222a; border-top:3px solid var(--timbre); padding:8px; outline:2px solid var(--timbre)"><span class="title" style="color:var(--timbre); font-size:14px">FILTER</span><div class="val" style="font-size:18px; margin-top:8px">5.00 Hz</div><div class="name">WINDOW · DRIVES 2</div></div>
+    <div style="background:var(--cell); border-top:3px solid var(--eq); padding:8px"><span class="title" style="color:var(--eq); font-size:14px">EQ</span><div class="val" style="font-size:18px; margin-top:8px">632 Hz</div><div class="name">PEAK</div></div>
+    <div style="background:var(--cell); border-top:3px solid var(--dim); padding:8px"><span class="title" style="color:var(--dim); font-size:14px">SENDS</span><div class="name" style="margin-top:8px">ALL 0</div></div>
+    <div style="background:var(--cell); border-top:3px solid var(--dim); padding:8px"><span class="title" style="color:var(--dim); font-size:14px">LFO 1</span><div class="name" style="margin-top:8px">OFF</div></div>
+    <div style="background:var(--cell); border-top:3px solid var(--dim); padding:8px"><span class="title" style="color:var(--dim); font-size:14px">LFO 2</span><div class="name" style="margin-top:8px">OFF</div></div>
+  </div>
+  <div style="position:absolute; left:14px; right:14px; top:200px; bottom:14px; background:var(--cell);
+    border-top:3px solid var(--timbre); padding:12px 18px; display:grid; grid-template-columns: 1.1fr 1fr; gap:10px 28px;
+    grid-template-rows: minmax(0, 1fr)">
+    <div>
+      <div class="sub" style="color:var(--timbre); margin-top:0">DRIVES</div>
+      <div class="g4">
+        <div class="cellv"><div class="name">1 DOWNSAMPLE</div><div class="val">44.1 kHz</div></div>
+        <div class="cellv"><div class="name">MIX</div><div class="val">100 %</div></div>
+        <div class="cellv"><div class="name">2 DISTORT</div><div class="val">+18.1 dB</div></div>
+        <div class="cellv"><div class="name">MIX</div><div class="val">100 %</div></div>
+      </div>
+      <div style="display:flex; gap:12px; align-items:baseline; margin-top:14px">
+        <span class="title" style="color:var(--timbre); font-size:20px">FILTER</span>
+        <span class="chip">MULTIMODE</span><span class="chip on">WINDOW</span><span class="chip">STATE VAR</span><span class="chip">LOWPASS 4</span>
+      </div>
+      <div class="g4">
+        <div class="cellv"><div class="name">CUTOFF</div><div class="val">5.00 Hz</div></div>
+        <div class="cellv"><div class="name">RESO</div><div class="val">Q 0.501</div></div>
+        <div class="cellv"><div class="name">KEY TRACK</div><div class="val">0</div></div>
+        <div class="cellv"><div class="name">WIDTH</div><div class="val">11.9 oct</div></div>
+      </div>
+      <div class="sub" style="color:var(--timbre)">ENVELOPE <span class="name">ENV RETRIG</span></div>
+      <div class="g5">
+        <div class="cellv"><div class="name">ENV AMT</div><div class="val">0</div></div>
+        <div class="cellv off"><div class="name">ATTACK</div><div class="val">0.67 ms</div></div>
+        <div class="cellv off"><div class="name">DECAY</div><div class="val">0 ms</div></div>
+        <div class="cellv off"><div class="name">SUSTAIN</div><div class="val">0 %</div></div>
+        <div class="cellv off"><div class="name">RELEASE</div><div class="val">0 ms</div></div>
+      </div>
+    </div>
+    <div style="display:grid; grid-template-rows: minmax(0, 1.6fr) minmax(0, 1fr); gap:10px; min-height:0">
+      <svg class="pic" viewBox="0 0 600 300" preserveAspectRatio="none" style="width:100%; height:100%">
+        <path d="M0 110 C 60 110, 70 118, 90 130 S 140 220, 180 260 L 600 260" fill="none" stroke="#e0784f" stroke-width="2"/>
+        <circle cx="90" cy="130" r="7" fill="#000" stroke="#e0784f" stroke-width="2"/>
+      </svg>
+      <svg class="pic" viewBox="0 0 600 160" preserveAspectRatio="none" style="width:100%; height:100%">
+        <polyline points="20,140 24,20 60,140 580,140" fill="none" stroke="#55534f" stroke-width="2"/>
+      </svg>
+    </div>
+  </div>
+</div>
+
+<script>
+  // The kick's Hit, drawn by hand (not the engine's): a decaying sine that slows
+  function hit(svg) {
+    const [w, h] = svg.getAttribute('viewBox').split(' ').slice(2).map(Number);
+    const pts = [];
+    let ph = 0;
+    for (let i = 0; i <= 400; i++) {
+      const u = i / 400;
+      ph += (6 + 40 * Math.exp(-u * 8)) / 400 * 6.28;
+      const a = Math.exp(-u * 5) * (u < 0.01 ? u / 0.01 : 1);
+      pts.push((u * w).toFixed(1) + ',' + (h / 2 - a * Math.sin(ph) * h * 0.4).toFixed(1));
+    }
+    svg.innerHTML = '<line x1="0" y1="' + h / 2 + '" x2="' + w + '" y2="' + h / 2 + '" stroke="#26262b"/>' +
+      '<polyline points="' + pts.join(' ') + '" fill="none" stroke="#3a9cc8" stroke-width="1.5" vector-effect="non-scaling-stroke"/>';
+  }
+  document.querySelectorAll('svg[data-hit]').forEach(hit);
+  // ?full=a, ?full=c: that screen alone in the whole window, at 1:1, the keys and pads of today's capture under it
+  const full = new URLSearchParams(location.search).get('full');
+  if (full) {
+    const screen = document.getElementById(full);
+    document.body.innerHTML = '';
+    document.body.style.cssText = 'margin:0; padding:0; width:1600px; height:1000px; position:relative; ' +
+      'background:url("v1-sound-now.png") 0 0 / 1600px 1000px';
+    screen.style.cssText += '; position:absolute; left:35px; top:35px; width:1400px; height:693px; border-radius:6px';
+    document.body.appendChild(screen);
+  }
+</script>
+</body>
+</html>

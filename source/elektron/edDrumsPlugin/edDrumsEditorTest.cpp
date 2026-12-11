@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <map>
 #include <set>
+#include <tuple>
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -214,26 +215,51 @@ namespace
 		check(_editor.soundPage().machinePage() == 1 && nameOf("t01_m9") == "FINE TUNE" && nameOf("t01_m1").isEmpty(),
 			"a click on 2: Machine 9-16, Machine 9 FINE TUNE, Machine 1 gone");
 		click(_editor, _editor.soundPage().machinePageArea(2).getCentre());
-		check(_editor.soundPage().machinePage() == 2 && nameOf("t01_m17") == "CUTOFF" && nameOf("t01_m23") == "off"
-			&& nameOf("t01_m24") == "off", "a click on 3: Machine 17 CUTOFF, 23 and 24 greyed");
+		check(_editor.soundPage().machinePage() == 2 && nameOf("t01_m17") == "CUTOFF" && nameOf("t01_m23").isEmpty()
+			&& nameOf("t01_m24").isEmpty(), "a click on 3: Machine 17 CUTOFF, 23 and 24 not shown");
 		put(choiceOf({Family::Machinedrum, 16}));
 		check(_editor.soundPage().machinePages() == 1 && _editor.soundPage().pages(0) == 2
 			&& _editor.soundPage().machinePage() == 1
-			&& nameOf("t01_note") == "PITCH", "ROUND KICK: its page and the voice's, the last shown, PITCH");
+			&& nameOf("t01_note").isEmpty(), "ROUND KICK: its page and the voice's, the last shown, no NOTE");
+		// Ticket 40: a Machinedrum voice plays no NOTE, shown as KEY where the filter's key track reads it
+		auto* key = _processor.parameter("t01_flt_key");
+		const float keyWas = key->getValue();
+		key->setValueNotifyingHost(key->convertTo0to1(64.0f));
+		_editor.tick();
+		check(nameOf("t01_note") == "KEY", "ROUND KICK, FILTER KEY 64: NOTE shown as KEY");
+		key->setValueNotifyingHost(keyWas);
+		_editor.tick();
 		click(_editor, _editor.soundPage().machinePageArea(0).getCentre());
 		check(_editor.soundPage().machinePage() == 0 && nameOf("t01_m1").isNotEmpty() && nameOf("t01_m9").isEmpty(),
 			"ROUND KICK: a click on 1, Machine 1-8 and no Machine 9");
+		// Its TUNE as the note it settles on (tuneNote: 34.79 at 64, 61 Hz, B1); GND-NS's, a noise, as its number
+		{
+			auto* tune = _processor.parameter("t01_m1");
+			const float tuneWas = tune->getValue();
+			tune->setValueNotifyingHost(tune->convertTo0to1(64.0f));
+			_editor.tick();
+			juce::String shown;
+			for(const auto& c : _editor.cells())
+				if(c.visible && c.parameter == tune)
+					shown = c.valueText(c.normalised());
+			check(shown == "B1", "ROUND KICK, TUNE 64: B1 (" + shown.toStdString() + ")");
+			put(choiceOf({Family::Machinedrum, 2}));
+			const auto noise = tune->getCurrentValueAsText();
+			check(noise == "64", "GND-NS, TUNE 64: 64 (" + noise.toStdString() + ")");
+			tune->setValueNotifyingHost(tuneWas);
+		}
 		put(choiceOf({Family::Sophie, 0}));
 		check(_editor.soundPage().machinePages() == 3 && nameOf("t01_m1") == "MODEL",
 			"HYPER FM: three pages, Machine 1 MODEL");
 		click(_editor, _editor.soundPage().machinePageArea(2).getCentre());
-		check(nameOf("t01_m20") == "KICK BODY" && nameOf("t01_m21") == "off", "HYPER FM: Machine 20 KICK BODY, 21 greyed");
+		check(nameOf("t01_m20") == "KICK BODY" && nameOf("t01_m21").isEmpty(),
+			"HYPER FM: Machine 20 KICK BODY, 21 not shown");
 		// The Sampler: two pages, its grain's on the second; GRAIN's segments in the head set Machine 9
 		put(_processor.samplerChoice());
 		click(_editor, _editor.soundPage().machinePageArea(1).getCentre());
 		check(_editor.soundPage().machinePages() == 2 && nameOf("t01_m9") == "GRAIN"
 			&& nameOf("t01_m12") == "OUTPUT LPF"
-			&& nameOf("t01_m13") == "off", "the Sampler: Machine 9 GRAIN, 12 OUTPUT LPF, 13 greyed");
+			&& nameOf("t01_m13").isEmpty(), "the Sampler: Machine 9 GRAIN, 12 OUTPUT LPF, 13 not shown");
 		auto* grain = _processor.parameter("t01_m9");
 		const auto grainIs = [&](const int _value) { return juce::roundToInt(grain->convertFrom0to1(grain->getValue())) == _value; };
 		click(_editor, _editor.soundPage().grainArea(1).getCentre());
@@ -244,7 +270,7 @@ namespace
 			"a click on CLEAN sets Machine 9 to its third's middle");
 		click(_editor, _editor.soundPage().machinePageArea(0).getCentre());	// Machine 1-8's page
 		check(nameOf("t01_m7") == "PLAY", "on CLEAN, Machine 7 is PLAY (" + nameOf("t01_m7").toStdString() + ")");
-		check(nameOf("t01_m2") == "off", "on CLEAN, Machine 2 is greyed (" + nameOf("t01_m2").toStdString() + ")");
+		check(nameOf("t01_m2").isEmpty(), "on CLEAN, Machine 2 is not shown (" + nameOf("t01_m2").toStdString() + ")");
 		click(_editor, _editor.soundPage().grainArea(0).getCentre());
 		check(grainIs(vintage::GrainValues[0]) && grain->getCurrentValueAsText() == "12-BIT",
 			"a click on 12-BIT sets it to its third's middle");
@@ -900,6 +926,87 @@ namespace
 		editor.tick();
 		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
 		check(!processor.live(), "LIVE: a second click turns it off");
+	}
+
+	// Ticket 40: Detail's step chosen (step 1 at first) shows the step playing, its green line over the frame's bottom
+	// edge, which hid it
+	void chosenStepPlays()
+	{
+		Processor processor;
+		Editor editor(processor);
+		editor.showPage(Editor::Page::Seq);
+		editor.showSeqTab(0);
+		editor.tick();
+		Transport transport;
+		processor.setPlayHead(&transport);
+		constexpr int Block = 256;
+		constexpr double Rate = 44100;
+		processor.prepareToPlay(Rate, Block);
+		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), Block);
+		juce::MidiBuffer midi;
+		for(int at = 0; at < 8 * Block && processor.playingStep(0) != 0; at += Block)
+		{
+			transport.quarters = at / (Rate / 2);
+			processor.processBlock(buffer, midi);
+		}
+		processor.setPlayHead(nullptr);
+		check(processor.playingStep(0) == 0, "step 1 plays");
+		editor.tick();
+		const auto shot = memorySnapshot(editor, editor.getLocalBounds());
+		const auto row = editor.seqPage().trigRowArea();
+		const int unit = juce::roundToInt(static_cast<float>(editor.getWidth()) / ui::UnitWidth);
+		int green = 0;
+		for(int y = row.getBottom(); y < row.getBottom() + 3 * unit; ++y)
+		{
+			for(int x = row.getX(); x < row.getX() + row.getWidth() / 16; ++x)
+			{
+				const auto c = shot.getPixelAt(x, y);
+				green += c.getGreen() > 150 && c.getRed() < 100;
+			}
+		}
+		check(green > row.getWidth() / 32, "step 1 chosen and playing shows its green line: "
+			+ juce::String(green) + " green pixels under it");
+	}
+
+	// Ticket 40, a pattern grown by a page: Detail's COPY takes the page of 16 steps shown, a page's light past the
+	// Track's length lengthens it to that page, PASTE puts the steps and their Locks there
+	void pageCopy()
+	{
+		Processor processor;
+		Editor editor(processor);
+		const int pattern = processor.currentPattern();
+		auto* freq = processor.parameter("t01_flt_freq");
+		const auto index = static_cast<uint16_t>(freq->getParameterIndex());
+		processor.editSequencer([&](Sequencer& _s)
+		{
+			auto& p = _s.editPattern(pattern);
+			p.clearTrack(0);
+			p.trackLength[0] = 16;
+			p.step(0, 2).trig = true;
+			p.step(0, 9).trig = true;
+			p.setLock(0, 9, index, 40.0f);
+			p.step(0, 20).trig = true;		// past the length, kept as it was
+		});
+		editor.showTrack(0);
+		editor.showPage(Editor::Page::Seq);
+		editor.showSeqTab(0);
+		editor.tick();
+		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Copy).getCentre());
+		click(editor, editor.stepPageLightArea(1).getCentre());
+		editor.tick();
+		const auto& p = processor.sequencer().pattern(pattern);
+		check(p.trackLength[0] == 32, "the light of 17-32 lengthens Track 1 to 32: " + juce::String(p.trackLength[0]));
+		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Paste).getCentre());
+		editor.tick();
+		const auto& q = processor.sequencer().pattern(pattern);
+		bool same = true;
+		for(int s = 0; s < 16; ++s)
+			same = same && q.step(0, 16 + s).trig == q.step(0, s).trig && q.step(0, 16 + s).lockCount
+				== q.step(0, s).lockCount;
+		const auto* locks = q.locks(0, 25);
+		check(same && locks && locks[0].parameter == index && locks[0].value == 40.0f && !q.step(0, 20).trig,
+			"PASTE puts steps 1-16 and their Locks on 17-32");
+		check(q.step(0, 2).trig && q.step(0, 9).lockCount == 1, "the page copied unchanged");
 	}
 
 	// PAT LEN back to zero: the automatic length, whose value a drag starts from
@@ -1562,6 +1669,8 @@ namespace
 		check(editor.getWidth() == Editor::Width && editor.getHeight() == Editor::Height, "the editor at 1920 x 1008");
 		lanesAsPlayed(_folder);
 		liveGestures();
+		chosenStepPlays();
+		pageCopy();
 		patternLengthAuto();
 
 		using S = Processor::Section;
@@ -1696,6 +1805,74 @@ namespace
 			band->setValueNotifyingHost(bandWas);
 			target->setValueNotifyingHost(aimed);
 			editor.tick();
+
+			// Ticket 40: the filter's TYPE on its first page; a type chosen, OFF and another type still chosen from it,
+			// the EQ's alike
+			{
+				const auto plainOf = [](const juce::RangedAudioParameter* _p)
+				{
+					return juce::roundToInt(_p->convertFrom0to1(_p->getValue()));
+				};
+				const auto choose = [&](const char* _id, const int _entry)
+				{
+					click(editor, editor.cellArea(_id).getCentre());
+					click(editor, editor.selectorItemArea(_entry).getCentre());
+					editor.tick();
+				};
+				auto* filter = processor.parameter("t01_flt_type");
+				const float filterWas = filter->getValue();
+				filter->setValueNotifyingHost(filter->convertTo0to1(1));
+				open(2);
+				editor.tick();
+				const bool first = !editor.cellArea("t01_flt_type").isEmpty();
+				// The list open as the redesign draws it: words on the screen's black, the current one underlined
+				click(editor, editor.cellArea("t01_flt_type").getCentre());
+				snapshot(editor, _folder.getChildFile("sound-selector.png"));
+				click(editor, editor.selectorItemArea(0).getCentre());
+				editor.tick();
+				// The Track's colours from the head line, chosen again as they were
+				click(editor, editor.soundPage().colourArea().getCentre());
+				snapshot(editor, _folder.getChildFile("sound-colour-selector.png"));
+				click(editor, editor.selectorItemArea(processor.trackColour(0)).getCentre());
+				editor.tick();
+				const int off = plainOf(filter);
+				choose("t01_flt_type", 3);
+				check(first && off == 0 && plainOf(filter) == 3, "FILTER's TYPE on its first page (" + juce::String(
+					first ? "yes" : "no") + "): MULTIMODE, then OFF (" + juce::String(off) + "), then STATE VAR ("
+					+ juce::String(plainOf(filter)) + ")");
+				band->setValueNotifyingHost(band->convertTo0to1(1));
+				open(4);
+				editor.tick();
+				choose("t01_band_type", 0);
+				const int bandOff = plainOf(band);
+				choose("t01_band_type", 3);
+				check(bandOff == 0 && plainOf(band) == 3, "EQ's TYPE: CUTS, then OFF (" + juce::String(bandOff)
+					+ "), then 3 BAND (" + juce::String(plainOf(band)) + ")");
+				// The same from the rows, a row's values set where they are shown: a list from its own menu, a value
+				// dragged, the section left closed
+				editor.showSoundRows(0);
+				editor.tick();
+				click(editor, editor.cellArea("t01_flt_type").getCentre());
+				snapshot(editor, _folder.getChildFile("sound-rows-selector.png"));
+				click(editor, editor.selectorItemArea(0).getCentre());
+				editor.tick();
+				const int rowFilter = plainOf(filter);
+				choose("t01_band_type", 1);
+				auto* reso = processor.parameter("t01_flt_res");
+				const float resoWas = reso->getValue();
+				drag(editor, editor.cellArea("t01_flt_res").getCentre(), {40, 0});
+				editor.tick();
+				const bool rows = !editor.cellArea("t01_flt_freq").isEmpty()
+					&& !editor.cellArea("t01_amp_on").isEmpty();
+				check(rowFilter == 0 && plainOf(band) == 1 && reso->getValue() > resoWas && rows, "the rows: FILTER's "
+					"TYPE OFF (" + juce::String(rowFilter) + "), EQ's CUTS (" + juce::String(plainOf(band)) + "), RESO "
+					"dragged up, the rows still shown");
+				reso->setValueNotifyingHost(resoWas);
+				editor.showSoundSection(4, 0);
+				filter->setValueNotifyingHost(filterWas);
+				band->setValueNotifyingHost(bandWas);
+				editor.tick();
+			}
 
 			// Ticket 34: LFO 1's TARGET lists LFO 2 DEPTH last, which hides ON TRACK; LFO 2's list stops before it
 			{
@@ -1962,10 +2139,14 @@ namespace
 			check(!editor.renameField().isVisible() && renamed != library.entries().end()
 				&& renamed->file.getFileName() == "hh closed.wav" && renamed->file.existsAsFile(),
 				"RENAME names the first row's sample, no file renamed");
-			// LOAD ON TRACK, at the card's foot
+			// LOAD ON TRACK, at the card's foot; then ON TRACK 1, a state
+			snapshot(editor, _folder.getChildFile("browse-sample-load.png"));
 			click(editor, editor.browsePage().buttonArea(B::Load).getCentre());
 			check(processor.sampleName(0) == "hh closed.wav", "LOAD ON TRACK loads " + processor.sampleName(0));
 			snapshot(editor, _folder.getChildFile("browse-samples.png"));
+			click(editor, editor.browsePage().buttonArea(B::Type).getCentre());
+			snapshot(editor, _folder.getChildFile("browse-type-selector.png"));
+			click(editor, editor.browsePage().backArea().getCentre());	// beside the list: it closes, nothing else
 
 			// A Rytm sound (ticket 21 of the v2 map) dropped on the SAMPLE LAYER block: its SAMPLE page as the
 			// layer's values, its end the Rytm's, Browse chosen for its sample, which a double-click loads on the layer
@@ -2015,6 +2196,8 @@ namespace
 				const auto other = temp.getChildFile("edDrumsNotRytm.syx");
 				other.replaceWithData("\xF0\x43\x00\xF7", 4);
 				editor.filesDropped({other.getFullPathName()}, at.x, at.y);
+				// What failed, red, in the foot line
+				snapshot(editor, _folder.getChildFile("sound-toast-error.png"));
 				check(processor.sampleName(layer) == "kick_01.wav" && value("layer_tune") == 71
 					&& editor.page() == Editor::Page::Sound, "a .syx not a Rytm sound changes the layer");
 				syx.deleteFile();
@@ -2278,6 +2461,12 @@ namespace
 			check(library.sources().size() == 1 && samples.getChildFile("kick_01.wav").existsAsFile(),
 				"REMOVE SOURCE on the linked folder: it leaves, its files on the disk");
 			snapshot(editor, _folder.getChildFile("browse-locker.png"));
+			// FOR TRACK n in the header: the Tracks in its place, one chosen the Track shown, where loads go
+			click(editor, editor.browsePage().targetArea().getCentre());
+			snapshot(editor, _folder.getChildFile("browse-target-selector.png"));
+			click(editor, editor.selectorItemArea(2).getCentre());
+			check(editor.track() == 2, "FOR TRACK: Track 3 chosen shows it, " + juce::String(editor.track() + 1));
+			editor.showTrack(0);
 		}
 
 		// Ticket 19: Kits' LOAD AT ITS START gives the pattern playing the Slot selected; Browse's KITS lists the Bank, a
@@ -2296,6 +2485,10 @@ namespace
 			level->setValueNotifyingHost(level->convertTo0to1(33));
 			check(processor.saveTrackSound(0, "Low kick").existsAsFile(), "a Track sound saved");
 			level->setValueNotifyingHost(level->convertTo0to1(100));
+			editor.tick();
+			click(editor, editor.kitsPage().actionArea(KitsPage::KitSoundLoad).getCentre());
+			snapshot(editor, _folder.getChildFile("kits-sound-selector.png"));
+			click(editor, editor.kitsPage().backArea().getCentre());	// beside the list: it closes, nothing else
 			editor.showPage(Editor::Page::Browse);
 			click(editor, editor.browsePage().treeArea(0).getCentre());
 			editor.tick();
@@ -2374,6 +2567,23 @@ namespace
 			processor.setSophieSound(0, 13);
 			editor.showMachinePage(0);
 			snapshot(editor, _folder.getChildFile("sound-sophie.png"));
+			// Its sounds in the drawing's place, the one playing chosen again; CHOKES in its cell's place
+			click(editor, editor.soundPage().voiceArea().getCentre());
+			snapshot(editor, _folder.getChildFile("sound-sophie-selector.png"));
+			click(editor, editor.selectorItemArea(13).getCentre());
+			// The voice's own values (PITCH, CHOKES) on the page after the machine's
+			for(int page = 0; page < editor.soundPage().pages(0); ++page)
+			{
+				editor.showSoundSection(0, page);
+				editor.tick();
+				if(editor.cellArea("t01_chokes").isEmpty())
+					continue;
+				click(editor, editor.cellArea("t01_chokes").getCentre());
+				snapshot(editor, _folder.getChildFile("sound-chokes-selector.png"));
+				click(editor, editor.soundPage().colourArea().getCentre());	// beside the list: it closes
+				break;
+			}
+			editor.showMachinePage(0);
 			editor.showMachinePage(2);
 			ampOn->setValueNotifyingHost(0.0f);
 			snapshot(editor, _folder.getChildFile("sound-sophie-p3.png"));
@@ -2456,6 +2666,9 @@ namespace
 					check(processor.slices(0).count == 2 && near(1, 0.6), "SLICE: a mark dragged does not follow");
 					editor.tick();
 					snapshot(editor, _folder.getChildFile("sound-slice.png"));
+				click(editor, editor.soundPage().sliceGridArea().getCentre());
+				snapshot(editor, _folder.getChildFile("sound-grid-selector.png"));
+				click(editor, editor.soundPage().colourArea().getCentre());	// beside the list: it closes
 					doubleClick(editor, at(0.25));
 					check(processor.slices(0).count == 1 && near(0, 0.6),
 						"SLICE: a double click does not take its mark");
@@ -2548,7 +2761,7 @@ namespace
 
 		// Ticket 39: PITCH. On BD MODERN, which plays its NOTE at TUNE 88, TUNE is hidden and PITCH shows NOTE plus TUNE's
 		// distance from 88; a click on PITCH puts TUNE back at 88 and NOTE at the pitch shown. On ROUND KICK, a
-		// Machinedrum machine, TUNE stays and PITCH is NOTE
+		// Machinedrum machine, TUNE stays and NOTE, which plays nothing of it, is not shown (ticket 40)
 		{
 			auto* machine = processor.parameter("t01_machine");
 			auto* tune = processor.parameter("t01_m1");
@@ -2590,9 +2803,55 @@ namespace
 			const auto pitchShown = pitchText();
 			editor.showMachinePage(0);
 			editor.tick();
-			check(!editor.cellArea("t01_m1").isEmpty() && pitchShown == "C3", "ROUND KICK: TUNE shown, PITCH is NOTE");
+			check(!editor.cellArea("t01_m1").isEmpty() && pitchShown.isEmpty(), "ROUND KICK: TUNE shown, NOTE not");
+			// Ticket 40: SOPHIE's TUNE, its Machine 2, half a semitone a value, and a Syntakt analog kick's are hidden
+			// too. SOPHIE at TUNE 71 (3.5 semitones) shows E4 over C4; a click leaves the half semitone in TUNE, 63,
+			// and NOTE E4
+			auto* tune2 = processor.parameter("t01_m2");
+			const float tune2Was = tune2->getValue();
+			const auto pitchOn = [&](const Machine& _m, juce::RangedAudioParameter* _tune, const float _value,
+				const juce::String& _cell)
+			{
+				machine->setValueNotifyingHost(machine->convertTo0to1(indexOf(_m)));
+				_tune->setValueNotifyingHost(_tune->convertTo0to1(_value));
+				note->setValueNotifyingHost(note->convertTo0to1(60.0f));
+				editor.showMachinePage(0);
+				editor.tick();
+				const bool hidden = editor.cellArea(_cell).isEmpty();
+				editor.showSoundSection(0, editor.soundPage().machinePages());
+				editor.tick();
+				const auto before = pitchText();
+				click(editor, editor.cellArea("t01_note").getCentre());
+				editor.tick();
+				return std::make_tuple(hidden, before, pitchText());
+			};
+			{
+				const auto [hidden, before, after] = pitchOn({Family::Sophie, 0}, tune2, 71.0f, "t01_m2");
+				check(hidden && before == "E4" && after == "E4" && plain(tune2) == 63 && plain(note) == 64,
+					"FUSE, TUNE 71: TUNE hidden, PITCH E4 (" + before + "); a click: TUNE 63, NOTE E4 (TUNE "
+					+ juce::String(plain(tune2)) + ", NOTE " + juce::String(plain(note)) + ", PITCH " + after + ")");
+			}
+			// SOPHIE plays 24 semitones about C4 at most: TUNE 127 (31.5) shows C6; a click puts TUNE at 64 and NOTE at
+			// C6, and a drag up stops there
+			{
+				const auto [hidden, before, after] = pitchOn({Family::Sophie, 0}, tune2, 127.0f, "t01_m2");
+				drag(editor, editor.cellArea("t01_note").getCentre(), {300, 0});
+				editor.tick();
+				check(hidden && before == "C6" && after == "C6" && plain(tune2) == 64 && plain(note) == 84
+					&& pitchText() == "C6", "FUSE, TUNE 127: PITCH C6 (" + before + "); a click, a drag up: TUNE 64, "
+					"NOTE C6 (TUNE " + juce::String(plain(tune2)) + ", NOTE " + juce::String(plain(note)) + ", PITCH "
+					+ pitchText() + ")");
+			}
+			{
+				const auto [hidden, before, after] = pitchOn({Family::SyntaktAnalog, 0}, tune, 70.0f, "t01_m1");
+				check(hidden && before == "F#4" && after == "F#4" && plain(tune) == 64 && plain(note) == 66,
+					"analog KICK HARD, TUNE 70: TUNE hidden, PITCH F#4 (" + before + "); a click: TUNE 64, NOTE F#4 "
+					"(TUNE " + juce::String(plain(tune)) + ", NOTE " + juce::String(plain(note)) + ", PITCH " + after
+					+ ")");
+			}
 			machine->setValueNotifyingHost(machineWas);
 			tune->setValueNotifyingHost(tuneWas);
+			tune2->setValueNotifyingHost(tune2Was);
 			note->setValueNotifyingHost(noteWas);
 			editor.tick();
 		}
@@ -2611,7 +2870,12 @@ namespace
 			editor.showPage(Editor::Page::Seq);
 			editor.showSeqTab(1);
 			click(editor, editor.seqPage().overviewNumberArea(2).getCentre());
+			snapshot(editor, _folder.getChildFile("seq-colour-selector.png"));
 			click(editor, editor.selectorItemArea(6).getCentre());
+			// LENGTH's list dropped from its field, closed by a click beside it (on the list open, LIVE is outside)
+			click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::PatLength).getCentre());
+			snapshot(editor, _folder.getChildFile("seq-length-selector.png"));
+			click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
 			check(processor.trackColour(2) == 6, "Overview's number 3, then the seventh entry: Track 3 BLUE, "
 				+ juce::String(processor.trackColour(2)));
 			snapshot(editor, _folder.getChildFile("seq-overview-colours.png"));
@@ -2623,9 +2887,22 @@ namespace
 		}
 		editor.showMenu(true);
 		snapshot(editor, _folder.getChildFile("menu.png"));
+		{
+			// SIZE's list in its place, closed by a click beside it
+			click(editor, editor.menuSizeArea().getCentre());
+			snapshot(editor, _folder.getChildFile("menu-size-selector.png"));
+			click(editor, editor.cellArea("tempo").getCentre());
+		}
 		editor.showMenu(false);
 		editor.showPage(Editor::Page::Seq);
 		snapshot(editor, _folder.getChildFile("seq.png"));
+		// The step's NOTE and CONDITION lists in their fields' places, each closed by a click beside it
+		click(editor, editor.seqPage().stepFieldArea(0).getCentre());
+		snapshot(editor, _folder.getChildFile("seq-note-selector.png"));
+		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
+		click(editor, editor.seqPage().stepFieldArea(2).getCentre());
+		snapshot(editor, _folder.getChildFile("seq-condition-selector.png"));
+		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
 		// Seq's lanes after u.html's variant 2: empty lanes open + LOCK's menu; the menu lists every parameter that takes a
 		// Lock, one with a lane greyed and inert, and a press beside it shuts it; past five lanes LANES turns the page; a
 		// lane's X asks again where it holds Locks, any other press disarms it
@@ -2912,8 +3189,8 @@ namespace
 			check(branded.isEmpty() && drawn.contains("Locker") && drawn.contains("add folder")
 				&& drawn.contains("import pack"), "Browse and the Menu: " + juce::String(drawn.size())
 				+ " texts drawn, none names a brand" + (branded.isEmpty() ? juce::String() : ": " + branded.joinIntoString(" | ")));
-			check(menu.contains("WINDOW") && menu.contains("AUDIO") && !menu.contains("ELEKTRON CONTENT")
-				&& !menu.contains("IMPORT MY CONTENT"), "the Menu: WINDOW and AUDIO, no ELEKTRON CONTENT block");
+			check(menu.contains("window") && menu.contains("audio") && !menu.contains("ELEKTRON CONTENT", true)
+				&& !menu.contains("IMPORT MY CONTENT", true), "the Menu: window and audio, no ELEKTRON CONTENT block");
 		}
 		// Ticket 27: the names the list, the host and the editor show
 		machineNames(processor);

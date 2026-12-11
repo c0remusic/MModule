@@ -16,7 +16,7 @@ namespace elektron::drums
 	{
 	public:
 		// Detail: + LOCK, LANES (the lanes' page, past five), LIVE and the trig row's modes, PAT LENGTH
-		enum class SeqButton { AddLock, Lanes, Live, Vel, Accent, Slide, PatLength };
+		enum class SeqButton { AddLock, Lanes, Live, Vel, Accent, Slide, PatLength, Copy, Paste };
 		// Patterns: "+", EMPTY, PLAY, MIDI EXPORT, REQUEST
 		enum class PatternButton { Add, Empty, Play, MidiExport, Request };
 		using LaneStep = Locks::LaneStep;
@@ -54,6 +54,7 @@ namespace elektron::drums
 		// menu is open, the lanes, their page
 		juce::Rectangle<int> seqButtonArea(SeqButton _button) const;
 		juce::Rectangle<int> trigRowArea() const;
+		juce::Rectangle<int> stepFieldArea(int _field) const;	// Detail: the chosen step's field (note, length...)
 		juce::Rectangle<int> laneArea(int _row) const;
 		juce::Rectangle<int> laneDeleteArea(int _row) const;
 		juce::Rectangle<int> lockMenuArea(int _parameter) const;
@@ -118,6 +119,9 @@ namespace elektron::drums
 		int m_lockScroll = 0;				// the first lane shown, a multiple of five
 		bool m_lockMenu = false;			// + LOCK's menu open
 		std::unique_ptr<Pattern> m_trackClipboard;
+		// Detail's COPY: the pattern with the page of 16 steps it took, of its Track
+		std::unique_ptr<Pattern> m_pageClipboard;
+		int m_pageTrack = 0, m_pageCopied = 0;
 		// Overview and Patterns: the tab, Overview's page of 32 steps, the pattern chosen, the chain's page; the
 		// clipboards of a pattern and of a step with its Locks; what a Patterns drag carries (a pattern, or a chain
 		// entry as -1 - its index)

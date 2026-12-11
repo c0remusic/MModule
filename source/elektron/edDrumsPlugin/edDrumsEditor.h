@@ -77,10 +77,11 @@ namespace elektron::drums
 		int assigning() const override { return m_assign; }
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
-		// key's area in pixels
+		// key's area in pixels; a step page's light (0 for 1-16)
 		const std::vector<ui::Cell>& cells() const { return m_cells; }
 		juce::Rectangle<int> cellArea(const juce::String& _parameterId) const;
 		juce::Rectangle<int> stepKeyArea(int _key) const;
+		juce::Rectangle<int> stepPageLightArea(int _page) const;
 		// The deck's activity lights (concept B): 0 OUT 1-15, sound on any Out; 1 MAIN, sound on Main; 2 MIDI, a note
 		// from the host lately. USB and ACTIVE stay lit while the plug-in runs
 		bool activityLight(int _light) const;
@@ -98,6 +99,7 @@ namespace elektron::drums
 		juce::TextEditor& searchField() { return m_search; }
 		juce::TextEditor& renameField() { return m_rename; }
 		juce::Rectangle<int> selectorItemArea(int _item) const;
+		juce::Rectangle<int> menuSizeArea() const;	// the Menu's SIZE, its list's field
 		// The step of the Track shown whose sample Lock Browse chooses, -1 for none: a click on a step of the SAMPLE
 		// lane opens Browse on the Locker's samples, where the pointer over a row auditions it and a double-click or
 		// LOCK ON STEP locks it there, then shows Seq again; another page, or another Track, gives it up
@@ -134,7 +136,10 @@ namespace elektron::drums
 		void filesDropped(const juce::StringArray& _files, int _x, int _y) override;
 
 	private:
-		// A list opened under a cell: eight entries a column; a choice closes it, unless it stays (Chokes)
+		// A list opened where it was clicked: up to eight entries a column (twelve in place); a choice closes it,
+		// unless it stays (Chokes). A list in place takes the place of what it chooses: its name where the page writes
+		// it, the entries under it from where the value starts, its black over the value. Any other: its current entry
+		// over what was clicked
 		struct Selector
 		{
 			bool open = false;
@@ -142,10 +147,25 @@ namespace elektron::drums
 			std::function<bool(int)> current;
 			std::function<void(int)> choose;
 			std::function<bool(int)> disabled;
+			// Where the entries' text starts; a cell's: its name's baseline, else the current's top
 			float x = 0, y = 0;
 			bool stays = false;
 			std::vector<juce::Colour> swatches;	// a swatch before each entry where given (COLOR)
+			// A cell's list (ticket 40): the cell, its name, where the cell writes it and at which size
+			juce::Rectangle<float> cell;
+			juce::String title;
+			float titleX = 0;
+			int titlePx = 12;
 		};
+		// Where a list's entries go: their box, a column's width and its entries, the black under them all
+		struct SelectorLayout
+		{
+			juce::Rectangle<float> box, back;
+			float column = 0;
+			int rows = 8;
+			juce::Rectangle<float> entry(int _i) const;
+		};
+		SelectorLayout selectorLayout() const;
 
 		// A block's title line: a rule in its hue, its name; rank 0 a block, 1 the page's first, 2 one that matters less
 		struct Block
@@ -214,7 +234,6 @@ namespace elektron::drums
 		// A block: its title line, and a press anywhere in its _h mm gives it the focus
 		void block(float _x, float _y, float _w, const juce::String& _section, const juce::String& _title,
 			const ui::Hue& _hue, float _h = 68, int _rank = 0);
-		juce::Rectangle<float> selectorBox(float& _columnWidth) const;
 
 		// A cell's gestures
 		void cellDown(const ui::Cell& _cell);
@@ -287,7 +306,7 @@ namespace elektron::drums
 		void editPattern(const std::function<void(Pattern&)>& _edit) override;
 		void toggleTrig(int _track, int _step) override;
 		int trackLength(int _track) const;
-		void toast(const juce::String& _text) override;
+		void toast(const juce::String& _text, bool _error = false) override;
 		// PageHost's list: openSelector's, without its options
 		void select(float _x, float _y, const juce::StringArray& _items, std::function<bool(int)> _current,
 			std::function<void(int)> _choose) override;
@@ -295,6 +314,8 @@ namespace elektron::drums
 		void openSelector(float _x, float _y, const juce::StringArray& _items, std::function<bool(int)> _current,
 			std::function<void(int)> _choose, std::function<bool(int)> _disabled = {}, bool _stays = false,
 			std::vector<juce::Colour> _swatches = {});
+		void selectInPlace(const juce::String& _title, float _x, float _baseline, int _px,
+			juce::Rectangle<float> _area) override;
 		// The colours' list for Track _track, opened at _x, _y as openSelector's
 		void chooseColour(int _track, float _x, float _y) override;
 		// _track a sample slot, as Processor's: a Track's, or its layer's (Processor::layerSlot)
@@ -358,6 +379,7 @@ namespace elektron::drums
 		BrowsePage m_browse{*this};
 		juce::String m_toast;
 		double m_toastUntil = 0;
+		bool m_toastError = false;
 		MasterPage m_master{*this};
 		SeqPage m_seq{*this};
 		// The six in Page's order: the one shown is m_pages[m_page]

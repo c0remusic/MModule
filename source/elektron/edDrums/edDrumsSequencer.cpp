@@ -151,6 +151,23 @@ namespace elektron::drums
 		compact();
 	}
 
+	void Pattern::copyStepsFrom(const Pattern& _from, const int _fromTrack, const int _fromIndex, const int _toTrack,
+		const int _toIndex, const int _count)
+	{
+		const auto source = _from.m_steps[_fromTrack];
+		const std::vector<Lock> sourceLocks = _from.m_locks;
+		for(int i = 0; i < _count; ++i)
+		{
+			Step& s = m_steps[_toTrack][_toIndex + i];
+			s = source[_fromIndex + i];
+			const uint32_t first = s.lockFirst;
+			s.lockFirst = static_cast<uint32_t>(m_locks.size());
+			for(uint32_t l = 0; l < s.lockCount; ++l)
+				m_locks.push_back(sourceLocks[first + l]);
+		}
+		compact();
+	}
+
 	// Rebuilds the pool from the steps that use it
 	void Pattern::compact()
 	{

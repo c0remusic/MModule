@@ -648,7 +648,9 @@ namespace elektron::drums
 		place(_lane, FilterPlace, s.filter.type == FilterType::Syntakt && m_other[i] ? SyntaktOtherFilter
 			: static_cast<int>(s.filter.type));
 
-		if(s.amp.on && m_syntakt)
+		// Every family's: a Machinedrum or house voice keeps its own envelope under it (ticket 40 of the v2 map,
+		// 2026-12-09)
+		if(s.amp.on)
 		{
 			m_amp.set(_lane, s.amp.attack, s.amp.hold, s.amp.decay, s.amp.sustain, s.amp.release, s.amp.adsr);
 			m_ampLanes |= bit;
@@ -716,11 +718,11 @@ namespace elektron::drums
 		if(!(m_live & bit))
 			clearStages(_lane);
 		m_trig[i] = true;
+		if(m_ampLanes & bit)
+			m_amp.trig(_lane);
 		if(m_syntakt)
 		{
 			syntaktFilter(_lane).trig(_lane);
-			if(m_ampLanes & bit)
-				m_amp.trig(_lane);
 			m_resetNext |= bit;
 		}
 		else

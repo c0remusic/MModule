@@ -124,6 +124,10 @@ namespace elektron::drums
 		void clearTrack(int _track);
 		void clear();
 		void copyTrackFrom(const Pattern& _from, int _fromTrack, int _toTrack);
+		// _count steps of _from's _fromTrack from _fromIndex over this one's _toTrack from _toIndex, each with its
+		// Locks, the Locks they replace dropped from the pool
+		void copyStepsFrom(const Pattern& _from, int _fromTrack, int _fromIndex, int _toTrack, int _toIndex,
+			int _count);
 
 	private:
 		void compact();

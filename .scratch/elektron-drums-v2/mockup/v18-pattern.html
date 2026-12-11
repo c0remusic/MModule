@@ -1,0 +1,1361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>v17 — Track page against the five criteria</title>
+<style>
+	/* The screen in its own units (1 px = 1 unit = 1/3 mm), as the editor's sx() and sy() count them */
+	body { margin: 0; background: #1a1a1a; display: flex; justify-content: center; padding: 24px;
+		font-family: "Barlow", "Barlow Semi Condensed", "Arial Narrow", sans-serif; }
+	#screen { position: relative; width: 1600px; height: 840px; background: #000; overflow: hidden; color: #F2F2EE; }
+	.t { position: absolute; white-space: nowrap; line-height: 1; }
+	.ink { color: #F2F2EE; } .mid { color: #8C8C88; } .low { color: #4A4A48; }
+	.box { position: absolute; background: #F2F2EE; color: #000; font-size: 12px; font-weight: 600;
+		text-align: center; line-height: 16px; height: 16px; width: 22px; }
+	.bar { position: absolute; width: 4px; border-radius: 1px; }
+	svg { position: absolute; overflow: visible; }
+	.hair { position: absolute; height: 1px; background: #262625; }
+	.dot { position: absolute; }
+	.ul { text-decoration: underline; text-underline-offset: 3px; }
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<script>
+// Painter::icon (edDrumsEditorPages.cpp) in SVG, in screen units (the editor's millimetres x 3): its lines grey at
+// 1.8 units and 60 %, its position in colour at 2.2 units, its dots in colour. _v is the value, 0 to 1
+function iconSvg(_icon, _s, _v, _colour)
+{
+	const s = _s, x0 = 0, y0 = 0, c = s / 2, b = s, v = Math.min(1, Math.max(0, _v)), pi = Math.PI;
+	const lines = [], hi = [], dots = [];
+	const curve = (n, f) => Array.from({length: n + 1}, (_, i) => f(i / n));
+	const head = (p, share) => p.slice(0, Math.min(p.length, Math.max(2, Math.round(share * p.length))));
+	const adsr = stage =>
+	{
+		const p = [[x0, b], [.15 * s, .1 * s], [.35 * s, .1 * s], [.6 * s, .55 * s], [.82 * s, .55 * s], [s, b]];
+		lines.push(p);
+		hi.push([p[stage], p[stage + 1]]);
+	};
+	const arcAround = (r, share) => curve(30, t =>
+	{
+		const a = -pi * 1.25 + t * share * pi * 1.5;
+		return [s / 2 + Math.cos(a) * r, c + Math.sin(a) * r];
+	});
+	switch(_icon)
+	{
+	case 'Tune':
+	{
+		const n = 1 + v * 4;
+		lines.push(curve(60, t => [t * s, c - Math.sin(t * n * 2 * pi) * s * .32]));
+		hi.push(curve(30, t => [t * s * .5, c - Math.sin(t * .5 * n * 2 * pi) * s * .32]));
+		break;
+	}
+	case 'Attack': adsr(0); break;
+	case 'Hold': adsr(1); break;
+	case 'Decay': adsr(2); break;
+	case 'Sustain': adsr(3); break;
+	case 'Release': adsr(4); break;
+	case 'Delay':
+		lines.push([[0, b], [s, b]]);
+		hi.push([[0, b], [.3 * s, b]]);
+		lines.push([[.3 * s, b], [.45 * s, .1 * s], [s, .1 * s]]);
+		break;
+	case 'Cutoff':
+	case 'HighPass':
+	{
+		const k = .15 + v * .7, low = _icon === 'Cutoff';
+		lines.push(curve(40, t =>
+		{
+			const fall = low ? (t > k ? (t - k) * 2.2 * s : 0) : (t < k ? (k - t) * 2.2 * s : 0);
+			return [t * s, Math.min(b, .2 * s + fall)];
+		}));
+		dots.push([k * s, .2 * s, 2.5]);
+		if(low)
+			hi.push([[0, .2 * s], [k * s, .2 * s]]);
+		break;
+	}
+	case 'Reso':
+	{
+		const f = t => [t * s, b - .2 * s - (.25 + v * .5) * s * Math.exp(-(t - .5) * (t - .5) / .01)];
+		lines.push(curve(40, f));
+		hi.push(curve(20, t => f(.4 + t * .2)));
+		break;
+	}
+	case 'Band':
+	{
+		const gain = (v - .5) * 1.2;
+		lines.push([[0, c], [s, c]]);
+		hi.push(curve(40, t => [t * s, c - gain * s * Math.exp(-(t - .5) * (t - .5) / .02)]));
+		break;
+	}
+	case 'Depth':
+		lines.push([[s / 2, 0], [s / 2, b]]);
+		hi.push([[s / 2, c], [s / 2, c - (v - .5) * s]]);
+		dots.push([s / 2, c - (v - .5) * s, 2.5]);
+		break;
+	case 'Bit':
+	{
+		const n = 2 + Math.round(v * 6), p = [];
+		for(let i = 0; i < n; ++i)
+		{
+			p.push([i * s / n, b - i * s / n]);
+			p.push([(i + 1) * s / n, b - i * s / n]);
+		}
+		hi.push(p);
+		break;
+	}
+	case 'Wave':
+		lines.push(curve(60, t => [t * s, c - Math.sin(t * 22) * Math.exp(-2.5 * t) * s * .35]));
+		hi.push([[v * s, 0], [v * s, b]]);
+		break;
+	case 'Level':
+		lines.push([[0, b], [s, b], [s, 0], [0, b]]);
+		hi.push([[0, b], [v * s, b - v * s], [v * s, b]]);
+		break;
+	case 'Pan':
+	{
+		const a = -pi / 2 + (v - .5) * pi, oy = b - .1 * s;
+		lines.push(curve(30, t => [s / 2 + Math.cos(pi + t * pi) * s * .45, oy + Math.sin(pi + t * pi) * s * .45]));
+		hi.push([[s / 2, oy], [s / 2 + Math.cos(a) * s * .45, oy + Math.sin(a) * s * .45]]);
+		dots.push([s / 2, oy, 2.5]);
+		break;
+	}
+	case 'Drive':
+		lines.push(curve(40, t => [t * s, c - Math.tanh((t - .5) * (2 + v * 10)) * s * .4]));
+		break;
+	case 'Echo':
+		for(let i = 0; i < 5; ++i)
+		{
+			const xx = (.1 + i * .2) * s, hh = s * .8 * Math.pow(.65, i);
+			(v > 0 && i / 5 < v ? hi : lines).push([[xx, b], [xx, b - hh]]);
+		}
+		break;
+	case 'Verb':
+	{
+		lines.push([[.1 * s, b], [.1 * s, .1 * s]]);
+		const p = curve(40, t => [(.1 + t * .85) * s, b - .9 * s * Math.exp(-4 * t) * (.75 + .25 * Math.sin(t * 90))]);
+		lines.push(p);
+		if(v > 0)
+			hi.push(head(p, v));
+		break;
+	}
+	case 'Chorus':
+	{
+		const a = curve(40, t => [t * s, c - Math.sin(t * pi * 3) * s * .28]);
+		lines.push(a);
+		lines.push(curve(40, t => [t * s, c - Math.sin(t * pi * 3 + .9) * s * .28]));
+		if(v > 0)
+			hi.push(head(a, v));
+		break;
+	}
+	case 'Phaser':
+	{
+		const p = curve(60, t => [t * s, .25 * s + s * .55 * (Math.exp(-(t - .3) * (t - .3) / .003)
+			+ Math.exp(-(t - .7) * (t - .7) / .003))]);
+		lines.push(p);
+		if(v > 0)
+			hi.push(head(p, v));
+		break;
+	}
+	case 'Shape':
+		lines.push([[0, c], [s * .25, .15 * s], [s * .75, b - .15 * s], [s, c]]);
+		break;
+	case 'Choice':
+		lines.push(arcAround(s * .42, 1));
+		dots.push([s / 2, c, v > 0 ? 3 : 1.5]);
+		break;
+	}
+	const path = (p, colour, w) => `<polyline points="${p.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ')}"`
+		+ ` fill="none" stroke="${colour}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+	return lines.map(p => path(p, 'rgba(140,140,136,0.6)', 1.8)).join('')
+		+ hi.map(p => path(p, _colour, 2.2)).join('')
+		+ dots.map(d => `<circle cx="${d[0]}" cy="${d[1]}" r="${d[2] + 0.5}" fill="${_colour}"/>`).join('');
+}
+
+// Which drawing each value has on Sound's page (edDrumsEditorSound.cpp's add() calls), by section and name
+function iconOf(_section, _name)
+{
+	const byName = {
+		'tune': 'Tune', 'pitch': 'Tune', 'fine': 'Tune', 'rate': 'Tune', 'chokes': 'Choice', 'vel target': 'Choice',
+		'vel amt': 'Depth', 'repeat gap': 'Choice', 'play': 'Choice', 'start': 'Wave', 'length': 'Wave', 'loop': 'Wave',
+		'key track': _section === 'layer' ? 'Choice' : 'Depth', 'layer': 'Choice', 'level': 'Level', 'br': 'Bit',
+		'attack': 'Attack', 'hold': 'Hold', 'decay': 'Decay', 'sustain': 'Sustain', 'release': 'Release',
+		'offset': 'Delay', 'delay': _section === 'sends' ? 'Echo' : 'Delay', 'cutoff': 'Cutoff', 'reso': 'Reso',
+		'mode': 'Choice', 'type': 'Choice', 'env amt': 'Depth', 'env retrig': 'Choice', 'pan': 'Pan',
+		'accent': 'Level', 'amp env': 'Choice', 'low f': 'Tune', 'mid f': 'Tune', 'high f': 'Tune', 'low g': 'Band',
+		'mid g': 'Band', 'high g': 'Band', 'place': 'Choice', 'amount 1': 'Drive', 'amount 2': 'Drive',
+		'mix 1': 'Level', 'mix 2': 'Level', 'type 1': 'Choice', 'type 2': 'Choice', 'place 1': 'Choice',
+		'place 2': 'Choice', 'feel': 'Choice', 'trig mode': 'Choice', 'depth': 'Depth', 'on track': 'Choice',
+		'target': 'Cutoff', 'wave': 'Shape', 'sync': 'Choice', 'reverb': 'Verb', 'chorus': 'Chorus',
+		'phaser': 'Phaser', 'out': 'Choice'};
+	// A machine's own values (Machine 1-24) draw a level, as the rows do
+	if(_section === 'voice' && !['tune', 'pitch', 'chokes', 'vel target', 'vel amt', 'repeat gap'].includes(_name))
+		return 'Level';
+	return byName[_name] || 'Level';
+}
+
+// A value's position for its drawing, read from its text: a percentage, a MIDI value, else the middle; a choice
+// lit unless off or none
+function positionOf(_icon, _value)
+{
+	if(_icon === 'Choice')
+		return /^(off|none)$/.test(_value) ? 0 : 1;
+	if(_value.startsWith('-inf'))
+		return 0;
+	const n = parseFloat(_value);
+	if(isNaN(n))
+		return 0.5;
+	if(_value.endsWith('%'))
+		return n / 100;
+	if(_value.endsWith('dB'))
+		return Math.min(1, Math.max(0, (n + 24) / 48));
+	return Math.min(1, Math.max(0, n / 127));
+}
+</script>
+<script>
+const S = document.getElementById('screen');
+const text = (x, base, s, px, cls = 'ink', w = 500) =>
+{
+	const e = document.createElement('div');
+	e.className = 't ' + cls;
+	e.textContent = s;
+	e.style.fontSize = px + 'px';
+	e.style.fontWeight = w;
+	e.style.left = x + 'px';
+	e.style.top = (base - px * 0.86) + 'px';	// baseline to the box's top, Barlow's ascent
+	S.appendChild(e);
+	return e;
+};
+const el = (cls, x, y, w, h, bg) =>
+{
+	const e = document.createElement('div');
+	e.className = cls;
+	Object.assign(e.style, {left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px'});
+	if(bg) e.style.background = bg;
+	S.appendChild(e);
+	return e;
+};
+const svg = (x, y, w, h, inner) =>
+{
+	const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+	s.setAttribute('width', w); s.setAttribute('height', h);
+	s.style.left = x + 'px'; s.style.top = y + 'px';
+	s.innerHTML = inner;
+	S.appendChild(s);
+};
+
+// The voices to try the page on: the Sampler (9 values, 3 choices), OpenDrum's OPEN HH, the machine with the most
+// (Machine 1-23, edDrums' openDrum.c, 6 of them choices) and SOPHIE (Machine 1-20, sophieMachine.h, 3 choices). Each
+// is what Sound's VOICE shows for it (edDrumsEditorSound.cpp): its Machines, then PITCH, CHOKES, VEL TARGET, VEL AMT
+const voices = {
+	'Sampler': {sub: 'Sampler 12-bit', draw: 'hit', words: [['chokes', 'none'], ['vel target', 'none'], ['repeat gap', 'off']],
+		values: [['tune', '64'], ['decay', '64'], ['hold', '0'], ['bit crush', '64'], ['start', '64'], ['end', '64'],
+			['repeats', '64'], ['bits', '12'], ['companding', '64'], ['output lpf', '127'], ['pitch', 'C4'], ['vel amt', '0 %']]},
+	'Open HH': {sub: 'OpenDrum OPEN HH', draw: 'hit', words: [['open', 'off'], ['wave', 'sine'], ['mod1 wave', 'square'],
+		['mod2 wave', 'square'], ['filt type', 'lp'], ['click wave', 'click 1'], ['chokes', 'none'],
+		['vel target', 'none']],
+		values: [['tune', '64'], ['closed', '40'], ['open dec', '80'], ['mod1 freq', '52'], ['mod1 amt', '30'],
+			['filter', '90'], ['drive', '0'], ['fine', '0'], ['mod2 freq', '70'], ['mod2 amt', '20'], ['attack', '0'],
+			['dec slope', '64'], ['reso', '10'], ['filt drive', '0'], ['click', '0'], ['click freq', '64'],
+			['pwm', '64'], ['pitch', 'C4'], ['vel amt', '0 %']]},
+	'SOPHIE': {sub: 'SOPHIE kick', draw: 'hit', words: [['model', 'kick'], ['filter', 'lp'], ['fb mode', '1'],
+		['chokes', 'none'], ['vel target', 'none']],
+		values: [['tune', '64'], ['color', '64'], ['metal', '0'], ['feedback', '20'], ['sweep', '64'], ['decay', '64'],
+			['crush', '0'], ['drive', '10'], ['cutoff', '100'], ['reso', '0'], ['ring time', '0'], ['ring fdbk', '0'],
+			['ring mix', '0'], ['ring tone', '64'], ['metal dec', '40'], ['tail', '30'], ['body', '64'],
+			['pitch', 'C4'], ['vel amt', '0 %']]},
+};
+
+// v11: what turns is a value in the grid, what is chosen is a word at the left under its section's name, named as the
+// value is (a click opens its list in place), the section's kind first and alone (its machine, its sample, its type);
+// one grid of nine columns for every section; two sections of the same kind share a line, the second from column
+// five: DRIVE 1 and 2, LFO 1 and 2. Values in the thin numerals of the detail's large ones
+const sectionsOf = machine =>
+{
+	const v = voices[machine];
+	return [
+		{name: 'voice', hue: '#2F7BFF', draw: v.draw, words: [[v.sub], ...v.words], values: v.values},
+		{name: 'layer', hue: '#19C8E0', words: [['hh closed.wav'], ['play', 'fwd'], ['key track', 'off'],
+			['layer', 'on']], values: [
+			['tune', '+7 st'], ['fine', '+31.3 ct'], ['start', '25.2 %'], ['length', '49.6 %'], ['loop', '0 %'],
+			['level', '100'], ['br', '0'], ['attack', '0'], ['hold', '0'], ['decay', '99'], ['offset', '0 ms']]},
+		{name: 'filter', hue: '#FF6A1A', draw: 'filter', words: [['multimode'], ['env retrig', 'on']],
+			values: [['cutoff', '67'], ['reso', '0'], ['morph', '64'], ['key track', '0'], ['env amt', '0'], ['delay', '0 ms'],
+			['attack', '0'], ['decay', '64'], ['sustain', '0'], ['release', '0']]},
+		{name: 'amp', hue: '#FF3B47', words: [['ahd'], ['amp env', 'on']], values: [
+			['level', '-4.2 dB'], ['pan', 'c'], ['accent', '+0.1 dB'], ['attack', '0 ms'], ['hold', '0'], ['decay', '99']]},
+		{name: 'eq', hue: '#FFD21F', words: [['3 band'], ['place', 'pre']], values: [
+			['low f', '0'], ['mid f', '0'], ['high f', '0'], ['low g', '+18.0 dB'], ['mid g', '-18.3 dB', false, '#9B7BFF'],
+			['high g', '-18.3 dB']]},
+		[{name: 'drive 1', hue: '#E040FB', words: [['saturate'], ['place', 'post']], values: [
+			['amount', '-16.3 dB'], ['mix', '100 %']]},
+		 {name: 'drive 2', hue: '#E040FB', off: true, words: [['off'], ['place', 'pre']], values: [
+			['amount', '0'], ['mix', '100 %']]}],
+		{name: 'sends', hue: '#19D46E', words: [['out', 'main']], values: [
+			['delay', '-inf dB'], ['reverb', '-inf dB'], ['chorus', '-inf dB'], ['phaser', '-inf dB']]},
+		[{name: 'lfo 1', hue: '#9B7BFF', assign: true, words: [['wave', 'tri'], ['sync', 'on'], ['trig', 'free'],
+			['feel', 'straight'], ['on track', 'own']], values: [['rate', '1/4'], ['depth', '40 %'], ['target', 'mid g']]},
+		 {name: 'lfo 2', hue: '#FF5FA2', assign: true, off: true, words: [['wave', 'tri'], ['sync', 'on'],
+			['trig', 'free'], ['feel', 'straight'], ['on track', 'own']], values: [['rate', '1/4'], ['depth', '0 %'],
+			['target', 'none']]}],
+	];
+};
+
+// Nine columns from 176, the last one's values ending at the screen's right margin (1382, as the left one at 16): a
+// value's ink is at most 96 wide from its column's start
+const Cols = 9, X0 = 196, Pitch = (1584 - X0 - 112) / (Cols - 1), LineH = 64, Top = 112, Bottom = 704;
+// A value's ink: its name's capitals (Px13, baseline 21) to its value's baseline at 46; its drawing on that middle
+const CellInk = [22 - 0.7 * 14, 50], cellMiddle = (CellInk[0] + CellInk[1]) / 2;
+
+const measure = (s, px, w = 500) =>
+{
+	const c = measure.c || (measure.c = document.createElement('canvas').getContext('2d'));
+	c.font = `${w} ${px}px Barlow, "Barlow Semi Condensed", "Arial Narrow", sans-serif`;
+	return c.measureText(s).width;
+};
+// The words flow as a line of text does, wrapping at the column's width: [x, line] for each, and the lines; the
+// section's kind, the first, has its line alone
+const flow = (words, width) =>
+{
+	let x = 0, line = 0;
+	const at = words.map((w, i) =>
+	{
+		const wd = (w.length > 1 ? measure(w[0], 12) + 3 : 0) + measure(w[w.length - 1], 12);
+		if(x > 0 && (i === 1 || x + wd > width)) { x = 0; ++line; }
+		const p = [x, line];
+		x += wd + 9;
+		return p;
+	});
+	return {at, lines: line + 1};
+};
+// The words' width: their column's, less the bar and its gap (12) and 20 of air before the first value's drawing
+const labelWidth = p => (p ? Pitch : X0 - 16) - 12 - 20;
+// The words' ink, from the name's capitals to the last choice's baseline, or to the drawing's foot under them
+// v12: a section says two things at the left, its name and its kind (its machine, its sample, its type; "off" for a
+// stage that is off). Its other choices (mode, place, chokes...) open from its name, in place, as every list does
+const labelH = () => 30 - 0.8;
+const label = (s, x, middle, h, width) =>
+{
+	const top = middle - labelH() / 2 - 0.8;
+	el('bar', x, middle - h / 2, 4, h, s.off ? '#4A4A48' : s.hue);
+	text(x + 12, top + 12, s.name, 16, s.off ? 'low' : 'ink', 600);
+	if(s.assign && !s.off)
+	{
+		const a = text(x + 12 + measure(s.name, 16, 600) + 10, top + 12, 'assign', 12, 'mid', 500);
+		if(s.name === 'lfo 1') { a.className = 't ul'; a.style.color = s.hue; a.style.fontWeight = 600; }
+	}
+	const kind = s.off ? 'off' : s.words[0][s.words[0].length - 1];
+	const k = text(x + 12, top + 30, kind, 12, '', 500);
+	k.style.color = s.off ? '#4A4A48' : s.hue;
+};
+const labelOld = (s, x, middle, h, width) =>
+{
+	const drawH = s.draw ? 28 : 0;
+	const f = flow(s.words, width);
+	const top = middle - labelH(s, width) / 2 - 0.8;
+	el('bar', x, middle - h / 2, 4, h, s.off ? '#4A4A48' : s.hue);
+	text(x + 12, top + 12, s.name, 16, s.off ? 'low' : 'ink', 600);
+	if(s.assign)
+	{
+		const a = text(x + 12 + measure(s.name, 16, 600) + 10, top + 12, 'assign', 12, 'mid', 500);
+		if(s.name === 'lfo 1') { a.className = 't ul'; a.style.color = s.hue; a.style.fontWeight = 600; }
+	}
+	s.words.forEach((w, i) =>
+	{
+		let xx = x + 12 + f.at[i][0];
+		const wy = top + 30 + f.at[i][1] * 16;
+		if(w.length > 1)
+		{
+			text(xx, wy, w[0], 12, s.off ? 'low' : 'mid');
+			xx += measure(w[0], 12) + 3;
+		}
+		const v = text(xx, wy, w[w.length - 1], 12, '', 500);
+		v.style.color = s.off ? '#4A4A48' : s.hue;
+	});
+	const after = top + 16 + 16 * f.lines + 8;
+	if(s.draw === 'hit')
+		svg(x + 12, after, 100, drawH, Array.from({length: 50}, (_, i) =>
+		{
+			const a = 13 * Math.exp(-i / 13) * (0.6 + 0.4 * Math.abs(Math.sin(i * 1.7)));
+			return `<line x1="${i * 2}" x2="${i * 2}" y1="${14 - a}" y2="${14 + a}" stroke="${s.hue}" stroke-width="1"/>`;
+		}).join(''));
+	if(s.draw === 'filter')
+		svg(x + 12, after, 100, drawH,
+			`<path d="M0 5 H54 C72 5 86 12 96 26 H100" fill="none" stroke="${s.hue}" stroke-width="1.5"/>`);
+};
+
+// v14, two ways out of the clutter, each on v13:
+// - quiet: every value still there, but colour only where it says something (a section's bar and kind, a value an
+//   LFO moves); no drawing beside each value, no rules between sections, the Tracks without their boxes
+// - focus: quiet, and each section shows the values one reaches for (its keys); the rest behind "+n", which opens
+//   the section in place. ASSIGN or a step's lock armed opens every section, to aim at any value
+let variant = 'tiles';
+const keys = {
+	voice: v => v.slice(0, 4).map(([n]) => n).concat(['pitch']),
+	layer: () => ['tune', 'start', 'length', 'level'],
+	filter: () => ['cutoff', 'reso', 'env amt', 'decay'],
+	amp: () => ['level', 'pan', 'decay'],
+	eq: () => ['low g', 'mid g', 'high g'],
+	drive: () => ['amount', 'mix'],
+	sends: () => ['delay', 'reverb', 'chorus', 'phaser'],
+	lfo: () => ['rate', 'depth', 'target'],
+};
+const shown = s =>
+{
+	if(variant !== 'focus' || s.off)
+		return s.off ? [] : s.values;
+	const k = keys[s.name.replace(/ \d$/, '')](s.values);
+	return s.values.filter(([n]) => k.includes(n));
+};
+const cell = (s, x, y, [name, value, off, modulated]) =>
+{
+	const section = s.name.replace(/ \d$/, '');
+	const icon = name === 'amount' ? 'Drive' : iconOf(section, name), dim = off || s.off;
+	const tx = variant === 'v13' ? x + 40 : x;
+	if(variant === 'v13')
+		svg(x, y + cellMiddle - 15, 30, 30, iconSvg(icon, 30, positionOf(icon, value), dim ? '#4A4A48' : s.hue));
+	const label = text(tx, y + 22, name, 14, dim ? 'low' : 'mid');
+	const shown = text(tx, y + 50, value, 26, dim ? 'low' : 'ink', 300);
+	// A value an LFO moves: a dot of that LFO's colour after it, as a knob shows it
+	if(modulated)
+		el('dot', tx + measure(value, 26, 300) + 6, y + 39, 6, 6, modulated).style.borderRadius = '3px';
+	return {label, value: shown};
+};
+
+// v17: the Track page judged on five criteria (ticket 40, 2026-12-10): parameters easy to edit, machines loaded
+// smoothly, sequencing easy and fast, parameter edits clear, visual quality. On v16's fixed grid, unchanged:
+//   y   0- 48  the top bar: four pages (track, pattern, mix, library), the pattern, MAIN, MENU
+//   y  56- 96  the head: the Track, its machine with its arrows, its colour; the step pages and the length
+//   y 104-688  the tiles, three rows: A 3 lines of values, B and C 2 lines; or the machine list over them
+//   y 704-744  the steps of the Track shown, a cell each
+//   y 752-824  the 16 Tracks, each its colour on top
+const M = 16, C = 116, G = 16, colX = i => M + i * (C + G), span = n => n * C + (n - 1) * G;
+const TileHead = 48, ValueLine = 56;
+const TileRows = [
+	{y: 104, lines: 3, tiles: [['voice', 7], ['layer', 5]]},
+	{y: 104 + 48 + 3 * 56 + 24, lines: 2, tiles: [['filter', 5], ['amp', 4], ['eq', 3]]},
+	{y: 104 + 2 * 24 + 48 + 3 * 56 + 48 + 2 * 56, lines: 2,
+		tiles: [['drive 1', 2], ['drive 2', 2], ['sends', 2], ['lfo 1', 3], ['lfo 2', 3]]},
+];
+const StepsY = 704, TracksY = 760, StepW = (1568 - 15 * 8) / 16, stepX = i => M + i * (StepW + 8);
+
+// Colour has one meaning each. A section's colour is its family's, four in all, on its rule, its kind and its values'
+// gauges only: the source (VOICE, LAYER), the shaping (FILTER, AMP, EQ), the colour (DRIVES, SENDS), the movement
+// (LFOs, and so the dot of a value an LFO moves). Red is a Lock and nothing else, green the step playing and MAIN's
+// level; a Track's own colour marks it in the strip and the head. The choices' words are ink
+const Family = {source: '#2F7BFF', shape: '#FF6A1A', colour: '#E040FB', move: '#9B7BFF'};
+const familyOf = n => ({voice: 'source', layer: 'source', filter: 'shape', amp: 'shape', eq: 'shape',
+	'drive 1': 'colour', 'drive 2': 'colour', sends: 'colour', 'lfo 1': 'move', 'lfo 2': 'move'})[n];
+const LockRed = '#F2483C', LockLight = '#E8948A', PlayGreen = '#19D46E';
+const TrackColours = ['#F2F2EE', '#E8C46A', '#8FD1C0', '#C79BEA', '#F08A6C', '#7FB0F0', '#B5D67A', '#F2A7C8',
+	'#F2F2EE', '#E8C46A', '#8FD1C0', '#C79BEA', '#F08A6C', '#7FB0F0', '#B5D67A', '#F2A7C8'];
+const TrackColourNames = ['Ivory', 'Sand', 'Mint', 'Lilac', 'Coral', 'Sky', 'Lime', 'Rose'];
+
+// The machines as Lockstep's Browse lists them (edDrumsNames.cpp: names::family and the names of each family), one
+// family a column of the grid; ANALOG's thirty take two
+const MachineList = [
+	['BASIC', ['SILENCE', 'SINE', 'NOISE', 'IMPULSE']],
+	['SAMPLER', ['SAMPLER']],
+	['CIRCUIT', ['ROUND KICK', 'ANA SNARE', 'ANA TOM', 'ROOM CLAP', 'ANA RIM', 'COWBELL', 'TIGHT HAT', 'OPEN HAT',
+		'ANA CYMBAL', 'MARACAS', 'CLAVES', 'ANA TOM 2', 'DIRTY KICK', 'SINE SNARE']],
+	['FM PERC', ['FM KICK', 'FM SNARE', 'FM TOM', 'FM CLAP', 'FM RIM', 'FM COWBELL', 'FM HAT', 'FM CYMBAL']],
+	['CRUNCH 12', ['LOFI KICK', 'LOFI SNARE', 'LOFI HITOM', 'LOFI LOTOM', 'LOFI CLAP', 'LOFI RIM', 'LOFI COW',
+		'LOFI HAT', 'LOFI OPEN', 'LOFI RIDE', 'LOFI CRASH', 'LOFI BRUSH', 'LOFI TAMB', 'LOFI TRI', 'LOFI SHAKE',
+		'LOFI BONGO']],
+	['PHYSICAL', ['REAL KICK', 'REAL SNARE', 'REAL TOM', 'MALLET', 'SHAKER', 'REAL RIM', 'REAL RIDE', 'REAL CRASH',
+		'REAL HAT']],
+	['MODERN DIGI', ['PUNCH KICK', 'DIGI SNARE', 'SHINY CYM', 'TONAL PERC', 'OLD SNARE', 'OLD CLAP', 'TOY SYNTH',
+		'BIT SYNTH', 'DUO SAMPLE']],
+	['ANALOG', ['HARD THUMP', 'NOISE KICK', 'PHASE KICK', 'TOY KICK', 'SOFT KICK', 'SNAP KICK', 'BODY KICK',
+		'TWIN SNARE', 'BEAT SNARE', 'WARP SNARE', 'SNAP SNARE', 'BODY SNARE', 'CLICK RIM', 'RING RIM', 'TWIN OSC',
+		'RAW OSC', 'CHIP ARP', 'SIX CLOSED', 'SIX OPEN', 'SIX CYMBAL', 'DUO BELL', 'RING HAT', 'RING OPEN', 'RING CRASH',
+		'RING BELL', 'BAND RIDE', 'BEAT HAT', 'TUNED HAT', 'NOISE GEN', 'CLICK HIT']],
+	['ANALOG PERC', ['BURST CLAP', 'DEEP TOM', 'SWEEP TOM']],
+	['FM DRUMS', ['FMD KICK', 'FMD SNARE', 'FMD METAL', 'FMD PERC', 'FMD TONE', 'FMD CHORD']],
+	['VA DRUMS', ['VA DRUM', 'VA SNARE', 'VA CYMBAL', 'VA HIHAT']],
+	['HYPER FM', ['SOPHIE']],
+];
+const allMachines = MachineList.flatMap(([f, ms]) => ms.map(m => [f, m]));
+// The three the mockup has values for; the others keep the Sampler's tiles
+const voiceOfMachine = {SAMPLER: 'Sampler', 'VA HIHAT': 'Open HH', SOPHIE: 'SOPHIE'};
+
+const state = {
+	machine: 'SAMPLER', list: false, focus: null, lockSteps: [], page: 0, length: 32, playing: -1,
+	trigs: [0, 4, 8, 12, 14, 16, 20, 24, 28, 30], edits: {},
+	locks: {4: ['filter:cutoff', 'filter:decay'], 9: ['amp:level', 'lfo 1:depth'], 12: ['voice:tune', 'filter:cutoff']},
+	lockVals: {'4|filter:cutoff': 100 / 127, '4|filter:decay': 30 / 127, '12|filter:cutoff': 30 / 127,
+		'12|voice:tune': 90 / 127, '9|amp:level': 0.3, '9|lfo 1:depth': 0.8},
+};
+
+const kindOf = s => s.words[0].length === 1 ? s.words[0][0] : null;
+const choicesOf = s => kindOf(s) ? s.words.slice(1) : s.words;
+
+// A value's place in its range, and its text at a place: what a drag moves. Null for a value that is a word (a
+// target, a note, a rate), which a click lists instead
+const bipolar = n => ['tune', 'fine', 'pan', 'accent', 'env amt', 'key track'].includes(n) || / g$/.test(n);
+const posOf = (n, v) =>
+{
+	if(n === 'pan')
+		return v === 'c' ? 0.5 : (v[0] === 'l' ? 0.5 - parseInt(v.slice(1)) / 128 : 0.5 + parseInt(v.slice(1)) / 128);
+	if(v.startsWith('-inf'))
+		return 0;
+	const x = parseFloat(v);
+	if(isNaN(x) || /\//.test(v))
+		return null;
+	const clamp = p => Math.min(1, Math.max(0, p));
+	if(v.endsWith(' st')) return clamp((x + 24) / 48);
+	if(v.endsWith(' ct')) return clamp((x + 50) / 100);
+	if(v.endsWith(' ms')) return clamp(x / 2000);
+	if(v.endsWith('%')) return clamp(x / 100);
+	if(v.endsWith('dB')) return clamp((x + 24) / 48);
+	if(/^-?\d+$/.test(v)) return clamp(x / 127);
+	return null;
+};
+const signed = x => (x > 0 ? '+' : '') + x;
+const fmt = (n, v, p) =>
+{
+	if(n === 'pan')
+		return Math.abs(p - 0.5) < 1 / 256 ? 'c' : (p < 0.5 ? 'l' : 'r') + Math.round(Math.abs(p - 0.5) * 128);
+	if(v.endsWith(' st')) return signed(Math.round(p * 48 - 24)) + ' st';
+	if(v.endsWith(' ct')) return signed(+(p * 100 - 50).toFixed(1)) + ' ct';
+	if(v.endsWith(' ms')) return Math.round(p * 2000) + ' ms';
+	if(v.endsWith('%')) return (p * 100).toFixed(1).replace(/\.0$/, '') + ' %';
+	if(v.endsWith('dB')) return p < 0.002 && v.startsWith('-inf') ? '-inf dB' : signed(+(p * 48 - 24).toFixed(1)) + ' dB';
+	return String(Math.round(p * 127));
+};
+
+// What a value shows: the sound's, edited, or while steps are chosen for a Lock the first step's Lock
+const keyOf = (s, n) => s.name + ':' + n;
+const lockedAt = (step, key) => (state.locks[step] || []).includes(key);
+const shownValue = (s, [n, v]) =>
+{
+	const key = keyOf(s, n), base = state.edits[key] ?? posOf(n, v);
+	const step = state.lockSteps[0];
+	if(step !== undefined && lockedAt(step, key))
+		return {p: state.lockVals[step + '|' + key] ?? base, locked: true};
+	return {p: base, locked: false};
+};
+const writeValue = (s, n, p) =>
+{
+	const key = keyOf(s, n);
+	if(!state.lockSteps.length)
+	{
+		state.edits[key] = p;
+		return;
+	}
+	for(const step of state.lockSteps)
+	{
+		state.locks[step] = [...new Set([...(state.locks[step] || []), key])];
+		state.lockVals[step + '|' + key] = p;
+	}
+};
+const clearValue = (s, n) =>
+{
+	const key = keyOf(s, n);
+	if(!state.lockSteps.length)
+		return void delete state.edits[key];
+	for(const step of state.lockSteps)
+	{
+		state.locks[step] = (state.locks[step] || []).filter(k => k !== key);
+		delete state.lockVals[step + '|' + key];
+	}
+};
+
+// A value: its name, its number (Px26, weight 400: 300 was thin at the window's real 1280), under it a gauge of its
+// place in its range in the family's colour, from the middle for a value either side of zero. Under the pointer its
+// name lights; a drag up or down moves it (Shift finer), the wheel steps it, a double-click gives back the sound's
+// value (or, locking, removes the Lock). A word (a target, a rate) has no gauge and a click lists its choices
+const valueCell = (s, x, y, value) =>
+{
+	const [n, v, , modulated] = value, hue = Family[familyOf(s.name)];
+	const {p, locked} = shownValue(s, value);
+	const lockMode = state.lockSteps.length > 0;
+	const label = text(x, y + 18, n, 14, 'mid');
+	const shown = text(x, y + 46, p === null ? v : fmt(n, v, p), 26, 'ink', 400);
+	if(locked) { label.style.color = LockRed; shown.style.color = LockRed; }
+	else if(lockMode) label.style.color = LockLight;
+	if(modulated)
+		el('dot', x + measure(shown.textContent, 26, 400) + 6, y + 35, 6, 6, Family.move).style.borderRadius = '3px';
+	let fill = null;
+	const gaugeW = C - 12, gy = y + 54;
+	if(p !== null)
+	{
+		el('hair', x, gy, gaugeW, 2, '#1E1E1D');
+		fill = el('hair', x, gy, 0, 2, locked ? LockRed : hue);
+	}
+	const place = q =>
+	{
+		if(!fill)
+			return;
+		const from = bipolar(n) ? 0.5 : 0, a = Math.min(from, q), b = Math.max(from, q);
+		fill.style.left = (x + a * gaugeW) + 'px';
+		fill.style.width = Math.max(2, (b - a) * gaugeW) + 'px';
+	};
+	place(p);
+	const hit = el('hit', x - 6, y, C + 12, ValueLine - 2);
+	hit.style.position = 'absolute';
+	hit.style.cursor = p === null ? 'pointer' : 'ns-resize';
+	hit.onmouseenter = () => { if(!locked) label.style.color = '#F2F2EE'; };
+	hit.onmouseleave = () => { if(!locked) label.style.color = lockMode ? LockLight : ''; };
+	if(p === null)
+		return;
+	hit.onmousedown = e =>
+	{
+		if(e.button !== 0)
+			return;
+		e.preventDefault();
+		const y0 = e.clientY;
+		let q = p;
+		const move = m =>
+		{
+			q = Math.min(1, Math.max(0, p + (y0 - m.clientY) / (m.shiftKey ? 1200 : 240)));
+			shown.textContent = fmt(n, v, q);
+			place(q);
+		};
+		const up = () =>
+		{
+			document.removeEventListener('mousemove', move);
+			document.removeEventListener('mouseup', up);
+			if(q !== p) { writeValue(s, n, q); render(); }
+		};
+		document.addEventListener('mousemove', move);
+		document.addEventListener('mouseup', up);
+	};
+	hit.ondblclick = () => { clearValue(s, n); render(); };
+	hit.onwheel = e =>
+	{
+		e.preventDefault();
+		writeValue(s, n, Math.min(1, Math.max(0, p - Math.sign(e.deltaY) / (e.shiftKey ? 1270 : 127))));
+		render();
+	};
+};
+
+// A tile: its rule and kind in the family's colour, its name in capitals, its choices on the second line in ink, as
+// many as its width holds, the rest behind "+n more"; its values a column each from the third line down
+const tile = (s, x, y, cols, lines) =>
+{
+	const width = span(cols), dim = s.off, hue = Family[familyOf(s.name)];
+	el('hair', x, y, width, 2).style.background = dim ? '#2A2A28' : hue;
+	const name = text(x, y + 22, s.name.toUpperCase(), 14, dim ? 'low' : 'ink', 600);
+	name.style.letterSpacing = '1px';
+	name.style.cursor = 'zoom-in';
+	name.onclick = () => { state.focus = s.name; render(); };
+	const kind = dim ? 'off' : kindOf(s);
+	if(kind)
+		text(x + measure(s.name.toUpperCase(), 14, 600) + s.name.length + 10, y + 22, kind, 13, '', 500).style.color =
+			dim ? '#4A4A48' : hue;
+	if(s.assign && !dim)
+		text(x + width - measure('assign', 12, 600), y + 22, 'assign', 12, 'mid', 500);
+	let cx = 0;
+	const choices = choicesOf(s);
+	for(let i = 0; i < choices.length; ++i)
+	{
+		const [label, word] = choices[i];
+		const wd = measure(label, 13) + 4 + measure(word, 13, 600);
+		const rest = choices.length - i;
+		if(cx + wd > width - (rest > 1 ? measure('+' + rest + ' more', 13) + 16 : 0))
+		{
+			text(x + cx, y + 42, '+' + rest + ' more', 13, 'mid');
+			break;
+		}
+		text(x + cx, y + 42, label, 13, dim ? 'low' : 'mid');
+		text(x + cx + measure(label, 13) + 4, y + 42, word, 13, dim ? 'low' : 'ink', 600);
+		cx += wd + 16;
+	}
+	if(dim)
+		return;
+	s.values.forEach((v, i) =>
+	{
+		if(Math.floor(i / cols) < lines)
+			valueCell(s, x + (i % cols) * (C + G), y + TileHead + Math.floor(i / cols) * ValueLine, v);
+	});
+};
+
+// FOCUS: a section's name, clicked, gives it the tiles' area: its values at twice the size with their drawings, all
+// its choices, and what it draws (the filter's response here); its name again brings the tiles back
+const focus = s =>
+{
+	const hue = Family[familyOf(s.name)];
+	el('hair', M, 104, 1568, 2).style.background = hue;
+	const name = text(M, 104 + 30, s.name.toUpperCase(), 22, 'ink', 600);
+	name.style.letterSpacing = '1.5px';
+	name.style.cursor = 'zoom-out';
+	name.onclick = () => { state.focus = null; render(); };
+	if(kindOf(s))
+		text(M + measure(s.name.toUpperCase(), 22, 600) + s.name.length * 1.5 + 14, 104 + 30, kindOf(s), 18, '', 500)
+			.style.color = hue;
+	let cx = 0;
+	for(const [label, word] of choicesOf(s))
+	{
+		text(M + cx, 104 + 62, label, 15, 'mid');
+		text(M + cx + measure(label, 15) + 5, 104 + 62, word, 15, 'ink', 600);
+		cx += measure(label, 15) + 5 + measure(word, 15, 600) + 24;
+	}
+	s.values.forEach(([n, v], i) =>
+	{
+		const x = colX((i % 6) * 2), y = 104 + 96 + Math.floor(i / 6) * 112;
+		const icon = n === 'amount' ? 'Drive' : iconOf(s.name.replace(/ \d$/, ''), n);
+		svg(x, y + 10, 48, 48, iconSvg(icon, 48, positionOf(icon, v), hue));
+		text(x + 64, y + 22, n, 16, 'mid');
+		text(x + 64, y + 66, v, 46, 'ink', 300);
+	});
+	if(s.name === 'filter')
+	{
+		const top = 104 + 96 + 2 * 112 + 24, h = 688 - top;
+		el('hair', M, top + h - 1, 1568, 1);
+		svg(M, top, 1568, h, `<path d="M0 ${h * 0.35} H${1568 * 0.48} C${1568 * 0.56} ${h * 0.35} ${1568 * 0.6}`
+			+ ` ${h * 0.2} ${1568 * 0.62} ${h * 0.28} S${1568 * 0.7} ${h * 0.95} ${1568 * 0.8} ${h}" fill="none"`
+			+ ` stroke="${hue}" stroke-width="2"/>`);
+	}
+};
+
+// The machine list, in place of the tiles while open: every machine of every family, one family a column, the one
+// played underlined. Under the pointer a machine plays its preview (the Hit preview engine, ticket 28 of MoDule's);
+// a click loads it and closes the list, the tiles keeping their places. The head's arrows step through the machines
+// without opening it
+const machineList = () =>
+{
+	el('hair', M, 104, 1568, 2).style.background = '#F2F2EE';
+	// A short family goes under the one before it, two lines on: BASIC and SAMPLER, VA DRUMS and HYPER FM, so that
+	// the twelve families take eleven columns
+	let col = 0, row = 0, last = null;
+	for(const [family, machines] of MachineList)
+	{
+		const perCol = 20, cols = Math.ceil(machines.length / perCol);
+		if(family === 'SAMPLER' || family === 'HYPER FM')
+		{
+			col -= last.cols;
+			row = last.rows + 2;
+		}
+		else
+			row = 0;
+		last = {cols, rows: row + Math.min(perCol, machines.length)};
+		text(colX(col), 104 + 24 + row * 26, family, 12, 'mid', 600).style.letterSpacing = '1px';
+		machines.forEach((m, i) =>
+		{
+			const x = colX(col + Math.floor(i / perCol)), y = 104 + 52 + (row + i % perCol) * 26;
+			const on = m === state.machine;
+			const e = text(x, y, m, 13, on ? 'ink ul' : 'ink', on ? 600 : 500);
+			e.style.cursor = 'pointer';
+			e.onmouseenter = () => { e.style.color = Family.source; };
+			e.onmouseleave = () => { e.style.color = ''; };
+			e.onclick = () => { state.machine = m; state.list = false; render(); };
+		});
+		col += cols;
+	}
+};
+
+// v18: the Pattern page on the Track page's rules (ticket 40, 2026-12-10). The same grid, top bar and head; the same
+// gestures: a press sets a trig and a drag paints, a right press chooses a step and a right drag several, and then the
+// values below edit what was chosen. What it holds is Lockstep's Pattern (edDrumsSequencer.h): the 16 Tracks' steps,
+// each Track's length and scale, the common length, the swing, the Kit loaded; each step's velocity, note, length,
+// micro-timing, ratchets, condition, accent and slide; the 128 patterns and the chain.
+//   y  56- 96  the head: the pattern with its arrows (its name opens the list), the Kit, the swing, steps, length
+//   y 104-648  the 16 Tracks, a row each: its colour, number and name; 16 steps; its length and scale
+//              or the pattern list over them: the 8 banks of 16, on the steps' columns
+//   y 664-768  STEP: the values of the steps chosen
+//   y 784-824  the chain
+const TrackNames = ['Sampler', 'Digi snare', 'Shiny cym', 'Sampler', 'Old snare', 'Old clap', 'Toy synth',
+	'Bit synth', 'Claves', 'Round kick', 'Ana snare', 'Ana tom', 'Room clap', 'Ana rim', 'Cowbell', 'Tight hat'];
+const PW = (span(10) - 15 * 6) / 16, pstepX = i => colX(1) + i * (PW + 6), rowY = t => 136 + t * 32, RowH = 26;
+const Scales = [['1/8x', 0.125], ['1/4x', 0.25], ['1/2x', 0.5], ['3/4x', 0.75], ['1x', 1], ['1.5x', 1.5], ['2x', 2]];
+const Conditions = ['always', '50 %', '25 %', '75 %', '1:2', '2:2', '1:4', 'fill', 'not fill', 'pre', 'not pre',
+	'nei', 'first', 'not first'];
+const condShort = c => ({always: '', '50 %': '50%', '25 %': '25%', '75 %': '75%', fill: 'fill', 'not fill': '!fill',
+	pre: 'pre', 'not pre': '!pre', nei: 'nei', first: '1st', 'not first': '!1st'})[c] ?? c;
+const seed = (len, steps) => ({len, scale: 4, trigs: steps});
+const pat = {
+	current: 'A01', queued: null, tick: -1, list: false, chosen: [], selected: 0, swing: 56, autoLength: true,
+	kits: ['K01 Default', 'K03 House', 'K07 Broken'], kit: 1,
+	tracks: [null, seed(16, [4, 12]), seed(16, [2, 6, 10, 14]), seed(16, []), seed(16, [12]), seed(32, [4, 20]),
+		seed(12, [0, 3, 6, 9]), seed(16, []), seed(16, [3, 11]), seed(16, [0, 6, 10]), seed(16, [4, 12]),
+		seed(16, [14]), seed(16, []), seed(7, [0, 3]), seed(16, [10]), seed(16, [0, 2, 4, 6, 8, 10, 12, 14])],
+	props: {'0|14': {cond: '50 %'}, '0|30': {ratchets: 3}, '2|6': {accent: true}, '15|2': {velocity: 60},
+		'15|6': {velocity: 60}, '15|10': {velocity: 60}, '15|14': {cond: '1:2', velocity: 60}, '9|6': {micro: 6},
+		'13|3': {slide: true}, '5|20': {cond: 'fill', ratchets: 2}},
+	trackLocks: {1: {12: ['filter']}, 9: {0: ['voice', 'amp']}, 15: {6: ['eq']}},
+	names: {A01: 'Verse', A02: 'Verse 2', A03: 'Break', A04: 'Chorus', A05: 'Chorus 2', A08: 'Outro', B01: 'Intro',
+		B02: 'Build', C01: 'Sketch'},
+	chain: ['A01', 'A01', 'A02', 'A04'],
+};
+state.view = 'pattern';
+const trigsOf = t => t === 0 ? state.trigs : pat.tracks[t].trigs;
+const lenOf = t => t === 0 ? state.length : pat.tracks[t].len;
+const scaleOf = t => t === 0 ? 4 : pat.tracks[t].scale;
+const setTrigs = (t, trigs) => { if(t === 0) state.trigs = trigs; else pat.tracks[t].trigs = trigs; };
+const posOf16 = t => Math.floor(Math.max(0, pat.tick) * Scales[scaleOf(t)][1]) % lenOf(t);
+const masterLength = () => pat.autoLength
+	? Math.ceil(Math.max(...TrackNames.map((_, t) => lenOf(t) / Scales[scaleOf(t)][1])) / 16) * 16 : 64;
+const locksOf = (t, n) => t === 0 ? [...new Set((state.locks[n] || []).map(l => l.split(':')[0]))]
+	: ((pat.trackLocks[t] || {})[n] || []);
+const propsOf = (t, n) => Object.assign({velocity: 100, note: -1, gate: 0, micro: 0, ratchets: 1, rate: 0,
+	ratVel: 0, cond: 'always', accent: false, slide: false}, pat.props[t + '|' + n] || {});
+const noteName = n => ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][n % 12] + (Math.floor(n / 12) - 1);
+
+// A step's values, each as a value of the Track page: a number a drag moves (its place in its range, its text), or a
+// word a click steps through
+const StepValues = [
+	{n: 'velocity', range: [1, 127], key: 'velocity', text: v => String(v)},
+	{n: 'note', range: [-1, 127], key: 'note', text: v => v < 0 ? 'track' : noteName(v)},
+	{n: 'length', range: [0, 64], key: 'gate', text: v => v === 0 ? 'hit' : (v / 8) + (v === 8 ? ' step' : ' steps')},
+	{n: 'micro', range: [-23, 23], key: 'micro', bipolar: true, text: v => v === 0 ? '0' : signed(v) + '/24'},
+	{n: 'ratchets', range: [1, 8], key: 'ratchets', text: v => String(v)},
+	{n: 'rate', range: [0, 16], key: 'rate', text: v => v === 0 ? 'spread' : v + ' /step'},
+	{n: 'ratchet vel', range: [-64, 63], key: 'ratVel', bipolar: true, text: v => v === 0 ? '0' : signed(v)},
+	{n: 'condition', words: Conditions, key: 'cond'},
+	{n: 'accent', words: [false, true], key: 'accent', text: v => v ? 'on' : 'off'},
+	{n: 'slide', words: [false, true], key: 'slide', text: v => v ? 'on' : 'off'},
+];
+const writeStep = (key, v) =>
+{
+	for(const c of pat.chosen)
+		pat.props[c] = Object.assign(pat.props[c] || {}, {[key]: v});
+};
+
+const stepValueCell = (x, y, d) =>
+{
+	const chosen = pat.chosen.length > 0;
+	const props = chosen ? propsOf(...pat.chosen[0].split('|').map(Number)) : propsOf(-1, -1);
+	const v = props[d.key], shown = d.text ? d.text(v) : v;
+	const label = text(x, y + 18, d.n, 14, chosen ? 'mid' : 'low');
+	const value = text(x, y + 46, shown, 26, chosen ? 'ink' : 'low', 400);
+	if(d.words)
+	{
+		if(!chosen)
+			return;
+		value.style.cursor = 'pointer';
+		value.onclick = () =>
+		{
+			writeStep(d.key, d.words[(d.words.indexOf(v) + 1) % d.words.length]);
+			render();
+		};
+		return;
+	}
+	const [lo, hi] = d.range, p = (v - lo) / (hi - lo), gaugeW = C - 12, gy = y + 54;
+	el('hair', x, gy, gaugeW, 2, '#1E1E1D');
+	const fill = el('hair', x, gy, 0, 2, chosen ? '#8C8C88' : '#2A2A28');
+	const place = q =>
+	{
+		const from = d.bipolar ? 0.5 : 0, a = Math.min(from, q), b = Math.max(from, q);
+		fill.style.left = (x + a * gaugeW) + 'px';
+		fill.style.width = Math.max(2, (b - a) * gaugeW) + 'px';
+	};
+	place(p);
+	if(!chosen)
+		return;
+	const hit = el('hit', x - 6, y, C + 12, ValueLine - 2);
+	hit.style.position = 'absolute';
+	hit.style.cursor = 'ns-resize';
+	hit.onmouseenter = () => { label.style.color = '#F2F2EE'; };
+	hit.onmouseleave = () => { label.style.color = ''; };
+	const at = q => Math.round(lo + Math.min(1, Math.max(0, q)) * (hi - lo));
+	hit.onmousedown = e =>
+	{
+		if(e.button !== 0)
+			return;
+		e.preventDefault();
+		const y0 = e.clientY;
+		let w = v;
+		const move = m =>
+		{
+			w = at(p + (y0 - m.clientY) / (m.shiftKey ? 1200 : 240) * (127 / (hi - lo)) ** 0.5);
+			value.textContent = d.text(w);
+			place((w - lo) / (hi - lo));
+		};
+		const up = () =>
+		{
+			document.removeEventListener('mousemove', move);
+			document.removeEventListener('mouseup', up);
+			if(w !== v) { writeStep(d.key, w); render(); }
+		};
+		document.addEventListener('mousemove', move);
+		document.addEventListener('mouseup', up);
+	};
+	hit.ondblclick = () => { writeStep(d.key, propsOf(-1, -1)[d.key]); render(); };
+	hit.onwheel = e =>
+	{
+		e.preventDefault();
+		writeStep(d.key, Math.min(hi, Math.max(lo, v - Math.sign(e.deltaY))));
+		render();
+	};
+};
+
+// A number of the head or of a Track's row that a drag or the wheel moves, as a value does
+const dragNumber = (e, get, set, lo, hi) =>
+{
+	e.style.cursor = 'ns-resize';
+	e.onmousedown = m =>
+	{
+		if(m.button !== 0)
+			return;
+		m.preventDefault();
+		const y0 = m.clientY, v0 = get();
+		const move = k => { set(Math.min(hi, Math.max(lo, v0 + Math.round((y0 - k.clientY) / 8)))); render(); };
+		const up = () =>
+		{
+			document.removeEventListener('mousemove', move);
+			document.removeEventListener('mouseup', up);
+		};
+		document.addEventListener('mousemove', move);
+		document.addEventListener('mouseup', up);
+	};
+	e.onwheel = w => { w.preventDefault(); set(Math.min(hi, Math.max(lo, get() - Math.sign(w.deltaY)))); render(); };
+};
+
+// The pattern list, in place of the Tracks while open, as the machine list is: the 8 banks a row each, their 16
+// patterns on the steps' columns, the one playing underlined, the one asked for in green, an empty one dim. A click
+// asks for a pattern (it starts where the one playing ends); a right click adds it to the chain
+const patternList = () =>
+{
+	el('hair', M, 104, 1568, 2).style.background = '#F2F2EE';
+	'ABCDEFGH'.split('').forEach((bank, b) =>
+	{
+		const y = 104 + 20 + b * 64;
+		text(M, y + 28, bank, 22, 'mid', 600);
+		for(let i = 0; i < 16; ++i)
+		{
+			const id = bank + String(i + 1).padStart(2, '0'), name = pat.names[id];
+			const on = id === pat.current, asked = id === pat.queued;
+			const e = text(pstepX(i), y + 22, id, 14, on ? 'ink ul' : name ? 'ink' : 'low', 600);
+			if(asked)
+				e.style.color = PlayGreen;
+			text(pstepX(i), y + 42, name || 'empty', 12, name ? 'mid' : 'low', 500);
+			const hit = el('hit', pstepX(i), y, PW, 52);
+			hit.style.position = 'absolute';
+			hit.style.cursor = 'pointer';
+			hit.onmousedown = m =>
+			{
+				m.preventDefault();
+				if(m.button === 2)
+					pat.chain.push(id);
+				else
+				{
+					pat.queued = id === pat.current ? null : id;
+					pat.list = false;
+				}
+				render();
+			};
+		}
+	});
+};
+
+const patRefs = [];
+const renderPattern = () =>
+{
+	patRefs.length = 0;
+	patLines = [];
+	// The head: the pattern's bank, its arrows, its id and name (a click opens the list); the Kit it loads; the swing;
+	// the pattern asked for; the steps' pages and the common length, as on the Track page
+	const box = el('box', M, 64, 24, 18); box.textContent = pat.current[0]; box.style.lineHeight = '18px';
+	const ids = Object.keys(pat.names).sort();
+	const stepPattern = d =>
+	{
+		const i = ids.indexOf(pat.queued || pat.current);
+		pat.queued = ids[(i + d + ids.length) % ids.length];
+		if(pat.queued === pat.current) pat.queued = null;
+		render();
+	};
+	const prev = text(M + 36, 79, '‹', 22, 'mid', 500), next = text(M + 54, 79, '›', 22, 'mid', 500);
+	prev.style.cursor = next.style.cursor = 'pointer';
+	prev.onclick = () => stepPattern(-1); next.onclick = () => stepPattern(1);
+	const name = text(M + 76, 78, pat.current, 18, pat.list ? 'ink ul' : 'ink', 600);
+	name.style.cursor = 'pointer';
+	name.onclick = () => { pat.list = !pat.list; render(); };
+	text(M + 76 + measure(pat.current, 18, 600) + 10, 78, pat.names[pat.current] || '', 13, 'mid', 500);
+	text(colX(3), 77, 'kit', 13, 'mid');
+	const kit = text(colX(3) + 24, 77, pat.kits[pat.kit], 13, 'ink', 600);
+	kit.style.cursor = 'pointer';
+	kit.onclick = () => { pat.kit = (pat.kit + 1) % pat.kits.length; render(); };
+	text(colX(5), 77, 'swing', 13, 'mid');
+	dragNumber(text(colX(5) + 42, 77, pat.swing + ' %', 13, 'ink', 600), () => pat.swing, v => { pat.swing = v; }, 50, 80);
+	if(pat.queued)
+	{
+		text(colX(6), 77, 'next', 13, 'mid');
+		text(colX(6) + 34, 77, pat.queued, 13, '', 600).style.color = PlayGreen;
+	}
+	let sx = colX(7);
+	text(sx, 77, 'steps', 13, 'mid'); sx += measure('steps', 13) + 12;
+	for(let pg = 0; pg < 4; ++pg)
+	{
+		const label = (pg * 16 + 1) + '-' + (pg * 16 + 16), on = pg === state.page;
+		const used = TrackNames.some((_, t) => pg * 16 < lenOf(t));
+		const e = text(sx, 77, label, 13, on ? 'ink ul' : used ? 'ink' : 'low', on ? 600 : 500);
+		e.style.cursor = 'pointer';
+		e.onclick = () => { state.page = pg; render(); };
+		sx += measure(label, 13, 600) + 14;
+	}
+	text(colX(10) + 40, 77, 'length', 13, 'mid');
+	const len = text(colX(10) + 86, 77, (pat.autoLength ? 'auto ' : '') + masterLength(), 13, 'ink', 600);
+	len.style.cursor = 'pointer';
+	len.onclick = () => { pat.autoLength = !pat.autoLength; render(); };
+
+	if(pat.list)
+		patternList();
+	else
+		patternRows();
+
+	// STEP: the values of the steps chosen, the first's shown, an edit written to all; nothing chosen, they wait dim
+	const y = 664;
+	el('hair', M, y, 1568, 2).style.background = pat.chosen.length ? '#F2F2EE' : '#2A2A28';
+	text(M, y + 22, 'STEP', 14, pat.chosen.length ? 'ink' : 'mid', 600).style.letterSpacing = '1px';
+	if(pat.chosen.length)
+	{
+		const tracks = [...new Set(pat.chosen.map(c => +c.split('|')[0]))].sort((a, b) => a - b);
+		const steps = pat.chosen.map(c => c.split('|')).map(([t, n]) => (tracks.length > 1 ? (+t + 1) + '.' : '')
+			+ (+n + 1));
+		let cx = M;
+		for(const [l, w] of [[tracks.length > 1 ? 'tracks' : 'track', tracks.map(t => t + 1).join(', ')],
+			[pat.chosen.length > 1 ? 'steps' : 'step', steps.join(', ')]])
+		{
+			text(cx, y + 42, l, 13, 'mid');
+			text(cx + measure(l, 13) + 4, y + 42, w, 13, 'ink', 600);
+			cx += measure(l, 13) + 4 + measure(w, 13, 600) + 16;
+		}
+	}
+	else
+		text(M, y + 42, 'right-click a step to edit it, right-drag for several', 13, 'mid');
+	StepValues.forEach((d, i) => stepValueCell(colX(i), y + TileHead, d));
+
+	// The chain: the patterns in the order they play, the one playing underlined; a double-click removes one
+	el('hair', M, 784, 1568, 1);
+	text(M, 812, 'chain', 13, 'mid');
+	let cx = colX(1);
+	pat.chain.forEach((id, i) =>
+	{
+		const e = text(cx, 812, id, 14, i === 0 ? 'ink ul' : 'ink', 600);
+		e.style.cursor = 'pointer';
+		e.ondblclick = () => { pat.chain.splice(i, 1); render(); };
+		cx += measure(id, 14, 600) + 18;
+	});
+	text(cx + 6, 812, 'right-click a pattern in the list to add it', 12, 'low');
+	showPatternPlaying();
+};
+
+// The 16 Tracks a row each. At its left its colour, number and name (a click selects it, a double-click shows it on
+// the Track page); then the 16 steps of the page shown, as the Track page's cells: a trig filled, an empty step
+// outlined, past the Track's length dim; on a trig its condition, its ratchets (x3), its accent (>) and slide (~); a
+// tick a section it locks, in the section's family colour. At its right its length and scale, which a drag moves
+const patternRows = () =>
+{
+	text(colX(11), 124, 'length', 12, 'mid'); text(colX(11) + 52, 124, 'scale', 12, 'mid');
+	for(let i = 0; i < 16; ++i)
+	{
+		const n = state.page * 16 + i;
+		text(pstepX(i), 124, String(n + 1), 12, i % 4 ? 'low' : 'mid', 600);
+	}
+	TrackNames.forEach((nm, t) =>
+	{
+		const y = rowY(t), sel = t === pat.selected;
+		el('hair', M, y, 3, RowH, TrackColours[t]).style.opacity = sel ? 1 : 0.45;
+		const num = text(M + 10, y + 18, String(t + 1), 14, sel ? 'ink' : 'mid', 600);
+		const lab = text(M + 32, y + 18, nm, 12, sel ? 'ink' : 'mid', 500);
+		for(const e of [num, lab])
+		{
+			e.style.cursor = 'pointer';
+			e.onclick = () => { pat.selected = t; render(); };
+			e.ondblclick = () => { state.view = 'track'; render(); };
+		}
+		const trigs = trigsOf(t), len = lenOf(t);
+		for(let i = 0; i < 16; ++i)
+		{
+			const n = state.page * 16 + i, x = pstepX(i), on = trigs.includes(n), past = n >= len;
+			const key = t + '|' + n, chosen = pat.chosen.includes(key);
+			const b = el('hair', x, y, PW, RowH);
+			b.style.borderRadius = '3px';
+			b.style.cursor = 'pointer';
+			b.style.background = on ? (past ? '#5A5A58' : '#F2F2EE') : 'transparent';
+			if(!on)
+				b.style.boxShadow = 'inset 0 0 0 1px ' + (past ? '#1E1E1D' : '#5A5A58');
+			if(chosen)
+				b.style.outline = '2px solid #F2F2EE', b.style.outlineOffset = '2px';
+			b.onmousedown = e =>
+			{
+				e.preventDefault();
+				if(e.button === 2)
+				{
+					pat.paint = !chosen;
+					pat.chosen = chosen ? pat.chosen.filter(c => c !== key) : pat.chosen.concat([key]);
+				}
+				else
+				{
+					pat.paint = !on;
+					setTrigs(t, on ? trigs.filter(s => s !== n) : trigs.concat([n]));
+				}
+				pat.dragging = e.button;
+				render();
+			};
+			b.onmouseenter = () =>
+			{
+				if(pat.dragging === 0 && trigsOf(t).includes(n) !== pat.paint)
+				{
+					setTrigs(t, pat.paint ? trigsOf(t).concat([n]) : trigsOf(t).filter(s => s !== n));
+					render();
+				}
+				if(pat.dragging === 2 && chosen !== pat.paint)
+				{
+					pat.chosen = pat.paint ? pat.chosen.concat([key]) : pat.chosen.filter(c => c !== key);
+					render();
+				}
+			};
+			if(on)
+			{
+				const p = propsOf(t, n);
+				const marks = [condShort(p.cond), p.ratchets > 1 ? 'x' + p.ratchets : '', p.accent ? '>' : '',
+					p.slide ? '~' : '', p.micro ? (p.micro > 0 ? '›' : '‹') : ''].filter(Boolean).join(' ');
+				if(marks)
+					text(x + 5, y + 15, marks, 11, '', 600).style.color = '#000';
+			}
+			locksOf(t, n).forEach((sec, k) => el('hair', x + 5 + k * 12, y + RowH - 6, 9, 3, Family[familyOf(sec)]));
+			patRefs.push({cell: b, on, n, t, x, y});
+		}
+		dragNumber(text(colX(11), y + 18, String(len), 15, 'ink', 600), () => lenOf(t),
+			v => { if(t === 0) state.length = v; else pat.tracks[t].len = v; }, 1, 64);
+		const sc = text(colX(11) + 52, y + 18, Scales[scaleOf(t)][0], 15, 'ink', 600);
+		if(t > 0)
+		{
+			sc.style.cursor = 'pointer';
+			sc.onclick = () => { pat.tracks[t].scale = (pat.tracks[t].scale + 1) % Scales.length; render(); };
+		}
+	});
+	patLines = TrackNames.map((_, t) => el('hair', 0, rowY(t) + RowH + 1, PW, 2, PlayGreen));
+};
+
+// Each Track plays at its own place, its length and scale its own: its step playing half lit and a green line under
+let patLines = [];
+const showPatternPlaying = () =>
+{
+	const at = TrackNames.map((_, t) => posOf16(t));
+	for(const r of patRefs)
+		if(!r.on)
+			r.cell.style.background = r.n === at[r.t] ? '#3A3A38' : 'transparent';
+	if(pat.list)
+		return;
+	patLines.forEach((l, t) =>
+	{
+		const i = at[t] - state.page * 16;
+		l.style.display = i >= 0 && i < 16 ? '' : 'none';
+		l.style.left = pstepX(Math.max(0, i)) + 'px';
+	});
+	if(pat.queued && pat.tick % masterLength() === masterLength() - 1)
+	{
+		pat.current = pat.queued;
+		pat.queued = null;
+		render();
+	}
+};
+
+let current = 'Sampler';
+const render = () =>
+{
+	current = voiceOfMachine[state.machine] || 'Sampler';
+	S.innerHTML = '';
+	stepRefs.length = 0;
+	// The top bar: four pages; the pattern; MAIN; MENU (host and CPU go into it)
+	el('box', 16, 18, 10, 10).style.background = '#F2F2EE';
+	el('box', 28, 18, 10, 10).style.background = '#FF4B3E';
+	text(46, 30, 'LOCKSTEP', 14, 'ink', 600).style.letterSpacing = '2px';
+	let px = colX(1) + 38;
+	for(const page of ['track', 'pattern', 'mix', 'library'])
+	{
+		const on = page === state.view;
+		const e = text(px, 31, page, 18, on ? 'ink ul' : 'mid', on ? 600 : 500);
+		if(page === 'track' || page === 'pattern')
+		{
+			e.style.cursor = 'pointer';
+			e.onclick = () => { state.view = page; render(); };
+		}
+		px += measure(page, 18, 600) + 28;
+	}
+	text(colX(8), 30, 'pattern', 13, 'mid'); text(colX(8) + 50, 30, pat.current, 13, 'ink', 600);
+	text(colX(10), 30, 'main', 13, 'mid');
+	el('hair', colX(10) + 36, 23, 120, 4).style.background = '#262625';
+	el('hair', colX(10) + 36, 23, 80, 4).style.background = PlayGreen;
+	text(colX(11), 30, '-6.0 dB', 13, 'ink', 600);
+	text(colX(11) + C - measure('menu', 13, 600), 30, 'menu', 13, 'ink', 600);
+	el('hair', M, 47, 1568, 1);
+	if(state.lockSteps.length && state.view === 'track')
+		el('hair', M, 47, 1568, 2).style.background = LockRed;
+	if(state.view === 'pattern')
+		return renderPattern();
+
+	// The head: the Track in its colour; the machine with its arrows, a click on its name opening the list; colour
+	const box = el('box', M, 64, 24, 18); box.textContent = '1'; box.style.lineHeight = '18px';
+	box.style.background = TrackColours[0];
+	const step = d =>
+	{
+		const i = allMachines.findIndex(([, m]) => m === state.machine);
+		state.machine = allMachines[(i + d + allMachines.length) % allMachines.length][1];
+		render();
+	};
+	const prev = text(M + 36, 79, '‹', 22, 'mid', 500), next = text(M + 54, 79, '›', 22, 'mid', 500);
+	prev.style.cursor = next.style.cursor = 'pointer';
+	prev.onclick = () => step(-1); next.onclick = () => step(1);
+	const family = allMachines.find(([, m]) => m === state.machine)[0];
+	const name = text(M + 76, 78, state.machine, 18, state.list ? 'ink ul' : 'ink', 600);
+	name.style.cursor = 'pointer';
+	name.onclick = () => { state.list = !state.list; state.focus = null; render(); };
+	if(family !== state.machine)
+		text(M + 76 + measure(state.machine, 18, 600) + 10, 78, family, 13, 'mid', 500);
+	text(colX(3), 77, 'colour', 13, 'mid');
+	el('dot', colX(3) + 46, 68, 10, 10, TrackColours[0]).style.borderRadius = '2px';
+	text(colX(3) + 62, 77, TrackColourNames[0], 13, 'ink', 600);
+	if(state.lockSteps.length)
+	{
+		const steps = state.lockSteps.slice().sort((a, b) => a - b).map(n => n + 1).join(', ');
+		text(colX(5), 77, (state.lockSteps.length > 1 ? 'LOCK STEPS ' : 'LOCK STEP ') + steps, 13, '', 600)
+			.style.color = LockRed;
+	}
+	// The steps' pages, as the plate's 1-16 to 49-64: the page shown underlined, those past the length dim; a click
+	// on one past it lengthens the Track to it. Then the length
+	let sx = colX(7);
+	text(sx, 77, 'steps', 13, 'mid'); sx += measure('steps', 13) + 12;
+	for(let pg = 0; pg < 4; ++pg)
+	{
+		const label = (pg * 16 + 1) + '-' + (pg * 16 + 16), on = pg === state.page, used = pg * 16 < state.length;
+		const e = text(sx, 77, label, 13, on ? 'ink ul' : used ? 'ink' : 'low', on ? 600 : 500);
+		e.style.cursor = 'pointer';
+		e.onclick = () => { state.page = pg; state.length = Math.max(state.length, pg * 16 + 16); render(); };
+		sx += measure(label, 13, 600) + 14;
+	}
+	text(colX(10) + 40, 77, 'length', 13, 'mid'); text(colX(10) + 86, 77, String(state.length), 13, 'ink', 600);
+	// The mockup's own switch: the voice to try (Lockstep has no such line)
+	let mx = colX(9);
+	text(mx, 95, 'mockup:', 11, 'low'); mx += measure('mockup:', 11) + 6;
+	for(const m of ['SAMPLER', 'VA HIHAT', 'SOPHIE'])
+	{
+		const e = text(mx, 95, m, 11, m === state.machine ? 'mid ul' : 'low', 500);
+		e.style.cursor = 'pointer';
+		e.onclick = () => { state.machine = m; render(); };
+		mx += measure(m, 11, 600) + 10;
+	}
+
+	const all = sectionsOf(current).flat();
+	const by = n => all.find(s => s.name === n);
+	if(state.list)
+		machineList();
+	else if(state.focus)
+		focus(by(state.focus));
+	else
+		for(const row of TileRows)
+		{
+			let c = 0;
+			for(const [n, cols] of row.tiles)
+			{
+				tile(by(n), colX(c), row.y, cols, row.lines);
+				c += cols;
+			}
+		}
+
+	// The steps of the page shown, a cell each in its Track's column: a trig filled, an empty step outlined (3:1),
+	// past the length dim. A press sets or clears the trig and a drag paints the same over the next cells; a right
+	// press chooses the step for a Lock (framed red) and a right drag several, again to release them. A tick a section
+	// the step locks, in the section's family colour. The step playing: a green line under it, and half lit
+	for(let i = 0; i < 16; ++i)
+	{
+		const n = state.page * 16 + i, x = stepX(i), on = state.trigs.includes(n), past = n >= state.length;
+		const chosen = state.lockSteps.includes(n);
+		const b = el('hair', x, StepsY, StepW, 36);
+		b.style.borderRadius = '3px';
+		b.style.cursor = 'pointer';
+		b.style.background = on ? (past ? '#5A5A58' : '#F2F2EE') : 'transparent';
+		if(!on)
+			b.style.boxShadow = 'inset 0 0 0 1px ' + (past ? '#2A2A28' : '#5A5A58');
+		if(chosen)
+			b.style.outline = '2px solid ' + LockRed;
+		b.onmousedown = e =>
+		{
+			e.preventDefault();
+			if(e.button === 2)
+			{
+				state.lockPaint = !chosen;
+				state.lockSteps = chosen ? state.lockSteps.filter(t => t !== n) : state.lockSteps.concat([n]);
+			}
+			else
+			{
+				state.paint = !on;
+				state.trigs = on ? state.trigs.filter(t => t !== n) : state.trigs.concat([n]);
+			}
+			state.dragging = e.button;
+			render();
+		};
+		b.onmouseenter = () =>
+		{
+			if(state.dragging === 0 && state.trigs.includes(n) !== state.paint)
+			{
+				state.trigs = state.paint ? state.trigs.concat([n]) : state.trigs.filter(t => t !== n);
+				render();
+			}
+			if(state.dragging === 2 && chosen !== state.lockPaint)
+			{
+				state.lockSteps = state.lockPaint ? state.lockSteps.concat([n]) : state.lockSteps.filter(t => t !== n);
+				render();
+			}
+		};
+		const sections = [...new Set((state.locks[n] || []).map(l => l.split(':')[0]))];
+		sections.forEach((sec, k) => el('hair', x + 6 + k * 14, StepsY + 28, 10, 3, Family[familyOf(sec)]));
+		stepRefs.push({cell: b, on, n});
+	}
+	playLine = el('hair', 0, StepsY + 40, StepW, 2, PlayGreen);
+	playLine.style.display = 'none';
+
+	// The 16 Tracks under the steps: each its colour on top (full for the Track shown, dim for the others), its
+	// number, its name, the light of its Hit in ink; a click shows the Track
+	hitRefs.length = 0;
+	TrackNames.forEach((nm, i) =>
+	{
+		const x = stepX(i);
+		el('hair', x, TracksY - 6, StepW, 3, TrackColours[i]).style.opacity = i === 0 ? 1 : 0.45;
+		text(x, TracksY + 20, String(i + 1), 16, i === 0 ? 'ink' : 'mid', 600);
+		text(x, TracksY + 42, nm, 12, i === 0 ? 'ink' : 'mid', 500);
+		const d = el('dot', x + StepW - 10, TracksY + 8, 7, 7, '#2A2A28');
+		d.style.borderRadius = '4px';
+		hitRefs.push(d);
+	});
+	showPlaying();
+};
+
+// The transport, to see the steps go by: 120 BPM in sixteenths. Only the cells' playing state and the Hit lights
+// change, so a drag in progress is not disturbed
+const stepRefs = [], hitRefs = [];
+let playLine = null;
+const showPlaying = () =>
+{
+	for(const r of stepRefs)
+		if(!r.on)
+			r.cell.style.background = r.n === state.playing ? '#3A3A38' : 'transparent';
+	const i = state.playing - state.page * 16;
+	if(!playLine)
+		return;
+	playLine.style.display = i >= 0 && i < 16 ? '' : 'none';
+	playLine.style.left = stepX(Math.max(0, i)) + 'px';
+};
+setInterval(() =>
+{
+	++pat.tick;
+	state.playing = pat.tick % state.length;
+	if(state.view === 'pattern')
+		return showPatternPlaying();
+	showPlaying();
+	hitRefs.forEach((d, t) =>
+	{
+		d.style.background = trigsOf(t).includes(posOf16(t)) ? '#F2F2EE' : '#2A2A28';
+	});
+}, 125);
+
+document.addEventListener('mouseup', () => { state.dragging = undefined; pat.dragging = undefined; });
+S.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('keydown', e =>
+{
+	if(e.key === 'Escape')
+	{
+		state.focus = null; state.list = false; state.lockSteps = [];
+		pat.chosen = []; pat.list = false;
+		render();
+	}
+});
+const start = decodeURIComponent(location.hash.slice(1));
+if(allMachines.some(([, m]) => m === start)) state.machine = start;
+render();
+</script>
+</body>
+</html>

@@ -245,15 +245,16 @@ namespace elektron::drums
 					&& again(_action, "load " + kit.name + " over the edits"))
 					return;
 				m_armed = -1;
-				if(processor().loadKit(slot))
-					m_host.toast("Loaded " + processor().kitSlot(slot).name);
+				processor().loadKit(slot);
 				return;
 			case KitSave:
 				if(!kit.empty() && slot != processor().currentKit() && again(_action, "save over " + kit.name))
 					return;
 				m_armed = -1;
-				m_host.toast(processor().saveKit(slot) ? "Saved in slot " + slotNumber(slot)
-					: "Slot " + slotNumber(slot) + " could not be written");
+				if(processor().saveKit(slot))
+					m_host.toast("Saved in slot " + slotNumber(slot));
+				else
+					m_host.toast("Slot " + slotNumber(slot) + " could not be written", true);
 				return;
 			case KitRename:
 				rename(slot);
@@ -271,16 +272,20 @@ namespace elektron::drums
 				m_host.chooseFile("Import a kit into slot " + slotNumber(slot), "*.edkit", false,
 					[this, slot](const juce::File& _f)
 					{
-						m_host.toast(processor().importKit(slot, _f) ? "Imported " + processor().kitSlot(slot).name
-							+ " in slot " + slotNumber(slot) : _f.getFileName() + " is not a kit");
+						if(processor().importKit(slot, _f))
+							m_host.toast("Imported " + processor().kitSlot(slot).name + " in slot " + slotNumber(slot));
+						else
+							m_host.toast(_f.getFileName() + " is not a kit", true);
 					});
 				return;
 			case KitExport:
 				m_host.chooseFile("Export kit " + slotNumber(slot), "*.edkit", true, [this, slot](const juce::File& _f)
 				{
 					const auto file = _f.withFileExtension(".edkit");
-					m_host.toast(processor().exportKit(slot, file) ? "Exported to " + file.getFileName()
-						: file.getFileName() + " could not be written");
+					if(processor().exportKit(slot, file))
+						m_host.toast("Exported to " + file.getFileName());
+					else
+						m_host.toast(file.getFileName() + " could not be written", true);
 				});
 				return;
 			case KitPatternLoad:
@@ -304,9 +309,11 @@ namespace elektron::drums
 				m_host.chooseFile("Import into pattern " + juce::String(pattern + 1), "*.edpattern", false,
 					[this, pattern](const juce::File& _f)
 					{
-						m_host.toast(processor().importPattern(pattern, _f) ? "Imported "
-							+ _f.getFileNameWithoutExtension() + " in pattern " + juce::String(pattern + 1)
-							: _f.getFileName() + " is not a pattern");
+						if(processor().importPattern(pattern, _f))
+							m_host.toast("Imported " + _f.getFileNameWithoutExtension() + " in pattern "
+								+ juce::String(pattern + 1));
+						else
+							m_host.toast(_f.getFileName() + " is not a pattern", true);
 					});
 				return;
 			}
@@ -317,8 +324,10 @@ namespace elektron::drums
 					[this, pattern](const juce::File& _f)
 					{
 						const auto file = _f.withFileExtension(".edpattern");
-						m_host.toast(processor().exportPattern(pattern, file) ? "Exported to " + file.getFileName()
-							: file.getFileName() + " could not be written");
+						if(processor().exportPattern(pattern, file))
+							m_host.toast("Exported to " + file.getFileName());
+						else
+							m_host.toast(file.getFileName() + " could not be written", true);
 					});
 				return;
 			}
@@ -344,10 +353,15 @@ namespace elektron::drums
 				}
 				for(const auto& w : words())
 					if(w.action == KitSoundLoad)
-						m_host.select(w.box.getX(), w.box.getY(), names, {}, [this, files](const int _i)
+					{
+						m_host.select(sx(KitSideX), 0, names, {}, [this, files](const int _i)
 						{
 							m_host.loadTrackSound(m_host.track(), files[static_cast<size_t>(_i)]);
 						});
+						// Under the block's name, over its words: what loads, and into which Track (ticket 40)
+						m_host.selectInPlace("track " + juce::String(m_host.track() + 1) + " sound", sx(KitSideX),
+							sy(462), 12, w.box.getUnion({sx(KitSideX), sy(462) - 4, 1, 1}));
+					}
 				return;
 			}
 			default:
@@ -369,7 +383,7 @@ namespace elektron::drums
 		m_host.rename(KitName, processor().kitSlot(_slot).name, [this, _slot](const juce::String& _name)
 		{
 			if(!processor().renameKit(_slot, _name.substring(0, 16)))
-				m_host.toast("Slot " + slotNumber(_slot) + " could not be renamed");
+				m_host.toast("Slot " + slotNumber(_slot) + " could not be renamed", true);
 		});
 	}
 

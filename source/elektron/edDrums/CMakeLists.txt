@@ -14,7 +14,8 @@ add_library(edDrums STATIC edDrumsAnalog.h edDrumsAnalogPort.h edDrumsAnalogShar
 	edDrumsOversamplerKernel.h edDrumsOversamplerAvx2.cpp edDrumsMasterAvx2.cpp
 	edDrumsMaster.h edDrumsMaster.cpp edDrumsRate.h edDrumsRate.cpp edDrumsRateAvx2.cpp edDrumsSamples.h edDrumsSamples.cpp
 	edDrumsSendFx.h edDrumsSendFx.cpp edDrumsSends.h edDrumsSends.cpp edDrumsDt2Chorus.h edDrumsDt2Chorus.cpp
-	edDrumsDt2Reverb.h edDrumsDt2Reverb.cpp edDrumsSequencer.h edDrumsSequencer.cpp edDrumsVintage.h edDrumsVintage.cpp)
+	edDrumsDt2Reverb.h edDrumsDt2Reverb.cpp edDrumsSequencer.h edDrumsSequencer.cpp edDrumsVintage.h edDrumsVintage.cpp
+	edDrumsTunePitch.h edDrumsTunePitch.cpp)
 target_include_directories(edDrums PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The rates' FIRs in AVX2 and FMA, which run only where rate::fastFir() finds the CPU has them: their file alone built
 # for it, as stEngine's stSimdAvx2.cpp
@@ -261,4 +262,12 @@ if(BUILD_TESTING)
 	add_executable(edDrumsSendListen edDrumsSendListen.cpp)
 	target_link_libraries(edDrumsSendListen PRIVATE edDrums)
 	set_property(TARGET edDrumsSendListen PROPERTY FOLDER "Elektron/test")
+
+	# Ticket 40 of the v2 map: the note TUNE shows on a Machinedrum machine, from its voice's code, against its Hit
+	# measured
+	add_executable(edDrumsTunePitchTest edDrumsTunePitchTest.cpp)
+	target_link_libraries(edDrumsTunePitchTest PRIVATE edDrums mdProtocol)
+	set_property(TARGET edDrumsTunePitchTest PROPERTY FOLDER "Elektron/test")
+	add_test(NAME edDrumsTunePitchTest COMMAND edDrumsTunePitchTest)
+	set_tests_properties(edDrumsTunePitchTest PROPERTIES LABELS "FirmwareTest" SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

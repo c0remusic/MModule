@@ -35,7 +35,7 @@ namespace elektron::drums
 		const juce::Rectangle<float> BrowseDrawing{sx(420), sy(72), 962.0f / 3, 260.0f / 3};
 		const juce::Rectangle<float> BrowsePlay{sx(16), sy(186), 56.0f / 3, 56.0f / 3};
 		const juce::Rectangle<float> BrowseName{sx(16), sy(58), 128, 22};
-		constexpr float BrowsePutX = 16, BrowseWordsX = 900;
+		constexpr float BrowsePutX = 16, BrowseWordsX = 900, BrowseTargetX = 900;
 
 		juce::Rectangle<float> libraryBox(const int _tree)
 		{
@@ -562,8 +562,7 @@ namespace elektron::drums
 		switch(m_tree)
 		{
 		case 0:
-			if(processor().loadKit(_entry))
-				m_host.toast("Loaded " + processor().kitSlot(_entry).name);
+			processor().loadKit(_entry);
 			return;
 		case 1:
 			m_host.loadTrackSound(m_host.track(),
@@ -573,8 +572,6 @@ namespace elektron::drums
 		{
 			auto* p = m_host.trackParameter("machine", -1);
 			m_host.setNormalised(*p, p->convertTo0to1(static_cast<float>(_entry)));
-			const int track = m_host.track();
-			m_host.toast(sentence(m_host.machineName(track)) + " on Track " + juce::String(track + 1));
 			return;
 		}
 		default:
@@ -601,7 +598,6 @@ namespace elektron::drums
 		{
 			auto* p = m_host.trackParameter("machine", k);
 			m_host.setNormalised(*p, p->convertTo0to1(static_cast<float>(_entry)));
-			m_host.toast(sentence(m_host.machineName(k)) + " on Track " + juce::String(k + 1));
 			return;
 		}
 		default:
@@ -760,7 +756,7 @@ namespace elektron::drums
 	{
 		juce::String error;
 		if(!processor().auditionSample(_file, error))
-			m_host.toast(error);
+			m_host.toast(error, true);
 		m_auditionFile = _file;
 		m_auditionRef.clear();
 		m_host.redraw();
@@ -779,7 +775,7 @@ namespace elektron::drums
 			: processor().auditionFactorySample(
 				_entry.fingerprint.fromFirstOccurrenceOf(":", false, false).getIntValue(), error);
 		if(!played)
-			m_host.toast(error);
+			m_host.toast(error, true);
 		m_auditionFile = juce::File();
 		m_auditionRef = _entry.fingerprint;
 		m_host.redraw();
@@ -788,10 +784,45 @@ namespace elektron::drums
 	void BrowsePage::auditionSound(const juce::File& _file)
 	{
 		if(!processor().auditionTrackSound(_file))
-			m_host.toast(_file.getFileNameWithoutExtension() + " could not be read");
+			m_host.toast(_file.getFileNameWithoutExtension() + " could not be read", true);
 		m_auditionFile = _file;
 		m_auditionRef.clear();
 		m_host.redraw();
+	}
+
+	juce::Rectangle<float> BrowsePage::targetBox() const
+	{
+		if(m_tree == 0)
+			return {};
+		const float x = sx(BrowseTargetX) + Painter::textWidth("for", Px{12}) + 1;
+		return Painter::wordBoxes(x, sy(31), {"Track " + juce::String(m_host.track() + 1)}, Px{12}, WordGap)[0];
+	}
+
+	void BrowsePage::drawTarget(Painter& _p) const
+	{
+		const auto box = targetBox();
+		if(box.isEmpty())
+			return;
+		const auto track = "Track " + juce::String(m_host.track() + 1);
+		_p.text(sx(BrowseTargetX), sy(31), "for", Px{12}, look::mid);
+		_p.text(box.getX(), sy(31), track, Px{12}, look::ink, 600);
+		_p.text(box.getX() + Painter::textWidth(track, Px{12}, 600) + 2, sy(31),
+			sentence(m_host.machineName(m_host.track())), Px{12}, look::mid);
+	}
+
+	juce::Rectangle<int> BrowsePage::targetArea() const
+	{
+		return m_host.toPx(targetBox());
+	}
+
+	bool BrowsePage::onShownTrack() const
+	{
+		if(!m_detail || m_item < 0 || m_host.pickingStep() >= 0 || m_host.pickingLayer())
+			return false;
+		const int t = m_host.track();
+		if(m_tree == 3)
+			return choiceOf(*m_host.trackParameter("machine", t)) == m_item;
+		return samples() && processor().sampleFingerprint(t) == entryAt(m_item).fingerprint;
 	}
 
 	std::vector<BrowsePage::Word> BrowsePage::footWords() const
@@ -818,7 +849,7 @@ namespace elektron::drums
 		const int step = m_host.pickingStep();
 		const juce::String put = m_tree == 0 ? "load kit" : step >= 0 && samples()
 			? "lock on step " + juce::String(step + 1) : m_host.pickingLayer() && samples() ? "load on layer"
-			: "put on Track";
+			: (onShownTrack() ? "on Track " : "load on Track ") + juce::String(m_host.track() + 1);
 		add(2, put, BrowsePutX, Px{20});
 		if(samples())
 		{
@@ -839,6 +870,25 @@ namespace elektron::drums
 			library.r = libraryBox(tree);
 			library.click = [this, tree] { choose(tree); };
 			m_host.addHit(std::move(library));
+		}
+		// FOR TRACK n: the Tracks in its place, each by its machine; one chosen is the Track shown, where loads go
+		if(const auto box = targetBox(); !box.isEmpty())
+		{
+			Hit target;
+			target.r = box;
+			target.click = [this, box]
+			{
+				juce::StringArray tracks;
+				for(int t = 0; t < 16; ++t)
+					tracks.add("Track " + juce::String(t + 1) + "  " + sentence(m_host.machineName(t)));
+				m_host.select(box.getX(), 0, tracks, [this](const int _t) { return _t == m_host.track(); },
+					[this](const int _t) { m_host.showTrack(_t); });
+				const float end = box.getRight() + 2
+					+ Painter::textWidth(sentence(m_host.machineName(m_host.track())), Px{12});
+				m_host.selectInPlace("for", sx(BrowseTargetX), sy(31), 12,
+					{sx(BrowseTargetX), sy(31) - 5, end - sx(BrowseTargetX), 7});
+			};
+			m_host.addHit(std::move(target));
 		}
 		// The wheel's flag, this layout's alone
 		const bool scrolling = m_scrolling;
@@ -900,7 +950,7 @@ namespace elektron::drums
 								[this, fingerprint](const juce::String& _name)
 								{
 									if(!processor().sampleLibrary().renameSample(fingerprint, _name))
-										m_host.toast("The name could not be kept");
+										m_host.toast("The name could not be kept", true);
 								});
 							return;
 						}
@@ -909,7 +959,7 @@ namespace elektron::drums
 							[this, s](const juce::String& _n)
 							{
 								if(!processor().sampleLibrary().renameSource(s, _n))
-									m_host.toast("The name could not be kept");
+									m_host.toast("The name could not be kept", true);
 							});
 					};
 					break;
@@ -924,7 +974,7 @@ namespace elektron::drums
 							juce::String error;
 							if(!processor().keepInLocker(e.fingerprint, error))
 							{
-								m_host.toast(error);
+								m_host.toast(error, true);
 								return;
 							}
 							m_filter = m_scroll = 0;
@@ -950,7 +1000,7 @@ namespace elektron::drums
 							: library.removeSource(s);
 						if(!removed)
 						{
-							m_host.toast(name + " could not be removed");
+							m_host.toast(name + " could not be removed", true);
 							return;
 						}
 						m_filter = m_scroll = 0;
@@ -960,7 +1010,7 @@ namespace elektron::drums
 					};
 					break;
 				default:
-					word.click = [this] { putEntry(m_item); };
+					word.click = [this] { if(!onShownTrack()) putEntry(m_item); };	// a state once loaded
 					break;
 				}
 				m_host.addHit(std::move(word));
@@ -990,7 +1040,7 @@ namespace elektron::drums
 					for(int t = 0; t < SampleLibrary::Types; ++t)
 						types.add(SampleLibrary::typeName(static_cast<SampleLibrary::Type>(t)));
 					const auto b = factBox(4);
-					m_host.select(b.getX() + 20, b.getY() + 6, types, [this, fingerprint](const int _t)
+					m_host.select(b.getX() + 58.0f / 3, 0, types, [this, fingerprint](const int _t)
 					{
 						const auto* e = processor().sampleLibrary().find(fingerprint);
 						for(const auto& f : processor().factorySamples())
@@ -1000,8 +1050,10 @@ namespace elektron::drums
 					}, [this, fingerprint](const int _t)
 					{
 						if(!processor().sampleLibrary().setType(fingerprint, static_cast<SampleLibrary::Type>(_t)))
-							m_host.toast("The type could not be kept");
+							m_host.toast("The type could not be kept", true);
 					});
+					// In the fact's place: its name kept, the types under it from where its value starts (ticket 40)
+					m_host.selectInPlace("type", b.getX() + 20, b.getY() + 16.0f / 3, 14, b);
 				};
 				m_host.addHit(std::move(type));
 			}
@@ -1154,6 +1206,7 @@ namespace elektron::drums
 	void BrowsePage::draw(Painter& _p)
 	{
 		m_host.drawTop(_p, "Browse");
+		drawTarget(_p);
 		const auto accent = look::blue;
 		if(m_detail && valid(m_item))
 		{
@@ -1282,15 +1335,7 @@ namespace elektron::drums
 		{
 			const bool put = w.action == 2;
 			_p.text(w.box.getX(), sy(692 - 18), w.label, put ? Px{20} : Px{16}, w.label.endsWith("?") ? look::red
-				: put ? look::ink : look::mid, put ? 600 : 500);
-			if(put)
-			{
-				_p.box(w.box.getRight() + 12.0f / 3, sy(692 - 25), juce::String(m_host.track() + 1), look::ink);
-				_p.text(w.box.getRight() + 52.0f / 3, sy(692 - 18), m_tree == 0
-					? "a double-click on a row loads it too"
-						: "a double-click on a row, or a drag onto a Track, does it too",
-					Px{14}, look::mid);
-			}
+				: put && onShownTrack() ? accent : put ? look::ink : look::mid, put ? 600 : 500);
 		}
 		// A fact in the grid of eight: its drawing, its name, its value in thin numerals cut to its column
 		const auto fact = [&](const int _i, const Icon _icon, const juce::String& _name, const juce::String& _value,

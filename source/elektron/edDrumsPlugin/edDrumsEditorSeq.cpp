@@ -106,6 +106,8 @@ namespace elektron::drums
 			return {sx(16 + static_cast<float>(_i % 4) * cw), sy(388 + static_cast<float>(_i / 4) * 126), (cw - 20) / 3,
 				110.0f / 3};
 		}
+		const char* const StepFieldNames[]{"note", "length", "condition", "micro", "ratchet", "speed", "vel curve",
+			"velocity"};
 		// VEL, ACCENT, SLIDE at the foot: what the steps show and a click on them sets
 		std::vector<juce::Rectangle<float>> seqModeBoxes()
 		{
@@ -410,12 +412,14 @@ namespace elektron::drums
 			m_host.editPattern([&](Pattern& _p) { _p.masterLength = juce::jlimit(1, SeqMaxLength, _p.length() + _n); });
 		}, [this, _detail, listY]
 		{
-			m_host.select(sx(seqFieldX(_detail, 1)), listY, lengthChoices,
+			m_host.select(sx(seqValueX(_detail, 1)), listY, lengthChoices,
 				[this](const int _i) { return m_host.pattern().length() == lengthChoices[_i].getIntValue(); },
 				[this](const int _i)
 				{
 					m_host.editPattern([&](Pattern& _p) { _p.masterLength = lengthChoices[_i].getIntValue(); });
 				});
+			// Dropped from the field: its name kept, the entries under its value
+			m_host.selectInPlace(SeqFields[1], sx(seqFieldX(_detail, 1)), sy(31), 12, seqFieldBox(_detail, 1));
 		},
 		// Back to zero: the automatic length (t-ui-spec)
 		[this] { m_host.editPattern([](Pattern& _p) { _p.masterLength = Pattern::AutoLength; }); });
@@ -429,30 +433,51 @@ namespace elektron::drums
 			});
 		}, [this, _detail, listY]
 		{
-			m_host.select(sx(seqFieldX(_detail, 2)), listY, scaleNames,
+			m_host.select(sx(seqValueX(_detail, 2)), listY, scaleNames,
 				[this](const int _i)
 				{
 					return static_cast<int>(m_host.pattern().trackScale[static_cast<size_t>(m_host.track())]) == _i;
 				},
 				[this](const int _i) { m_host.editPattern([&](Pattern& _p) {
 					_p.trackScale[static_cast<size_t>(m_host.track())] = static_cast<StepScale>(_i); }); });
+			m_host.selectInPlace(SeqFields[2], sx(seqFieldX(_detail, 2)), sy(31), 12, seqFieldBox(_detail, 2));
 		});
 		field(3, [this](const int _n) { m_host.editPattern([&](Pattern& _p) { _p.swing = juce::jlimit(50, 80, _p.swing
 			+ _n); }); },
 			{});
 
 		// LIVE (spec 7): the host's notes and the gestures recorded on the steps while the transport plays; COPY,
-		// PASTE, CLEAR, SHIFT: the Track shown in the pattern playing; FILL: the pattern's fill conditions while it is
-		// on
+		// PASTE, CLEAR, SHIFT: the Track shown in the pattern playing, COPY and PASTE in Detail its page of 16 steps
+		// shown (ticket 40: a pattern grown by a page copied); FILL: the pattern's fill conditions while it is on
 		const std::array<std::function<void()>, 6> actions{
 			[this] { processor().setLive(!processor().live()); },
-			[this]
+			[this, _detail]
 			{
+				if(_detail)
+				{
+					m_pageClipboard = std::make_unique<Pattern>(m_host.pattern());
+					m_pageTrack = m_host.track();
+					m_pageCopied = m_host.stepPage();
+					m_host.toast("Steps " + juce::String(m_pageCopied * 16 + 1) + "-"
+						+ juce::String(m_pageCopied * 16 + 16) + " of Track " + juce::String(m_pageTrack + 1)
+						+ " copied");
+					return;
+				}
 				m_trackClipboard = std::make_unique<Pattern>(m_host.pattern());
 				m_host.toast("Track " + juce::String(m_host.track() + 1) + " copied");
 			},
-			[this]
+			[this, _detail]
 			{
+				if(_detail)
+				{
+					if(!m_pageClipboard)
+						return;
+					const Pattern from = *m_pageClipboard;
+					const int track = m_host.track(), to = m_host.stepPage() * 16, at = m_pageCopied * 16;
+					// Each step with its Locks, as SHIFT moves them
+					m_host.editPattern([&](Pattern& _p) { _p.copyStepsFrom(from, m_pageTrack, at, track, to, 16); });
+					return;
+				}
 				if(!m_trackClipboard)
 					return;
 				const Pattern from = *m_trackClipboard;
@@ -513,12 +538,13 @@ namespace elektron::drums
 			m_host.addHit(std::move(b));
 		}
 		// What the header draws but PATTERN, which its cell watches
-		m_host.watch({ScreenX, ScreenY, ScreenW, sy(36) - ScreenY}, [this]
+		m_host.watch({ScreenX, ScreenY, ScreenW, sy(36) - ScreenY}, [this, _detail]
 		{
 			const auto& p = m_host.pattern();
 			uint64_t h = mix(mix(static_cast<uint64_t>(p.length()), static_cast<uint64_t>(p.swing)),
 				static_cast<uint64_t>(p.trackScale[static_cast<size_t>(m_host.track())]));
-			return mix(h, (processor().live() ? 1u : 0u) | (m_trackClipboard ? 2u : 0u)
+			const bool copied = _detail ? m_pageClipboard != nullptr : m_trackClipboard != nullptr;
+			return mix(h, (processor().live() ? 1u : 0u) | (copied ? 2u : 0u)
 				| (processor().fillPlaying() ? 4u : 0u) | (m_patternClipboard ? 8u : 0u));
 		});
 	}
@@ -824,18 +850,26 @@ namespace elektron::drums
 				h.cursor = juce::MouseCursor::LeftRightResizeCursor;
 				m_host.addHit(std::move(h));
 			};
-			const auto listField = [this, stepField](const int _i, const StepList& _list,
+			// A field's list in the field's place: its name kept where the page writes it, the entries under it from
+			// where its value starts (ticket 40)
+			const auto fieldInPlace = [this](const int _i)
+			{
+				const auto r = stepFieldBox(_i);
+				m_host.selectInPlace(StepFieldNames[_i], r.getX() + 20, r.getY() + 16.0f / 3, 14, r);
+			};
+			const auto listField = [this, stepField, fieldInPlace](const int _i, const StepList& _list,
 				std::function<int(const Step&)> _get, std::function<void(Step&, int)> _put)
 			{
 				stepField(_i, 4, [&_list, _get, _put](Step& _s, const int _n)
 					{ _put(_s, _list.stepped(_get(_s), _n)); },
-					[this, _i, &_list, _get, _put]
+					[this, _i, &_list, _get, _put, fieldInPlace]
 					{
-						m_host.select(stepFieldBox(_i).getX(), stepFieldBox(_i).getY(), _list.names,
+						m_host.select(stepFieldBox(_i).getX() + 58.0f / 3, 0, _list.names,
 							[this, &_list, _get](const int _k)
 							{ return _list.indexOf(_get(m_host.pattern().step(m_host.track(), m_seqStep))) == _k; },
 							[this, &_list, _put](const int _k) { m_host.editPattern([&](Pattern& _p) {
 								_put(_p.step(m_host.track(), m_seqStep), _list.values[static_cast<size_t>(_k)]); }); });
+						fieldInPlace(_i);
 					});
 			};
 			listField(0, noteList(), [](const Step& _s) { return static_cast<int>(_s.note); },
@@ -847,9 +881,9 @@ namespace elektron::drums
 				const auto& list = conditionList();
 				_s.condition = list.conditions[static_cast<size_t>(juce::jlimit(0,
 					static_cast<int>(list.conditions.size()) - 1, list.indexOf(_s.condition) + _n))];
-			}, [this]
+			}, [this, fieldInPlace]
 			{
-				m_host.select(stepFieldBox(2).getX(), stepFieldBox(2).getY(), conditionList().names,
+				m_host.select(stepFieldBox(2).getX() + 58.0f / 3, 0, conditionList().names,
 					[this](const int _i)
 					{ return conditionList().indexOf(m_host.pattern().step(m_host.track(),
 						m_seqStep).condition) == _i; },
@@ -857,6 +891,7 @@ namespace elektron::drums
 						_p.step(m_host.track(), m_seqStep).condition
 							= conditionList().conditions[static_cast<size_t>(_i)];
 					}); });
+				fieldInPlace(2);
 			});
 			listField(3, microList(), [](const Step& _s) { return static_cast<int>(_s.timing); },
 				[](Step& _s, const int _v) { _s.timing = static_cast<int8_t>(_v); });
@@ -928,7 +963,7 @@ namespace elektron::drums
 						static_cast<uint64_t>(st.ratchetVelocity + 128)), st.note), st.gate)
 						^ conditionList().indexOf(st.condition);
 			}
-			return mix(h, (processor().live() ? 1u : 0u) | (m_stepCopied ? 2u : 0u) | (m_trackClipboard ? 4u : 0u)
+			return mix(h, (processor().live() ? 1u : 0u) | (m_stepCopied ? 2u : 0u) | (m_pageClipboard ? 4u : 0u)
 				| (processor().fillPlaying() ? 8u : 0u));
 		});
 		// The step playing, its green line under the steps on its own: the screen whole was repainted at every step
@@ -1026,9 +1061,16 @@ namespace elektron::drums
 		case SeqButton::Lanes: return m_host.toPx(LanesBox);
 		case SeqButton::Live: return m_host.toPx(seqActionBox(m_seqTab == 0, 0));
 		case SeqButton::PatLength: return m_host.toPx(seqFieldBox(m_seqTab == 0, 1));
+		case SeqButton::Copy: return m_host.toPx(seqActionBox(m_seqTab == 0, 1));
+		case SeqButton::Paste: return m_host.toPx(seqActionBox(m_seqTab == 0, 2));
 		default: return m_host.toPx(seqModeBoxes()[static_cast<size_t>(static_cast<int>(_button)
 			- static_cast<int>(SeqButton::Vel))]);
 		}
+	}
+
+	juce::Rectangle<int> SeqPage::stepFieldArea(const int _field) const
+	{
+		return m_host.toPx(stepFieldBox(_field));
 	}
 
 	juce::Rectangle<int> SeqPage::trigRowArea() const
@@ -1127,7 +1169,8 @@ namespace elektron::drums
 		{
 			if(patterns && i == 4)
 				continue;
-			const bool copied = patterns ? m_patternClipboard != nullptr : m_trackClipboard != nullptr;
+			const bool copied = patterns ? m_patternClipboard != nullptr
+				: _detail ? m_pageClipboard != nullptr : m_trackClipboard != nullptr;
 			const auto colour = i == 0 ? look::ink : i == 2 && !copied ? look::low
 				: i == 5 && processor().fillPlaying() ? look::green : look::mid;
 			_p.text(sx(seqActionX(_detail, i)), sy(31), SeqActions[i], Px{14}, colour);
@@ -1161,11 +1204,19 @@ namespace elektron::drums
 			const auto& st = p.step(m_host.track(), n);
 			const auto b = trigBox(i);
 			const bool on = m_seqMode == 0 ? st.trig : m_seqMode == 1 ? st.accent : st.slide;
-			auto fill = on ? look::ink : st.trig ? juce::Colour(0xff3A3A3A) : juce::Colour(0xff1A1A1A);
-			if(n >= length)
-				fill = fill.withMultipliedAlpha(0.35f);
-			_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), fill, 2);
-			const auto mark = on ? juce::Colour(0x99000000) : look::mid;
+			// A step without a trig drawn as its outline, 3:1 on the black (#1A1A1A filled was 1.2:1, ticket 40), past
+			// the length fainter; a trig of another mode at 4.3:1 (#3A3A3A was 1.8:1), its marks dark on it
+			if(on || st.trig)
+			{
+				auto fill = on ? look::ink : juce::Colour(0xff6E6E6A);
+				if(n >= length)
+					fill = fill.withMultipliedAlpha(0.35f);
+				_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), fill, 2);
+			}
+			else
+				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(),
+					n >= length ? juce::Colour(0xff2A2A28) : juce::Colour(0xff5A5A58), 2, 0.5f);
+			const auto mark = on ? juce::Colour(0x99000000) : juce::Colour(0xcc000000);
 			if(st.trig)
 			{
 				if(const int c = conditionList().indexOf(st.condition))
@@ -1186,8 +1237,6 @@ namespace elektron::drums
 			}
 			if(st.lockCount)
 				_p.dot(b.getRight() - 10.0f / 3, b.getY() + 10.0f / 3, 4.0f / 3, look::orange, look::orange, 0.1f);
-			if(n == playing)
-				_p.rect(b.getX(), b.getBottom() + 1, b.getWidth(), 0.67f, look::green);
 			const bool sel = n == m_seqStep;
 			_p.text(b.getX() + 8.0f / 3, sy(142), juce::String(n + 1), Px{12}, sel ? look::ink : i % 4 ? look::low
 				: look::mid, sel ? 600 : 500);
@@ -1195,6 +1244,9 @@ namespace elektron::drums
 				_p.frame(b.getX() - 4.0f / 3, b.getY() - 4.0f / 3, b.getWidth() + 8.0f / 3, b.getHeight() + 8.0f / 3,
 					look::ink,
 					8.0f / 3, 0.67f);
+			// After the frame, whose bottom edge lies on it: the step chosen hid the step playing (ticket 40)
+			if(n == playing)
+				_p.rect(b.getX(), b.getBottom() + 1, b.getWidth(), 0.67f, look::green);
 		}
 
 		// The lanes: a parameter each, three a page, in its section's colour; its name (or the X's question) and its X;
@@ -1327,8 +1379,7 @@ namespace elektron::drums
 				return _v == 0 ? juce::String("0") : (_v > 0 ? "+" : juce::String::fromUTF8("\xe2\x88\x92"))
 					+ juce::String(std::abs(_v));
 			};
-			const juce::String names[]{"note", "length", "condition", "micro", "ratchet", "speed", "vel curve",
-				"velocity"};
+			const auto& names = StepFieldNames;
 			const juce::String numbers[]{noteList().names[noteList().indexOf(st.note)],
 				gateList().names[gateList().indexOf(st.gate)],
 					conditionList().names[conditionList().indexOf(st.condition)],
@@ -1371,8 +1422,6 @@ namespace elektron::drums
 				{
 					_p.text(e.r.getX(), e.r.getY() - 3.5f, e.section.toLowerCase(), Px{12}, laneColour(e.section), 600);
 				}
-				_p.rect(e.r.getX(), e.r.getY(), e.r.getWidth(), e.r.getHeight(), e.taken ? juce::Colour(0xff0E0E0E)
-					: juce::Colour(0xff1A1A1A), 0.6f);
 				_p.text(e.r.getX() + 2, e.r.getY() + 5.2f, fittedPx(e.name.toLowerCase(), Px{12}, e.r.getWidth() - 4),
 					Px{12}, e.taken ? look::low : look::ink);
 			}
@@ -1478,7 +1527,14 @@ namespace elektron::drums
 			m_host.addHit(std::move(name));
 			Hit number;
 			number.r = numberBox(i);
-			number.click = [this, i] { m_host.chooseColour(i, numberBox(i).getRight(), numberBox(i).getY() - 8); };
+			// The colours in the name's place, under it: the row's number and steps left in view
+			number.click = [this, i]
+			{
+				const float y = ovTop(i);
+				m_host.chooseColour(i, sx(52) + 5, sy(y + 16));	// the swatches under the name, clear of the number
+				m_host.selectInPlace(fittedPx(sentence(m_host.machineName(i)), Px{14}, 130.0f / 3), sx(52), sy(y + 21),
+					14, juce::Rectangle<float>(sx(52), sy(y), 130.0f / 3, 33.0f / 3));
+			};
 			m_host.addHit(std::move(number));
 			// LEN: the Track's length, a drag by the step
 			Hit len;
@@ -1688,8 +1744,12 @@ namespace elektron::drums
 				const auto& st = p.step(i, a % len);
 				// A copy of a shorter Track's steps, at 55 %
 				const float k = alpha * (a >= len ? 0.55f : 1.0f);
-				_p.rect(r.getX(), r.getY(), r.getWidth(), r.getHeight(), (st.trig ? look::ink
-					: juce::Colour(0xff1A1A1A)).withMultipliedAlpha(k), 1);
+				// A step without a trig as its outline, as the steps above (ticket 40: #1A1A1A filled was 1.2:1)
+				if(st.trig)
+					_p.rect(r.getX(), r.getY(), r.getWidth(), r.getHeight(), look::ink.withMultipliedAlpha(k), 1);
+				else
+					_p.frame(r.getX(), r.getY(), r.getWidth(), r.getHeight(),
+						juce::Colour(0xff5A5A58).withMultipliedAlpha(k), 1, 0.4f);
 				if(st.lockCount)
 					_p.dot(r.getRight() - 5.0f / 3, r.getY() + 5.0f / 3, 2.5f / 3, look::orange.withMultipliedAlpha(k),
 						look::orange.withMultipliedAlpha(k), 0.1f);
@@ -1954,7 +2014,7 @@ namespace elektron::drums
 						"Pattern " + patternName(m_patternSel));
 					if(file == juce::File())
 					{
-						m_host.toast("Could not write the pattern's MIDI file");
+						m_host.toast("Could not write the pattern's MIDI file", true);
 						return;
 					}
 					m_host.dragFileOut(file);
@@ -2000,12 +2060,16 @@ namespace elektron::drums
 		{
 			const auto b = patternBox(index);
 			const bool used = patternUsed(seq.pattern(index)), pl = index == playing, next = index == want && !pl;
-			_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), pl ? look::ink : used ? juce::Colour(0xff1A1A1A)
-				: juce::Colour(0xff0A0A0A), 4.0f / 3);
+			// One holding steps outlined at 3:1 on the black, an empty one its name alone (ticket 40: #1A1A1A against
+			// #0A0A0A, 1.2:1 and 1.04:1, told them apart by the names only)
+			if(pl)
+				_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::ink, 4.0f / 3);
 			if(next)
 				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::ink, 4.0f / 3, 0.67f);
 			else if(index == m_patternSel && !pl)
-				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::mid, 4.0f / 3, 0.4f);
+				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::mid, 4.0f / 3, 0.67f);
+			else if(used && !pl)
+				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), juce::Colour(0xff5A5A58), 4.0f / 3, 0.4f);
 			_p.text(b.getX() + 8.0f / 3, b.getY() + 18.0f / 3, patternName(index), Px{12}, pl ? look::black : used
 				? look::mid : look::low, pl ? 600 : 500);
 			if(next)
@@ -2030,8 +2094,11 @@ namespace elektron::drums
 			const auto& c = seq.chainEntry(e);
 			const auto b = chainEntryBox(j);
 			const bool pl = e == slot;
-			_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), pl ? look::green : juce::Colour(0xff1A1A1A),
-				4.0f / 3);
+			// An entry outlined at 3:1, the one playing filled green (ticket 40: #1A1A1A was 1.2:1)
+			if(pl)
+				_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::green, 4.0f / 3);
+			else
+				_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), juce::Colour(0xff5A5A58), 4.0f / 3, 0.4f);
 			_p.text(b.getX() + 10.0f / 3, sy(ChainY + 22), patternName(c.pattern), Px{14}, pl ? look::black : look::ink,
 				600);
 			_p.text(b.getRight() - 6.0f / 3, sy(ChainY + 22), pl ? juce::String(processor().chainPass() + 1) + "/"

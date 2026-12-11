@@ -717,6 +717,12 @@ namespace elektron::drums::ui
 		return parameter ? indexOf(parameter->getValue()) : 0;
 	}
 
+	int Cell::noteOf(const int _note) const
+	{
+		const int n = _note + shift;
+		return bound ? juce::jlimit(60 - bound, 60 + bound, n) : juce::jlimit(0, 127, n);
+	}
+
 	float Cell::normalisedOf(const int _index) const
 	{
 		if(!parameter)
@@ -756,7 +762,7 @@ namespace elektron::drums::ui
 		case Format::Bpm:
 			return juce::String(plain, 1) + " BPM";
 		case Format::Pitch:
-			return parameters::noteName(juce::jlimit(0, 127, n + shift));
+			return parameters::noteName(noteOf(n));
 		case Format::Plain:
 			break;
 		}

@@ -70,6 +70,8 @@ namespace elektron::drums
 		juce::Rectangle<int> segmentArea(int _segment) const;
 		juce::Rectangle<int> machineFamilyArea(int _chip) const;
 		juce::Rectangle<int> machineSourceArea(int _chip) const;
+		// The header's Track: where a load goes, a click choosing another (empty in Kits, which loads no Track)
+		juce::Rectangle<int> targetArea() const;
 		int segments() const { return filters().size(); }
 		// The list's length; its entries in the order shown; the machines listed, indices in machines()
 		int count() const { return static_cast<int>(listed().size()); }
@@ -126,6 +128,11 @@ namespace elektron::drums
 			juce::Rectangle<float> box;
 		};
 		std::vector<Word> footWords() const;
+		// The header's FOR TRACK n and the Track's machine: "for", the Track's word (a click opens the Tracks in its
+		// place), the machine; whether the detail shown is already on the Track shown (its LOAD then a state)
+		juce::Rectangle<float> targetBox() const;
+		void drawTarget(ui::Painter& _p) const;
+		bool onShownTrack() const;
 		void drawDetail(ui::Painter& _p);
 		// Ticket 35: MACHINES' list, indices in machines(), by the type segment, the family and the source chosen; the
 		// families in the list's order

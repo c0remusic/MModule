@@ -3520,6 +3520,14 @@ namespace
 			requireValue(_processor, _id, v, _engine(v));
 	}
 
+	// A Track's time, frequency or Q that is more than nothing at 0 shows 0 to 100 (the user's decision of 2026-12-09)
+	void requireHundred(Processor& _processor, const juce::String& _id)
+	{
+		const auto at = [&](const int _v) { return textAt(_processor, _id, _v); };
+		require(at(0) == "0" && at(64) == "50" && at(127) == "100",
+			(_id + " shows " + at(0) + ", " + at(64) + ", " + at(127) + ", not 0, 50, 100").toStdString());
+	}
+
 	// Every value of _p shown and read back as the host does: the same step; a float, the same text
 	void roundTrip(juce::RangedAudioParameter& _p)
 	{
@@ -3575,69 +3583,32 @@ namespace
 		require(textAt(processor, "t01_pan", 0) == "L64" && textAt(processor, "t01_pan", 64) == "C"
 			&& textAt(processor, "t01_pan", 127) == "R63", "pan");
 
-		// The Syntakt's filter: the cutoff word Chain::setFilter computes, on Multimode's scale; RESO's Q
+		// The filters' cutoffs and the Syntakt's RESO, more than nothing at 0, show 0 to 100; the Machinedrum's FLTW
+		// its octaves from 0
 		choose("t01_flt_type", static_cast<int>(FilterType::Syntakt));
-		requireValues(processor, "t01_flt_freq", [](const int _v)
-		{
-			return 5 * std::pow(4400.0, (st::filterCutoff(wordOf(_v, 0) << 1, 64 << 8, 0, 60, 0) >> 22) / 512.0);
-		});
-		requireValues(processor, "t01_flt_res", [](const int _v) { return 0.501 * std::pow(std::sqrt(500.0) / 0.501, _v / 127.0); });
+		requireHundred(processor, "t01_flt_freq");
+		requireHundred(processor, "t01_flt_res");
 		roundTrip(find(processor, "t01_flt_freq"));
 		roundTrip(find(processor, "t01_flt_res"));
-
-		// The Machinedrum's: the frequency of the pole radius the DSP's table holds at FLTF's word >> 3
-		const auto& md = md::fast::tables::tables(44100);
-		const auto fromRadius = [](const int32_t _word, const double _rate)
-		{
-			return -std::log(_word / 8388608.0) * _rate / (2 * 3.14159265358979323846);
-		};
 		choose("t01_flt_type", static_cast<int>(FilterType::Machinedrum));
-		requireValues(processor, "t01_flt_freq", [&](const int _v)
-		{
-			return fromRadius(md.cutoffExp[static_cast<size_t>((wordOf(_v, 0) >> 3) + md::fast::tables::CutoffExpBase)], 44100);
-		});
+		requireHundred(processor, "t01_flt_freq");
 		requireValues(processor, "t01_flt_width", [](const int _v) { return (wordOf(_v, 0) >> 3) / 2048.0 * std::log2(4000.0); });
 		roundTrip(find(processor, "t01_flt_freq"));
 		roundTrip(find(processor, "t01_flt_width"));
 
-		// The envelopes, at 48 kHz in seconds; the amp's decay measured on a TrackAmp: the blocks it takes to fall to 1/10
-		requireValues(processor, "t01_amp_hold", [&](const int _v) { return _v == 127 ? inf : st::ampHoldSamples(_v) / 48000; });
+		// The envelopes at 48 kHz in seconds where they start from nothing; the filter's ATTACK (a block at 0) and the
+		// amp's HOLD, DECAY and RELEASE 0 to 100
+		requireHundred(processor, "t01_amp_hold");
+		requireHundred(processor, "t01_amp_decay");
+		requireHundred(processor, "t01_amp_release");
+		requireHundred(processor, "t01_fenv_attack");
 		requireValues(processor, "t01_amp_attack", [](const int _v) { return _v == 0 ? 0 : st::ampAttackSamples(_v) / 48000; });
-		requireValues(processor, "t01_fenv_attack", [](const int _v) { return st::envelopeAttackBlocks(_v) * 32 / 48000; });
 		requireValues(processor, "t01_fenv_decay", [&](const int _v)
 		{
 			return _v == 0 ? 0 : _v == 127 ? inf : st::envelopeDecayBlocks(_v) * 32 / 48000;
 		});
 		requireValues(processor, "t01_fenv_delay", [](const int _v) { return st::envelopeDelayBlocks(_v) * 32 / 48000; });
 		requireValues(processor, "t01_amp_sustain", [&](const int _v) { return db(_v / 128.0); });
-		{
-			st::TrackAmp amp(st::MachineRate);
-			amp.set(0, 0, 0, 64, 0, 0, false);
-			amp.trig(0);
-			st::Block block{};
-			int samples = 0;
-			do
-			{
-				for(auto& s : block.s)
-					s[0] = 1;
-				amp.process(block, 1);
-				samples += st::BlockSize;
-			} while(amp.level(0) > 0.1f && samples < 48000 * 60);
-			const double shown = measure(textAt(processor, "t01_amp_decay", 64));
-			require(std::abs(shown * 48000 - samples) <= 3 * st::BlockSize + st::ampHoldSamples(0),
-				"amp decay 64: " + std::to_string(samples) + " samples to 1/10, shown " + std::to_string(shown));
-		}
-		{
-			st::FilterEnvelope envelope(st::MachineRate);
-			st::FilterEnvelope::Setting s;
-			s.attack = 64;
-			envelope.step(0, s, true, false);
-			int steps = 0;
-			while(envelope.step(0, s, false, false) < 1 && steps < 100000)
-				++steps;
-			const double shown = measure(textAt(processor, "t01_fenv_attack", 64)) * 48000 / 32;
-			require(std::abs(shown - (steps + 1)) <= 1.5, "filter attack 64: " + std::to_string(steps + 1) + " blocks");
-		}
 
 		// The drives: TrackDrive's gain into its clip, Dist's table after its shift, Srr's held rate
 		choose("t01_drv1_type", static_cast<int>(DriveType::Syntakt));
@@ -3647,32 +3618,27 @@ namespace
 			return db(0.1535 + 0.8465 * u * u);
 		});
 		roundTrip(find(processor, "t01_drv1_amount"));
+		const auto& md = md::fast::tables::tables(44100);
 		choose("t01_drv1_type", static_cast<int>(DriveType::MdDist));
 		requireValues(processor, "t01_drv1_amount", [&](const int _v)
 		{
 			return db(md.distGain[static_cast<size_t>(wordOf(_v, 0) >> 6)] / 8388608.0 * 512);
 		});
 		roundTrip(find(processor, "t01_drv1_amount"));
+		// Srr's held rate, 44.1 kHz at 0
 		choose("t01_drv1_type", static_cast<int>(DriveType::MdSrr));
-		requireValues(processor, "t01_drv1_amount", [](const int _v)
-		{
-			const double x = wordOf(_v, 0) + 0x4000;
-			return 44100.0 * 16 / ((x * x / 8388608 - 32) * 4 + 16);
-		});
+		requireHundred(processor, "t01_drv1_amount");
 		roundTrip(find(processor, "t01_drv1_amount"));
 		requireValues(processor, "t01_drv1_mix", [](const int _v) { return 100.0 * _v / 127; });
 
-		// The bands: ThreeBand's laws, the EQ's pole radius table at EQF's word >> 3
+		// The bands: ThreeBand's gains in dB, its frequencies and the EQ's 0 to 100
 		choose("t01_band_type", static_cast<int>(BandType::ThreeBand));
-		requireValues(processor, "t01_band_3", [](const int _v) { return ThreeBand::hz(_v); });
+		requireHundred(processor, "t01_band_3");
 		requireValues(processor, "t01_band_4", [](const int _v) { return ThreeBand::db(_v); });
 		for(int b = 1; b <= 6; ++b)
 			roundTrip(find(processor, "t01_band_" + juce::String(b)));
 		choose("t01_band_type", static_cast<int>(BandType::MdEq));
-		requireValues(processor, "t01_band_1", [&](const int _v)
-		{
-			return fromRadius(md.eqExp[static_cast<size_t>((wordOf(_v, 0) >> 3) + md::fast::tables::EqExpBase)], 44100);
-		});
+		requireHundred(processor, "t01_band_1");
 		roundTrip(find(processor, "t01_band_1"));
 
 		// The delays' times in 128ths of a whole note, from their frames at 120 BPM (2 s a whole); the Gate Box's
@@ -3792,15 +3758,11 @@ namespace
 		{
 			return 1200 * std::log2(1 + (_v / 127.0 - 0.5) * (1.0594630943592952645618252949463 - 1));
 		});
-		// HYPER FM: sophie::machineValue's units, the cutoff the voice computes from its percent
+		// HYPER FM: sophie::machineValue's units; the cutoff, 40 Hz at 0, 0 to 100
 		playOn({Family::Sophie, 0});
 		machineValues("t01_m2", [](const int _v) { return sophie::machineValue(SOPHIE_TUNE, static_cast<uint8_t>(_v)); });
 		machineValues("t01_m3", [](const int _v) { return sophie::machineValue(SOPHIE_COLOR, static_cast<uint8_t>(_v)); });
-		machineValues("t01_m10", [](const int _v)
-		{
-			const double hz = 40 * std::pow(400.0, sophie::machineValue(SOPHIE_CUTOFF, static_cast<uint8_t>(_v)) / 100);
-			return hz >= 1000 ? hz / 1000 : hz;
-		});
+		requireHundred(processor, "t01_m10");
 		require(textAt(processor, "t01_m1", 0) == "FUSE" && textAt(processor, "t01_m12", 127) == "BPF", "HYPER FM's lists");
 		std::printf("  e.g. HYPER FM TUNE 54 %s, DECAY 58 %s, CUTOFF 64 %s\n", textAt(processor, "t01_m2", 54).toRawUTF8(),
 			textAt(processor, "t01_m7", 58).toRawUTF8(), textAt(processor, "t01_m10", 64).toRawUTF8());

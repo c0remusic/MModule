@@ -413,9 +413,9 @@ namespace elektron::drums
 				return p ? juce::roundToInt(p->convertFrom0to1(p->getValue())) : 0;
 			};
 			return juce::AudioParameterIntAttributes()
-				.withStringFromValueFunction([other, _id](const int _value, int)
+				.withStringFromValueFunction([other, _id, _min, _max](const int _value, int)
 				{
-					return juce::String(parameters::valueText(_id, _value, other));
+					return juce::String(parameters::valueText(_id, _value, other, _min, _max));
 				})
 				.withValueFromStringFunction([other, _id, _min, _max](const juce::String& _text)
 				{

@@ -25,6 +25,9 @@ namespace elektron::drums
 			juce::StringArray labels;
 			Cell::Format format = Cell::Format::Plain;
 			int shift = 0;
+			juce::RangedAudioParameter* tune = nullptr;	// PITCH's TUNE, which takes tuneTo as PITCH is touched
+			int tuneTo = 0, tuneReference = 0;
+			int bound = 0;				// PITCH: the semitones from C4 the machine plays at most, 0 none
 		};
 
 		// The press under way, in the page's mm: the hit pressed, where it went down and is now, whether it moved
@@ -132,14 +135,18 @@ namespace elektron::drums
 		// ADD FOLDER (_copy false) or IMPORT PACK: a folder chosen joins the Locker
 		virtual void chooseFolder(bool _copy) = 0;
 
-		// A message shown a moment at the foot
-		virtual void toast(const juce::String& _text) = 0;
+		// A message shown a moment in the screen's foot line, in red where something failed (ticket 40)
+		virtual void toast(const juce::String& _text, bool _error = false) = 0;
 		// A file chosen to read, or to write (_save), given to _then; nothing where the chooser is cancelled
 		virtual void chooseFile(const juce::String& _title, const juce::String& _pattern, bool _save,
 			std::function<void(const juce::File&)> _then) = 0;
 		// A list of _items opened at _x, _y, _current marking an item, _choose given the one clicked
 		virtual void select(float _x, float _y, const juce::StringArray& _items, std::function<bool(int)> _current,
 			std::function<void(int)> _choose) = 0;
+		// The list just opened takes the place of what it chooses (ticket 40): _title written in ink at _x, _baseline
+		// as the page writes it, the entries under it from where the list was opened, the black over _area whole
+		virtual void selectInPlace(const juce::String& _title, float _x, float _baseline, int _px,
+			juce::Rectangle<float> _area) = 0;
 		// The name field opened over _mm on _text, _done given the text kept; whether it shows
 		virtual void rename(juce::Rectangle<float> _mm, const juce::String& _text,
 			std::function<void(const juce::String&)> _done) = 0;

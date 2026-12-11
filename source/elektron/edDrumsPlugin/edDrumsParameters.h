@@ -166,8 +166,10 @@ namespace elektron::drums::parameters
 
 	// What the host and the editor show of an integer parameter's _value: Hz, dB, seconds, notes, % or Q where the engine's
 	// law gives the unit (some depend on another parameter: a filter's or drive's type, the band's, the phaser's mode),
-	// else the number. _id as in Other
-	std::string valueText(const std::string& _id, int _value, const Other& _other);
+	// else the number. A Track's time, frequency or Q that is more than nothing at its _min shows 0 to 100 over _min to
+	// _max instead (the filter's attack, the cutoffs, the amp's HOLD); the effects' and the master's keep their units.
+	// _id as in Other
+	std::string valueText(const std::string& _id, int _value, const Other& _other, int _min = 0, int _max = 127);
 
 	// What the Sampler's Machine _index (0-23) shows of _value: GRAIN, BITS, COMPANDING and OUTPUT FILTER in their units
 	// (edDrumsVintage.h), the number for the others
@@ -178,7 +180,8 @@ namespace elektron::drums::parameters
 	// What _machine's Machine _index + 1 (_index 0-23) shows of _value, in the unit its engine's law gives: TUNE in
 	// semitones from 64 on the Syntakt's machines and the ANALOG kicks, the note and cents of VA DRUMS' TUNE and FINE,
 	// every HYPER FM control in sophie::machineValue's units, the Sampler's as samplerText; else the number, as the
-	// machines' own pages show it (the Machinedrum's are 0-127, their laws per machine in the voice DSP's code)
+	// machines' own pages show it (the Machinedrum's are 0-127, their laws per machine in the voice DSP's code). A
+	// time, frequency or Q that is more than nothing at 0 shows 0 to 100, as valueText's
 	std::string machineText(const Machine& _machine, int _index, int _value, const vintage::SamplerPage& _page = {});
 
 	// A MIDI note's name, C4 for 60 as the editor's NOTE lists name it

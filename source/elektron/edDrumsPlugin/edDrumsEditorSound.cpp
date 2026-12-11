@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "edDrumsAnalog.h"
 #include "edDrumsEditorScreen.h"
 #include "edDrumsNames.h"
 #include "edDrumsProcessor.h"
@@ -20,14 +21,14 @@ namespace elektron::drums
 	namespace
 	{
 		// Sound in the v17 grammar (ticket 02 of .scratch/lockstep-redesign, mockup concepts/v17-sound.html, in its
-		// pixels). The rows: a section a row, six a page (voice, layer, filter, amp, LFO 1, sends; then EQ, drive, LFO
-		// 2), its colour, its name, its first value large, its drawing, its next seven values. A section's detail: the
-		// nine as a chain of drawings, the one shown framed; its drawing across; its values eight a page on two rows of
-		// four; what it chooses in words at the foot, its pages as dots
+		// pixels). The rows: a section a row, six a page (voice, layer, filter, amp, EQ, drive; then LFO 1, LFO 2,
+		// sends last, ticket 40), its colour, its name, its first value large, its drawing, its next seven values. A
+		// section's detail: the nine as a chain of drawings, the one shown framed; its drawing across; its values eight
+		// a page on two rows of four; what it chooses in words at the foot, its pages as dots
 		constexpr int SVoice = 0, SLayer = 1, SFilter = 2, SAmp = 3, SEq = 4;
 		constexpr int SDrive = 5, SLfo1 = 6, SLfo2 = 7, SSends = 8;
 		const char* const SoundNames[]{"voice", "layer", "filter", "amp", "eq", "drive", "lfo 1", "lfo 2", "sends"};
-		const int RowsPage[2][6]{{SVoice, SLayer, SFilter, SAmp, SLfo1, SSends}, {SEq, SDrive, SLfo2, -1, -1, -1}};
+		const int RowsPage[2][6]{{SVoice, SLayer, SFilter, SAmp, SEq, SDrive}, {SLfo1, SLfo2, SSends, -1, -1, -1}};
 		constexpr float RowH = 100, RowY0 = 48;
 		juce::Rectangle<float> rowBox(const int _row)
 		{
@@ -84,17 +85,45 @@ namespace elektron::drums
 			return {DetailDrawing.getRight() - 12, DetailDrawing.getBottom() - 5.4f, 11, 4.4f};
 		}
 
-		// The TUNE (Machine 1) at which a machine plays its NOTE as it is, where the engine adds the two in semitones; -1
-		// where TUNE stays its own control (ticket 39 of the v2 map: PITCH). Syntakt: note - offset + TUNE, the offset 64
-		// but BD MODERN's 88 and CY ALLOY's 40 (stFastBdModern.cpp, stFastCyAlloy.cpp); FM DRUMS' PTCH about 64; the
-		// Sampler's CLEAN grain TUNE - 64 + note - 60
-		int tuneReference(const Machine& _machine, const int _grain)
+		// Where the engine adds a machine's TUNE and its NOTE as one pitch, PITCH tunes it alone and TUNE is hidden
+		// (ticket 39 of the v2 map, ticket 40: one control): TUNE's Machine (slot, from 0), the value at which the
+		// machine plays its NOTE as it is (reference, -1 where TUNE stays its own control) and the semitones a value of
+		// TUNE adds. Syntakt: note - offset + TUNE, the offset 64 but BD MODERN's 88 and CY ALLOY's 40
+		// (stFastBdModern.cpp, stFastCyAlloy.cpp); FM DRUMS' PTCH about 64; the Sampler's CLEAN grain TUNE - 64 + note
+		// - 60, its VINTAGE grain (PTCH - 64) x 3/8 + note - 60 (vintage::semitones); SOPHIE's TUNE, Machine 2,
+		// (v - 64) / 2 + note - 60 (Engine::playSophie); the Syntakt analog kicks' TUNE, word 1 at v << 8, which
+		// pitchWord weighs as the note's semitones (edDrumsTunePitchTest: the same samples either way). TUNE stays
+		// where a part of the voice follows NOTE and not TUNE: FM KICK's modulator, OPEN DRUM's
+		struct TuneFold
+		{
+			int slot = 0;
+			int reference = -1;
+			double semitones = 1;
+			int bound = 0;	// the semitones from C4 it plays at most, TUNE and NOTE together (0: NOTE's whole range)
+		};
+
+		TuneFold tuneFold(const Machine& _machine, const int _grain)
 		{
 			if(_machine.family == Family::Syntakt)
-				return _machine.id == 0 ? 88 : _machine.id == 2 ? 40 : 64;
+				return {0, _machine.id == 0 ? 88 : _machine.id == 2 ? 40 : 64};
 			if(_machine.family == Family::FmDrums || (_machine == Sampler && vintage::isDt2(_grain)))
-				return 64;
-			return -1;
+				return {0, 64};
+			if(_machine == Sampler && vintage::isVintage(_grain))
+				return {0, 64, 3.0 / 8, 24};
+			if(_machine.family == Family::Sophie)
+				return {SOPHIE_TUNE, 64, 0.5, 24};
+			const auto analogKick = static_cast<analog::Machine>(_machine.id);
+			if(_machine.family == Family::SyntaktAnalog && analogKick <= analog::Machine::KickAcoustic
+				&& analogKick != analog::Machine::KickFm)
+				return {0, 64};
+			return {};
+		}
+
+		// A Machinedrum voice plays no NOTE (Engine::setNote): TUNE, its Machine 1, tunes it, NOTE reaching only the
+		// filter's and the layer's key track. The Sampler's grains play it
+		bool keyOnly(const Machine& _machine)
+		{
+			return _machine.family == Family::Machinedrum && !(_machine == Sampler);
 		}
 
 		// Machine 1-8 of _page 0, 9-16 of 1, 17-24 of 2, as _machine names them (edDrumsNames.h): empty for one it does
@@ -311,9 +340,14 @@ namespace elektron::drums
 		{
 			// Machine's pages, eight a page as the machine names them; then the voice's own: PITCH (NOTE, as the pitch
 			// played, which holds TUNE on a machine that adds the two: ticket 39), CHOKES, the velocity's target and
-			// amount, REPEAT GAP's sync and note (the Sampler's Machine 8, a CRUNCH 12 machine's Machine 7)
+			// amount, REPEAT GAP's sync and note (the Sampler's Machine 8, a CRUNCH 12 machine's Machine 7). What
+			// does nothing is not shown (ticket 40): a Machine its machine does not use; a Machinedrum voice's NOTE,
+			// which plays no pitch of it (Engine::setNote), KEY where the filter's or the layer's key track reads it
 			const auto& machine = m_host.trackMachine(track());
-			const int reference = tuneReference(machine, m_host.trackGrain(track()));
+			const auto fold = tuneFold(machine, m_host.trackGrain(track()));
+			const bool key = keyOnly(machine);
+			const bool keyRead = choiceOf(*t("flt_key")) != 0
+				|| (choiceOf(*t("layer_on")) != 0 && choiceOf(*t("layer_note")) != 0);
 			const bool gaps = Engine::repeatsInNotes(machine), sync = choiceOf(*t("gap_sync")) != 0;
 			const int gapSlot = machine == Sampler ? 8 : 7;
 			for(int page = 0; page < machinePages(); ++page)
@@ -326,13 +360,24 @@ namespace elektron::drums
 					auto& item = add("m" + juce::String(n), l.isEmpty() ? "m" + juce::String(n) : l.toLowerCase(),
 						n == 1 ? Icon::Tune : Icon::Level, "m");
 					item.off = l.isEmpty();
-					item.visible = !(n == 1 && reference >= 0) && !(gaps && sync && n == gapSlot);
+					item.visible = !item.off && !(n == fold.slot + 1 && fold.reference >= 0)
+						&& !(gaps && sync && n == gapSlot);
 				}
 			}
-			auto& pitch = add("note", "pitch", Icon::Tune, "m");
+			auto& pitch = add("note", key ? "key" : "pitch", Icon::Tune, "m");
 			pitch.format = Format::Pitch;
-			if(reference >= 0)
-				pitch.shift = choiceOf(*t("m1")) - reference;
+			pitch.visible = !key || keyRead;
+			if(fold.reference >= 0)
+			{
+				// TUNE's distance from its reference in whole semitones; what is left of it, which TUNE keeps once
+				// PITCH is touched (half a semitone of SOPHIE's, under one of VINTAGE's 3/8)
+				pitch.tune = t("m" + juce::String(fold.slot + 1));
+				const int d = choiceOf(*pitch.tune) - fold.reference;
+				pitch.shift = juce::roundToInt(d * fold.semitones);
+				pitch.tuneTo = fold.reference + juce::roundToInt(d - pitch.shift / fold.semitones);
+				pitch.tuneReference = fold.reference;
+				pitch.bound = fold.bound;
+			}
 			add("chokes", "chokes", Icon::Choice, "").format = Format::Chokes;
 			add("vel_target", "vel target", Icon::Choice, "m").labels = velocityLabels(
 				*dynamic_cast<const juce::AudioParameterChoice*>(t("vel_target")), machine);
@@ -375,13 +420,13 @@ namespace elektron::drums
 				mode.labels = {"LP", "HP", "DRY", "DRY", "DRY", "DRY", "DRY", "DRY"};
 			const auto widthName = type == FilterType::Dt2Multimode ? "morph" : comb ? "lpf" : "width";
 			add("flt_width", widthName, Icon::Width, "f").visible = width;
+			add("flt_type", "type", Icon::Choice, "f");	// on the first page (ticket 40)
 			add("fenv_depth", "env amt", Icon::Depth, "f");
 			const char* ids[]{"fenv_delay", "fenv_attack", "fenv_decay", "fenv_sustain", "fenv_release"};
 			const char* names[]{"delay", "attack", "decay", "sustain", "release"};
 			const Icon icons[]{Icon::Delay, Icon::Attack, Icon::Decay, Icon::Sustain, Icon::Release};
 			for(int i = 0; i < 5; ++i)
 				add(ids[i], names[i], icons[i], "fe");
-			add("flt_type", "type", Icon::Choice, "f");
 			add("fenv_reset", "env retrig", Icon::Choice, "f");
 			break;
 		}
@@ -491,7 +536,11 @@ namespace elektron::drums
 		{
 			Hit colourHit;
 			colourHit.r = ColourBox;
-			colourHit.click = [this] { m_host.chooseColour(track(), ColourBox.getX(), ScreenY - 6); };
+			colourHit.click = [this]
+			{
+				m_host.chooseColour(track(), ColourBox.getX() + 12, ColourBox.getY());
+				m_host.selectInPlace("colour", ColourBox.getX(), sy(31), 12, ColourBox);
+			};
 			m_host.addHit(std::move(colourHit));
 		}
 		// The Track's machine in the header, a click on which opens Browse's machines (cellUp)
@@ -543,11 +592,14 @@ namespace elektron::drums
 				open.keepsLocks = true;
 				m_host.addHit(std::move(open));
 				auto items = soundItems(s);
-				// The voice's large value its PITCH, its seven its machine's first; another's, its first and next
+				// The voice's large value its PITCH, its seven its machine's first; a Machinedrum voice's its TUNE, its
+				// machine's first, which tunes it; another's, its first and next
 				std::vector<SoundItem> shown;
 				if(s == SVoice)
 				{
-					shown.push_back(items[static_cast<size_t>(machinePages() * 8)]);
+					const auto& machine = m_host.trackMachine(track());
+					if(!keyOnly(machine))
+						shown.push_back(items[static_cast<size_t>(machinePages() * 8)]);
 					for(int i = 0; i < 8 && shown.size() < 8; ++i)
 						if(items[static_cast<size_t>(i)].visible && !items[static_cast<size_t>(i)].off)
 							shown.push_back(items[static_cast<size_t>(i)]);
@@ -705,9 +757,11 @@ namespace elektron::drums
 					juce::StringArray names;
 					for(const char* n : sophie::SoundNames)
 						names.add(n);
-					m_host.select(DetailDrawing.getX() + 1, DetailDrawing.getY() + 4, names,
+					m_host.select(DetailDrawing.getX(), 0, names,
 						[this](const int _i) { return processor().sophieSound(track()) == _i; },
 						[this](const int _i) { processor().setSophieSound(track(), _i); m_host.redraw(); });
+					// In the drawing's place, which shows the sound: its sounds from its top left (ticket 40)
+					m_host.selectInPlace("sound", DetailDrawing.getX(), DetailDrawing.getY() + 4, 12, DetailDrawing);
 				};
 				m_host.addHit(std::move(sound));
 			}
@@ -720,9 +774,11 @@ namespace elektron::drums
 				grid.r = sliceGrid();
 				grid.click = [this]
 				{
-					m_host.select(DetailDrawing.getRight() - 12, DetailDrawing.getY() + 6, {"2", "4", "8", "16", "32",
-						"64"},
+					const float gridX = DetailDrawing.getRight() - 1.5f - Painter::textWidth("grid", Px{12});
+					m_host.select(gridX, 0, {"2", "4", "8", "16", "32", "64"},
 						[](int) { return false; }, [this](const int _i) { setEvenSlices(2 << _i); m_host.redraw(); });
+					// Dropped from GRID, its word kept where the drawing writes it (ticket 40)
+					m_host.selectInPlace("grid", gridX, DetailDrawing.getBottom() - 1.8f, 12, sliceGrid());
 				};
 				Hit edit;
 				edit.r = DetailDrawing;
@@ -735,7 +791,7 @@ namespace elektron::drums
 						return;
 					if(sl.count >= Slices::Max - 1)
 					{
-						m_host.toast(juce::String(Slices::Max) + " SLICES AT MOST");
+						m_host.toast(juce::String(Slices::Max) + " slices at most", true);
 						return;
 					}
 					sl.marks[static_cast<size_t>(sl.count++)] = sliceFrameAt(m_host.press().down.x);
@@ -1144,8 +1200,8 @@ namespace elektron::drums
 				drawSoundSection(_p, s, rowDrawing(r), true);
 			}
 			// The other page's sections named at the foot, the pages as dots
-			_p.text(sx(16), sy(692 - 16), m_rows ? "voice   layer   filter   amp   lfo 1   sends"
-				: "eq   drive   lfo 2",
+			_p.text(sx(16), sy(692 - 16), m_rows ? "voice   layer   filter   amp   eq   drive"
+				: "lfo 1   lfo 2   sends",
 				Px{14}, look::mid);
 			const auto d = rowsPageBox(0);
 			for(int p = 0; p < 2; ++p)

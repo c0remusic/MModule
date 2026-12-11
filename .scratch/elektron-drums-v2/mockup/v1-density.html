@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound replié v1</title>
+<style>
+  :root { --bg: #e9e7e2; --ink: #1d1d1f; --mid: #5b5b60; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p, ol { max-width: 70ch; }
+  p.lead { margin: 0 0 16px; color: var(--mid); }
+  .pair { display: flex; gap: 16px; flex-wrap: wrap; }
+  figure { margin: 0; flex: 1 1 600px; }
+  figcaption { font-weight: 600; margin-bottom: 6px; }
+  img { width: 100%; height: auto; display: block; }
+  li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<h1>Sound : replier ce qui est éteint (v1, ticket 33)</h1>
+<p class="lead">A est la page telle que l'éditeur la dessine (Track 10, ROUND KICK). B est la même page où chaque étage
+éteint se réduit à son titre et à son interrupteur ; rien d'autre ne bouge. B est dessiné sur la capture de A
+(v1-sound-folded.png), pas par l'éditeur.</p>
+<div class="pair">
+  <figure><figcaption>A — aujourd'hui</figcaption><img src="v1-sound-now.png" alt="La page Sound actuelle"></figure>
+  <figure><figcaption>B — étages éteints repliés</figcaption><img src="v1-sound-folded.png" alt="La page Sound repliée"></figure>
+</div>
+<ol>
+  <li><b>SAMPLE LAYER</b>, couche éteinte : ses deux rangs de valeurs disparaissent, LAYER passe sur la ligne de titre.</li>
+  <li><b>ENVELOPE</b>, ENV AMT à 0 : l'image et DELAY à RELEASE disparaissent, ENV AMT reste.</li>
+  <li><b>AMP</b>, AMP ENV à OFF : l'image et ATTACK, HOLD, DECAY disparaissent, AMP ENV reste.</li>
+</ol>
+<h1>v2 : chaque colonne resserrée vers le haut</h1>
+<p class="lead">Les replis de B, puis les blocs qui suivent remontent dans la place libérée : EQ et SENDS sous
+ENVELOPE, le LFO sous AMP ENV. Le vide se retrouve en bas de l'écran. Composé sur la capture de A
+(v2-sound-tight.png), pas par l'éditeur.</p>
+<figure><figcaption>C — replié et resserré</figcaption><img src="v2-sound-tight.png" alt="La page Sound resserrée"></figure>
+<p>Ce que B montre : replier seul laisse des trous, la grille ne se resserre pas. Les étages qui partagent une ligne
+(DRIVE 1 et 2, EQ et SENDS) ne libèrent de la hauteur que s'ils sont éteints tous les deux. Les LFO restent dépliés :
+leurs cartes servent à choisir celui qu'on règle.</p>
+</body>
+</html>

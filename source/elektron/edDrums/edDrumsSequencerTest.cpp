@@ -611,6 +611,23 @@ namespace
 		s.process(stopped, g_events);		// a stopped transport applies the request at its next start
 		const Recs seven = render(s, bpm, sr, 512, samplesOf(4, bpm, sr));
 		check(s.currentPattern() == 7 && ofTrack(seven, 5).size() == 4, "pattern 7 played from the start");
+
+		// A page of steps over another's (Seq's Detail COPY and PASTE, ticket 40): each with its Locks, the Locks it
+		// replaces gone, pasted again and again
+		Pattern q;
+		q.setTrig(1, 0, true);
+		q.setLock(1, 0, 3, 0.25f);
+		q.setLock(1, 1, 4, 0.75f);
+		q.setTrig(2, 16, true);
+		q.setLock(2, 16, 9, 0.5f);
+		const Pattern page = q;
+		for(int i = 0; i < 50; ++i)
+			q.copyStepsFrom(page, 1, 0, 2, 16, 16);
+		const auto* a = q.locks(2, 16);
+		const auto* b = q.locks(2, 17);
+		check(q.step(2, 16).trig && q.step(2, 16).lockCount == 1 && a && a[0].parameter == 3 && a[0].value == 0.25f
+			&& !q.step(2, 17).trig && q.step(2, 17).lockCount == 1 && b && b[0].parameter == 4 && b[0].value == 0.75f
+			&& q.locks(1, 0)[0].value == 0.25f, "a page pasted 50 times: its steps and Locks, the replaced lock gone");
 	}
 
 	void testNoteGate()

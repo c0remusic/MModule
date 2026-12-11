@@ -2,7 +2,7 @@
 // MODERN, SD BASIC and CY ALLOY at their machine defaults, the time a Hit takes to fall 40 dB under its peak, through
 // the family's chain with the amp off (the machine alone), with the amp as syntaktChain sets it, and with the amp of
 // before (HOLD 64 at unity for 1.84 s, DECAY 127 that never closes), which a state that stored it still plays. A sweep of
-// DECAY shows what the default was chosen from.
+// DECAY shows what the default was chosen from. The amp acts on every family: a Machinedrum Hit under a short one.
 
 #include <algorithm>
 #include <cmath>
@@ -87,6 +87,19 @@ int main()
 		}
 		require(fresh.amp.on && fresh.amp.attack == 0 && fresh.amp.hold == 0 && !fresh.amp.adsr,
 			"a fresh Track's amp: AHD, ATTACK 0, HOLD 0");
+
+		// Every family's amp: a Machinedrum voice under HOLD 0 and a short DECAY ends well before its own envelope does
+		// (ticket 40 of the v2 map: the amp acted on the Syntakt alone)
+		{
+			const Machine md{Family::Machinedrum, 17};
+			auto shut = machinedrumChain();
+			shut.amp = {true, 0, 0, 20, 0, 0, false};
+			const double own = fall40(library, md, machinedrumChain());
+			const double cut = fall40(library, md, shut);
+			std::printf("  %-10s -40 dB at %6.1f ms alone, %6.1f ms under HOLD 0, DECAY 20\n", nameOf(md).c_str(),
+				own, cut);
+			require(cut < 0.5 * own, nameOf(md) + ": the amp does not shorten a Machinedrum Hit");
+		}
 		std::printf("PASS: a fresh Syntakt Track's Hit falls to -40 dB within its machine's own decay, the amp of before"
 			" still plays as it did\n");
 		return 0;
