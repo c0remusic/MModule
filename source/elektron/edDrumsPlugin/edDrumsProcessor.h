@@ -292,6 +292,11 @@ namespace elektron::drums
 		int companionLinkPort() const { return m_pushLink ? m_pushLink->port() : 0; }
 		// The chain asked for (Sequencer::requestChain), from the next block
 		void requestChain() { m_chainAsked.store(true); }
+		// The chain ended at the end of the pattern playing, which plays on (the pattern playing asked for)
+		void endChain() { m_chainEnd.store(true); }
+		// Pattern _index asked for from the next block even where parameter "pattern" already names it (a chain or
+		// endChain asked for something else since): the editor sets the parameter as well, for the host
+		void askPattern(const int _index) { m_patternAskedNow.store(_index); }
 		// Any thread: the chain's entry playing, -1 for none, and its pass; fill playing, held or the chain entry's
 		int chainSlot() const { return m_chainSlot.load(std::memory_order_relaxed); }
 		// Any thread: the tempo the last block played at, the host's while "tempo_host" is on and its playhead gives
@@ -676,7 +681,8 @@ namespace elektron::drums
 			int8_t timing;
 		};
 		static constexpr int LiveNotes = 256;
-		std::atomic<bool> m_live{false}, m_chainAsked{false};
+		std::atomic<bool> m_live{false}, m_chainAsked{false}, m_chainEnd{false};
+		std::atomic<int> m_patternAskedNow{-1};
 		juce::AbstractFifo m_liveFifo{LiveNotes};
 		std::array<LiveNote, LiveNotes> m_liveNotes{};
 		struct LiveLock

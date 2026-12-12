@@ -1430,22 +1430,6 @@ namespace elektron::drums
 			return (most + 31) / 32;
 		}
 
-		bool patternUsed(const Pattern& _p)
-		{
-			for(int t = 0; t < SeqTracks; ++t)
-				for(int s = 0; s < SeqSteps; ++s)
-					if(_p.step(t, s).trig || _p.step(t, s).lockCount)
-						return true;
-			return false;
-		}
-
-		std::vector<ChainEntry> chainOf(const Sequencer& _s)
-		{
-			std::vector<ChainEntry> c;
-			for(int i = 0; i < _s.chainLength(); ++i)
-				c.push_back(_s.chainEntry(i));
-			return c;
-		}
 	}
 
 	juce::Rectangle<int> SeqPage::overviewNumberArea(const int _track) const

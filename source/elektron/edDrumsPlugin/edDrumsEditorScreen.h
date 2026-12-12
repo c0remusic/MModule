@@ -66,6 +66,36 @@ namespace elektron::drums::screen
 		return juce::String::charToString(static_cast<juce::juce_wchar>('A' + _index / 16))
 			+ juce::String(_index % 16 + 1).paddedLeft('0', 2);
 	}
+	// Whether a pattern holds anything: a trig or a Lock
+	inline bool patternUsed(const Pattern& _p)
+	{
+		for(int t = 0; t < SeqTracks; ++t)
+			for(int s = 0; s < SeqSteps; ++s)
+				if(_p.step(t, s).trig || _p.step(t, s).lockCount)
+					return true;
+		return false;
+	}
+	// How many Tracks of a pattern hold a trig
+	inline int tracksPlaying(const Pattern& _p)
+	{
+		int tracks = 0;
+		for(int t = 0; t < SeqTracks; ++t)
+			for(int s = 0; s < SeqSteps; ++s)
+				if(_p.step(t, s).trig)
+				{
+					++tracks;
+					break;
+				}
+		return tracks;
+	}
+	// The sequencer's chain, its entries in order
+	inline std::vector<ChainEntry> chainOf(const Sequencer& _s)
+	{
+		std::vector<ChainEntry> c;
+		for(int i = 0; i < _s.chainLength(); ++i)
+			c.push_back(_s.chainEntry(i));
+		return c;
+	}
 	// A section of Sound's colour (voice, layer, filter, amp, eq, drive, lfo 1, lfo 2, sends), which Seq's lanes take
 	inline juce::Colour soundColour(const int _section)
 	{

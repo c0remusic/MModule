@@ -1323,6 +1323,173 @@ namespace
 		check(editor.track() == 6 && editor.page() == Editor::Page::Pattern, "Track 7's name selects it");
 	}
 
+	// Ticket 05 of .scratch/lockstep-v25: the Pattern page's list and chain as the v25 mockup draws them
+	// (patternList(), renderPattern()'s chain): the list at the mockup's places; a pattern asked for in it plays at the
+	// end of the one playing, on the sequencer; COPY, PASTE (a second click in the head) and DUPLICATE keep steps,
+	// their settings and Locks; the chain's entries, their repeats and FILL written into ChainEntry and played
+	void patternList(const juce::File& _folder)
+	{
+		Processor processor;
+		Editor editor(processor);
+		editor.showPage(Editor::Page::Pattern);
+		editor.tick();
+		const auto& page = editor.patternPage();
+		const auto& seq = processor.sequencer();
+		const float s = static_cast<float>(editor.getWidth()) / 1600;
+		const auto at = [&](const juce::Rectangle<int> _r, const float _x, const float _y, const float _w,
+			const float _h)
+		{
+			const auto near = [&](const int _a, const float _b) { return std::abs(static_cast<float>(_a) - _b * s) <= 2; };
+			return near(_r.getX(), _x) && near(_r.getY(), _y) && near(_r.getWidth(), _w) && near(_r.getHeight(), _h);
+		};
+		const float pw = (10 * 116.0f + 9 * 16 - 15 * 6) / 16;
+
+		// A01: a trig with its settings and a Lock
+		auto* freq = processor.parameter("t01_flt_freq");
+		const auto index = static_cast<uint16_t>(freq->getParameterIndex());
+		processor.editSequencer([&](Sequencer& _s)
+		{
+			auto& a = _s.editPattern(0);
+			a.clear();
+			a.setTrig(0, 0, true, 90);
+			a.step(0, 0).ratchets = 3;
+			a.setLock(0, 4, index, 0.25f);
+		});
+		const auto sameAsA01 = [&](const int _index)
+		{
+			const auto& p = seq.pattern(_index);
+			return p.step(0, 0).trig && p.step(0, 0).velocity == 90 && p.step(0, 0).ratchets == 3
+				&& lockAt(p, 0, 4, index);
+		};
+
+		click(editor, page.patternArea().getCentre());
+		editor.tick();
+		const bool open = page.list() == PatternPage::List::Open;
+		snapshot(editor, _folder.getChildFile("pattern-list.png"));
+		check(open && at(page.listArea(0), 148, 124, pw, 52) && at(page.listArea(16 + 2), 148 + 2 * (pw + 6), 188, pw,
+			52) && at(page.chainEntryArea(0), 148, 792, 2 * pw + 6, 26), "the pattern's name opens the list; A01, B03 "
+			"and the chain's first box at the mockup's places (" + page.listArea(18).toString() + ")");
+
+		// Asked for in the list, A03 plays at the end of A01, which plays on until then
+		Transport transport;
+		processor.setPlayHead(&transport);
+		constexpr int Block = 256;
+		constexpr double Rate = 44100;
+		processor.prepareToPlay(Rate, Block);
+		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), Block);
+		juce::MidiBuffer midi;
+		int64_t played = 0;
+		const auto playTo = [&](const double _quarters)
+		{
+			while(played / (Rate / 2) < _quarters)
+			{
+				transport.quarters = static_cast<double>(played) / (Rate / 2);
+				processor.processBlock(buffer, midi);
+				played += Block;
+			}
+			editor.tick();
+		};
+		playTo(1);
+		click(editor, page.listArea(2).getCentre());
+		playTo(1.1);
+		const bool shut = page.list() == PatternPage::List::Shut;
+		snapshot(editor, _folder.getChildFile("pattern-next.png"));
+		playTo(3.9);
+		const bool waits = processor.currentPattern() == 0 && processor.askedPattern() == 2;
+		playTo(4.2);
+		check(shut && waits && processor.currentPattern() == 2 && processor.askedPattern() < 0, "A03 asked for in the "
+			"list shuts it, waits for A01's end, then plays (" + juce::String(processor.currentPattern()) + ")");
+
+		// COPY A01 from its menu, PASTE over A05 from A05's, DUPLICATE A01 into the next empty slot (A02)
+		const auto menu = [&](const int _index, const int _item)
+		{
+			const auto c = page.listArea(_index).getCentre();
+			editor.mouseDown(mouse(editor, c, c, 1, juce::ModifierKeys::rightButtonModifier));
+			editor.mouseUp(mouse(editor, c, c, 1, juce::ModifierKeys::rightButtonModifier));
+			editor.tick();
+			click(editor, editor.selectorItemArea(_item).getCentre());
+			editor.tick();
+		};
+		click(editor, page.patternArea().getCentre());
+		menu(0, 1);
+		menu(4, 2);
+		menu(0, 3);
+		const bool listed = sameAsA01(4) && sameAsA01(1) && processor.askedPattern() < 0;
+		playTo(4.4);
+		check(listed && sameAsA01(4) && sameAsA01(1) && processor.askedPattern() == 1, "copy A01, paste over A05, "
+			"duplicate A01 into A02: steps, settings and Locks kept; A02 asked for");
+
+		// PASTE over the pattern playing (A03) asks first, a second click pastes
+		click(editor, page.patternArea().getCentre());
+		click(editor, page.actionArea(1).getCentre());
+		const bool asksFirst = !sameAsA01(2);
+		click(editor, page.actionArea(1).getCentre());
+		check(asksFirst && sameAsA01(2), "PASTE over A03: the first click asks, the second pastes");
+		click(editor, page.actionArea(0).getCentre());
+
+		// The chain: + opens the list to add A01 and A05, + again shuts it; A01 twice, A05 in fill
+		click(editor, page.chainPlusArea().getCentre());
+		const bool adding = page.list() == PatternPage::List::Chain;
+		click(editor, page.listArea(0).getCentre());
+		click(editor, page.listArea(4).getCentre());
+		click(editor, page.chainPlusArea().getCentre());
+		click(editor, page.chainRepeatsArea(0).getCentre());
+		juce::MouseWheelDetails wheel{};
+		wheel.deltaY = 1.0f;
+		const auto r1 = page.chainRepeatsArea(1).getCentre();
+		editor.mouseWheelMove(mouse(editor, r1, r1), wheel);
+		click(editor, page.chainFillArea(1).getCentre());
+		const bool written = seq.chainLength() == 2 && seq.chainEntry(0).pattern == 0 && seq.chainEntry(0).repeats == 2
+			&& !seq.chainEntry(0).fill && seq.chainEntry(1).pattern == 4 && seq.chainEntry(1).repeats == 2
+			&& seq.chainEntry(1).fill;
+		check(adding && written && page.list() == PatternPage::List::Shut, "+ adds A01 and A05 to the chain from the "
+			"list, a click and the wheel give each two repeats, FILL on A05's");
+
+		// CHAIN on: it takes over at the end of the pattern playing (A02, asked for, at quarter 12), where the host's
+		// position falls in it, its passes laid end to end from 0 (Sequencer::setChain): A01 twice (0-8), A05 twice in
+		// fill (8-16), and round again
+		playTo(8.2);
+		click(editor, page.chainSwitchArea().getCentre());
+		playTo(12.2);
+		const bool fill = processor.chainSlot() == 1 && processor.currentPattern() == 4 && processor.chainPass() == 1
+			&& processor.fillPlaying();
+		snapshot(editor, _folder.getChildFile("pattern-chain.png"));
+		playTo(16.2);
+		const bool first = processor.chainSlot() == 0 && processor.currentPattern() == 0 && processor.chainPass() == 0
+			&& !processor.fillPlaying();
+		playTo(20.2);
+		check(fill && first && processor.chainSlot() == 0 && processor.currentPattern() == 0
+			&& processor.chainPass() == 1, "CHAIN on: A05's second pass in fill, then A01 twice (slot "
+			+ juce::String(processor.chainSlot()) + ", pass " + juce::String(processor.chainPass()) + ")");
+		click(editor, page.chainRemoveArea(0).getCentre());
+		check(seq.chainLength() == 1 && seq.chainEntry(0).pattern == 4, "x removes A01's entry");
+
+		// A02 asked again from the list while the chain plays, though parameter "pattern" still names it
+		playTo(20.4);
+		click(editor, page.patternArea().getCentre());
+		click(editor, page.listArea(1).getCentre());
+		playTo(20.6);
+		const bool reasked = processor.askedPattern() == 1;
+		click(editor, page.patternArea().getCentre());
+		click(editor, page.listArea(0).getCentre());
+		playTo(20.8);
+		check(reasked && processor.askedPattern() == 0, "A02, then A01, asked again from the list while the chain "
+			"plays");
+
+		// The pattern playing asked again (A01 no longer); CHAIN off: that pattern plays on past its pass, the chain no
+		// longer
+		click(editor, page.patternArea().getCentre());
+		click(editor, page.listArea(processor.currentPattern()).getCentre());
+		click(editor, page.chainSwitchArea().getCentre());
+		playTo(21);
+		const bool ending = processor.chainSlot() >= 0 && processor.askedPattern() == processor.currentPattern();
+		const int playing = processor.currentPattern();
+		playTo(24.2);
+		check(ending && processor.chainSlot() < 0 && processor.currentPattern() == playing, "CHAIN off: it ends at "
+			"the end of the pattern playing, which plays on (" + juce::String(processor.currentPattern()) + ")");
+		processor.setPlayHead(nullptr);
+	}
+
 	// Ticket 23, LIVE: a click on Seq's LIVE turns it on; with the host's transport playing, a cell dragged on Sound is a
 	// Lock of the step playing, the parameter moving too; a second click turns it off
 	void liveGestures()
@@ -2203,6 +2370,7 @@ namespace
 		trackTiles(_folder);
 		trackSteps(_folder);
 		patternRows(_folder);
+		patternList(_folder);
 
 		using S = Processor::Section;
 		trackCoverage(editor, processor, 0, "Track page, Track 1");

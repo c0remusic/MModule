@@ -77,6 +77,56 @@ namespace elektron::drums
 			return wordHitV25(vx(colX(11) + 20), vy(HeadBase), Painter::widthV25("double all", 13, 600), 13);
 		}
 
+		// The head's pattern (renderPattern()): its bank's box, its arrows, its name (the list), what can be done to it
+		juce::Rectangle<float> bankBox() { return {vx(M), vy(64), v25(24), v25(18)}; }
+		juce::Rectangle<float> arrowBox(const int _step)
+		{
+			return wordHitV25(vx(_step < 0 ? M + 36 : M + 54), vy(79), Painter::widthV25("<", 22, 500), 22);
+		}
+		juce::Rectangle<float> patternBox(const int _index)
+		{
+			return wordHitV25(vx(M + 76), vy(78), Painter::widthV25(patternName(_index), 18, 600), 18);
+		}
+		const char* const ActionNames[]{"copy", "paste", "duplicate"};
+		juce::Rectangle<float> actionBox(const int _index, const int _action)
+		{
+			float x = M + 76 + Painter::widthV25(patternName(_index), 18, 600) / 0.4f + 24;
+			for(int a = 0; a < _action; ++a)
+				x += Painter::widthV25(ActionNames[a], 13, 600) / 0.4f + 16;
+			return wordHitV25(vx(x), vy(77), Painter::widthV25(ActionNames[_action], 13, 600), 13);
+		}
+
+		// The list (patternList()): a bank a row every 64 from 124, its 16 patterns on the steps' columns
+		constexpr float ListY = 104;
+		juce::Rectangle<float> listBox(const int _index)
+		{
+			return {vx(pstepX(_index % 16)), vy(ListY + 20 + 64 * static_cast<float>(_index / 16)), v25(PW), v25(52)};
+		}
+
+		// The chain (renderPattern()'s foot): its entries a box over two steps' columns from 792, seven shown, its +
+		constexpr float ChainY = 792, ChainH = 26, ChainBase = 812, EntryW = 2 * PW + 6;
+		constexpr int ChainShown = 7, MaxRepeats = 8;
+		juce::Rectangle<float> chainSwitchBox()
+		{
+			return wordHitV25(vx(M + 44), vy(ChainBase), Painter::widthV25("ends", 13, 600), 13);
+		}
+		juce::Rectangle<float> entryBox(const int _i)
+		{
+			return {vx(pstepX(2 * _i)), vy(ChainY), v25(EntryW), v25(ChainH)};
+		}
+		juce::Rectangle<float> entryWord(const int _i, const float _dx, const float _w)
+		{
+			return {vx(pstepX(2 * _i) + _dx - 4), vy(ChainY), v25(_w + 8), v25(ChainH)};
+		}
+		juce::Rectangle<float> repeatsBox(const int _i) { return entryWord(_i, 44, 30); }
+		juce::Rectangle<float> fillBox(const int _i) { return entryWord(_i, 82, 22); }
+		juce::Rectangle<float> removeBox(const int _i) { return entryWord(_i, EntryW - 18, 10); }
+		juce::Rectangle<float> plusBox(const int _entries)
+		{
+			const int at = std::min(_entries, ChainShown) * 2 + (_entries > ChainShown ? 1 : 0);
+			return {vx(pstepX(at)), vy(ChainY), v25(PW), v25(ChainH)};
+		}
+
 		// STEP (stepValueCell()): its rule at 664, its title at 686, the steps chosen at 706; its values a column each
 		// from 712, as the Track page's: the name at 18, the value at 46, the gauge at 54
 		constexpr float StepY = 664, StepValuesY = StepY + 48;
@@ -163,12 +213,133 @@ namespace elektron::drums
 	juce::Rectangle<int> PatternPage::patternLengthArea() const { return m_host.toPx(lengthWordBox()); }
 	juce::Rectangle<int> PatternPage::doubleAllArea() const { return m_host.toPx(doubleAllBox()); }
 	juce::Rectangle<int> PatternPage::stepValueArea(const int _v) const { return m_host.toPx(stepValueBox(_v)); }
+	juce::Rectangle<int> PatternPage::patternArea() const
+	{
+		return m_host.toPx(patternBox(processor().currentPattern()));
+	}
+	juce::Rectangle<int> PatternPage::arrowArea(const int _step) const { return m_host.toPx(arrowBox(_step)); }
+	juce::Rectangle<int> PatternPage::actionArea(const int _action) const
+	{
+		return m_host.toPx(actionBox(processor().currentPattern(), _action));
+	}
+	juce::Rectangle<int> PatternPage::listArea(const int _index) const { return m_host.toPx(listBox(_index)); }
+	juce::Rectangle<int> PatternPage::chainSwitchArea() const { return m_host.toPx(chainSwitchBox()); }
+	juce::Rectangle<int> PatternPage::chainEntryArea(const int _i) const { return m_host.toPx(entryBox(_i)); }
+	juce::Rectangle<int> PatternPage::chainRepeatsArea(const int _i) const { return m_host.toPx(repeatsBox(_i)); }
+	juce::Rectangle<int> PatternPage::chainFillArea(const int _i) const { return m_host.toPx(fillBox(_i)); }
+	juce::Rectangle<int> PatternPage::chainRemoveArea(const int _i) const { return m_host.toPx(removeBox(_i)); }
+	juce::Rectangle<int> PatternPage::chainPlusArea() const
+	{
+		return m_host.toPx(plusBox(processor().sequencer().chainLength()));
+	}
+
+	int PatternPage::asked() const
+	{
+		return processor().askedPattern();
+	}
+
+	int PatternPage::nextSlot() const
+	{
+		// The audio thread's slot may still name an entry the editor just removed
+		const auto& s = processor().sequencer();
+		const int slot = processor().chainSlot();
+		if(asked() >= 0 || slot < 0 || slot >= s.chainLength())
+			return -1;
+		return processor().chainPass() + 1 < s.chainEntry(slot).repeats ? slot : (slot + 1) % s.chainLength();
+	}
+
+	int PatternPage::nextPattern() const
+	{
+		if(const int a = asked(); a >= 0)
+			return a;
+		const int next = nextSlot();
+		return next >= 0 ? processor().sequencer().chainEntry(next).pattern : -1;
+	}
+
+	void PatternPage::ask(const int _index)
+	{
+		m_confirm = -1;
+		if(auto* p = processor().parameter("pattern"))
+			m_host.setNormalised(*p, p->convertTo0to1(static_cast<float>(_index + 1)));
+		processor().askPattern(_index);
+	}
+
+	void PatternPage::copyPattern(const int _index)
+	{
+		m_confirm = -1;
+		m_clip = std::make_unique<Pattern>(processor().sequencer().pattern(_index));
+		m_clipFrom = _index;
+	}
+
+	void PatternPage::pastePattern(const int _index)
+	{
+		m_confirm = -1;
+		if(!m_clip)
+			return;
+		const Pattern from = *m_clip;
+		processor().editSequencer([&](Sequencer& _s) { _s.editPattern(_index) = from; });
+	}
+
+	void PatternPage::duplicatePattern(const int _index)
+	{
+		// The next slot holding nothing after it, round the banks
+		const auto& s = processor().sequencer();
+		for(int k = 1; k < SeqPatterns; ++k)
+			if(const int to = (_index + k) % SeqPatterns; !patternUsed(s.pattern(to)))
+			{
+				processor().editSequencer([&](Sequencer& _s) { _s.copyPattern(_index, to); });
+				ask(to);
+				return;
+			}
+		m_host.toast("No empty pattern to duplicate into", true);
+	}
+
+	void PatternPage::setChain(const std::vector<ChainEntry>& _chain)
+	{
+		processor().editSequencer([&](Sequencer& _s) { _s.setChain(_chain); });
+	}
+
+	void PatternPage::addToChain(const int _index)
+	{
+		auto c = chainOf(processor().sequencer());
+		if(static_cast<int>(c.size()) >= MaxChain)
+		{
+			m_host.toast("The chain is full: " + juce::String(MaxChain) + " entries", true);
+			return;
+		}
+		c.push_back({static_cast<uint8_t>(_index), 1, false});
+		setChain(c);
+	}
+
+	void PatternPage::changeEntry(const int _i, const std::function<void(ChainEntry&)>& _change)
+	{
+		auto c = chainOf(processor().sequencer());
+		if(_i >= static_cast<int>(c.size()))
+			return;
+		_change(c[static_cast<size_t>(_i)]);
+		setChain(c);
+	}
+
+	juce::String PatternPage::key() const
+	{
+		// The head's actions follow the name of the pattern playing
+		return juce::String(static_cast<int>(m_list)) + "/" + juce::String(processor().sequencer().chainLength()) + "/"
+			+ juce::String(processor().currentPattern());
+	}
 
 	void PatternPage::build()
 	{
+		// PASTE's question is about the pattern playing: another one starting forgets it
+		if(m_confirm != processor().currentPattern())
+			m_confirm = -1;
 		buildHead();
-		buildRows();
+		buildPattern();
+		if(m_list == List::Shut)
+			buildRows();
+		else
+			buildList();
 		buildStep();
+		buildChain();
 	}
 
 	void PatternPage::dragNumber(Hit& _hit, std::function<int()> _get, std::function<void(int)> _set, const int _low,
@@ -508,8 +679,320 @@ namespace elektron::drums
 	void PatternPage::draw(Painter& _p)
 	{
 		drawHead(_p);
-		drawRows(_p);
+		drawPattern(_p);
+		if(m_list == List::Shut)
+			drawRows(_p);
+		else
+			drawList(_p);
 		drawStep(_p);
+		drawChain(_p);
+	}
+
+	void PatternPage::buildPattern()
+	{
+		// The pattern playing's name opens and shuts the list; its arrows ask for the pattern holding something before
+		// or after the one asked for (any pattern where no other holds anything); COPY, PASTE (a second click, its
+		// question under it) and DUPLICATE take the pattern playing
+		Hit name;
+		name.r = patternBox(processor().currentPattern()).getUnion(bankBox());
+		name.click = [this] { m_list = m_list == List::Open ? List::Shut : List::Open; };
+		m_host.addHit(std::move(name));
+		for(const int step : {-1, 1})
+		{
+			Hit arrow;
+			arrow.r = arrowBox(step);
+			arrow.click = [this, step]
+			{
+				const auto& s = processor().sequencer();
+				const int current = processor().currentPattern(), from = asked() >= 0 ? asked() : current;
+				for(int k = 1; k < SeqPatterns; ++k)
+					if(const int i = (from + step * k + SeqPatterns) % SeqPatterns;
+						i == current || patternUsed(s.pattern(i)))
+					{
+						ask(i);
+						return;
+					}
+				ask((from + step + SeqPatterns) % SeqPatterns);
+			};
+			m_host.addHit(std::move(arrow));
+		}
+		const std::function<void()> actions[]{[this] { copyPattern(processor().currentPattern()); },
+			[this]
+			{
+				const int current = processor().currentPattern();
+				if(m_confirm == current)
+					pastePattern(current);
+				else if(m_clip)
+					m_confirm = current;
+			},
+			[this] { duplicatePattern(processor().currentPattern()); }};
+		for(int a = 0; a < 3; ++a)
+		{
+			Hit action;
+			action.r = actionBox(processor().currentPattern(), a);
+			action.keepsLocks = true;
+			action.click = actions[a];
+			m_host.addHit(std::move(action));
+		}
+		// The bank, the name and the actions follow the pattern playing; what is asked next, the copy, PASTE's question
+		m_host.watch({vx(M), vy(60), vx(colX(5) - 8) - vx(M), v25(46)}, [this]
+		{
+			return mix(mix(static_cast<uint64_t>(processor().currentPattern()), static_cast<uint64_t>(m_clipFrom + 1)),
+				static_cast<uint64_t>(m_confirm + 1));
+		});
+		m_host.watch({vx(colX(6)), vy(60), v25(C), v25(24)}, [this]
+		{
+			return static_cast<uint64_t>(nextPattern() + 1);
+		});
+	}
+
+	void PatternPage::buildList()
+	{
+		// A click asks for a pattern and shuts the list, or from the chain's + adds it to the chain and leaves the list
+		// open; a right click lists what can be done to it
+		for(int index = 0; index < SeqPatterns; ++index)
+		{
+			Hit cell;
+			cell.r = listBox(index);
+			cell.right = true;
+			cell.press = [this, index, r = cell.r]
+			{
+				if(!m_host.press().mods.isPopupMenu())
+					return;
+				juce::StringArray items;
+				std::vector<std::function<void()>> acts;
+				const auto add = [&](const juce::String& _item, std::function<void()> _act)
+				{
+					items.add(_item);
+					acts.push_back(std::move(_act));
+				};
+				add("play next", [this, index] { ask(index); m_list = List::Shut; });
+				add("copy", [this, index] { copyPattern(index); });
+				if(m_clip)
+					add("paste " + patternName(m_clipFrom), [this, index] { pastePattern(index); });
+				add("duplicate", [this, index] { duplicatePattern(index); });
+				add("add to chain", [this, index] { addToChain(index); });
+				m_host.select(r.getX(), r.getBottom(), items, [](int) { return false; },
+					[acts](const int _i) { acts[static_cast<size_t>(_i)](); });
+			};
+			cell.click = [this, index]
+			{
+				if(m_host.press().mods.isPopupMenu())
+					return;
+				if(m_list == List::Chain)
+				{
+					addToChain(index);
+					return;
+				}
+				ask(index);
+				m_list = List::Shut;
+			};
+			m_host.addHit(std::move(cell));
+		}
+		m_host.watch({vx(M), vy(ListY), v25(1568), v25(20 + 8 * 64)}, [this]
+		{
+			const auto& s = processor().sequencer();
+			uint64_t h = mix(mix(static_cast<uint64_t>(processor().currentPattern()), static_cast<uint64_t>(asked())),
+				static_cast<uint64_t>(m_clipFrom + 1));
+			for(int i = 0; i < SeqPatterns; ++i)
+				h = mix(h, static_cast<uint64_t>(patternUsed(s.pattern(i)) ? 1 + tracksPlaying(s.pattern(i)) : 0));
+			return h;
+		});
+	}
+
+	void PatternPage::buildChain()
+	{
+		// CHAIN on or off: on, the chain takes over at the end of the pattern playing; off, that pattern plays on
+		{
+			Hit on;
+			on.r = chainSwitchBox();
+			on.keepsLocks = true;
+			on.click = [this]
+			{
+				// Ending (the pattern playing asked for while the chain plays), a click keeps the chain instead
+				const bool playing = processor().chainSlot() >= 0;
+				if(playing && asked() != processor().currentPattern())
+					processor().endChain();
+				else if(processor().sequencer().chainLength() > 0)
+					processor().requestChain();
+			};
+			m_host.addHit(std::move(on));
+		}
+		// Each entry shown: its repeats (a click one more, back to 1 after 8, the wheel a step), FILL, x removing it
+		const int entries = processor().sequencer().chainLength();
+		for(int i = 0; i < std::min(entries, ChainShown); ++i)
+		{
+			Hit repeats;
+			repeats.r = repeatsBox(i);
+			repeats.keepsLocks = true;
+			repeats.click = [this, i]
+			{
+				changeEntry(i, [](ChainEntry& _e) { _e.repeats = static_cast<uint8_t>(_e.repeats % MaxRepeats + 1); });
+			};
+			repeats.wheel = [this, i](const int _n)
+			{
+				changeEntry(i, [_n](ChainEntry& _e)
+				{
+					_e.repeats = static_cast<uint8_t>(juce::jlimit(1, MaxRepeats, _e.repeats + _n));
+				});
+			};
+			m_host.addHit(std::move(repeats));
+			Hit fill;
+			fill.r = fillBox(i);
+			fill.keepsLocks = true;
+			fill.click = [this, i] { changeEntry(i, [](ChainEntry& _e) { _e.fill = !_e.fill; }); };
+			m_host.addHit(std::move(fill));
+			Hit remove;
+			remove.r = removeBox(i);
+			remove.keepsLocks = true;
+			remove.click = [this, i]
+			{
+				auto c = chainOf(processor().sequencer());
+				c.erase(c.begin() + i);
+				setChain(c);
+			};
+			m_host.addHit(std::move(remove));
+		}
+		// +: the list opened to add patterns to the chain, shut again by a second click
+		{
+			Hit plus;
+			plus.r = plusBox(entries);
+			plus.keepsLocks = true;
+			plus.click = [this] { m_list = m_list == List::Chain ? List::Shut : List::Chain; };
+			m_host.addHit(std::move(plus));
+		}
+		m_host.watch({vx(M), vy(ChainY - 8), v25(1568), v25(ChainH + 14)}, [this]
+		{
+			const auto& s = processor().sequencer();
+			uint64_t h = mix(mix(static_cast<uint64_t>(processor().chainSlot() + 1),
+				static_cast<uint64_t>(processor().chainPass())), static_cast<uint64_t>(processor().currentPattern()));
+			h = mix(mix(h, static_cast<uint64_t>(asked())), static_cast<uint64_t>(m_list));
+			for(int i = 0; i < s.chainLength(); ++i)
+				h = mix(h, static_cast<uint64_t>(s.chainEntry(i).pattern | s.chainEntry(i).repeats << 8
+					| (s.chainEntry(i).fill ? 1 << 16 : 0)));
+			return mix(h, static_cast<uint64_t>(s.chainLength()));
+		});
+	}
+
+	void PatternPage::drawPattern(Painter& _p)
+	{
+		// The bank's letter in its box, the arrows, the pattern playing (underlined while the list is open), COPY,
+		// PASTE (dim while nothing is copied) and its question, DUPLICATE; NEXT and the pattern that plays next, framed
+		const int current = processor().currentPattern();
+		const auto bank = bankBox();
+		_p.rect(bank.getX(), bank.getY(), bank.getWidth(), bank.getHeight(), look::ink, v25(2));
+		_p.textV25(bank.getCentreX(), vy(78), juce::String::charToString(static_cast<juce::juce_wchar>('A'
+			+ current / 16)), 13, look::black, 600, Align::Centre);
+		_p.textV25(vx(M + 36), vy(79), juce::String::fromUTF8("\xe2\x80\xb9"), 22, look::mid, 500);
+		_p.textV25(vx(M + 54), vy(79), juce::String::fromUTF8("\xe2\x80\xba"), 22, look::mid, 500);
+		const auto name = patternName(current);
+		_p.textV25(vx(M + 76), vy(78), name, 18, look::ink, 600);
+		if(m_list == List::Open)
+			_p.rect(vx(M + 76), vy(81), Painter::widthV25(name, 18, 600), v25(1), look::ink);
+		for(int a = 0; a < 3; ++a)
+		{
+			const auto b = actionBox(current, a);
+			const bool live = a != 1 || m_clip != nullptr;
+			_p.textV25(b.getX() + v25(2), vy(77), ActionNames[a], 13, live ? look::ink : look::low, 600);
+			if(a == 1 && m_confirm == current)
+				_p.textV25(b.getX() + v25(2), vy(98), "paste over " + name + "? click again", 13, look::ink, 500);
+		}
+		if(const int next = nextPattern(); next >= 0)
+		{
+			_p.textV25(vx(colX(6)), vy(HeadBase), "next", 13, look::mid);
+			const auto w = Painter::widthV25(patternName(next), 13, 600);
+			_p.textV25(vx(colX(6) + 38), vy(HeadBase), patternName(next), 13, look::ink, 600);
+			_p.frame(vx(colX(6) + 35), vy(HeadBase - 13), w + v25(6), v25(17), look::ink, 0, v25(1));
+		}
+	}
+
+	void PatternPage::drawList(Painter& _p)
+	{
+		// The banks a row each, their patterns: the one playing underlined, the one asked for framed, the one copied
+		// marked, one holding nothing dim and "empty", one holding steps the Tracks it plays
+		const auto& s = processor().sequencer();
+		const int current = processor().currentPattern(), want = asked();
+		_p.rect(vx(M), vy(ListY), v25(1568), v25(2), look::ink);
+		for(int b = 0; b < 8; ++b)
+		{
+			const float y = ListY + 20 + 64 * static_cast<float>(b);
+			_p.textV25(vx(M), vy(y + 28), juce::String::charToString(static_cast<juce::juce_wchar>('A' + b)), 22,
+				look::mid, 600);
+			for(int i = 0; i < 16; ++i)
+			{
+				const int index = b * 16 + i;
+				const auto& p = s.pattern(index);
+				const bool used = patternUsed(p);
+				const auto name = patternName(index);
+				const float x = vx(pstepX(i)), w = Painter::widthV25(name, 14, 600);
+				_p.textV25(x, vy(y + 22), name, 14, used || index == current ? look::ink : look::low, 600);
+				if(index == current)
+					_p.rect(x, vy(y + 25), w, v25(1), look::ink);
+				if(index == want && index != current)
+					_p.frame(x - v25(3), vy(y + 6), w + v25(6), v25(20), look::ink, 0, v25(1));
+				if(index == m_clipFrom && m_clip)
+					_p.textV25(x + w + v25(8), vy(y + 22), "copied", 12, look::mid, 500);
+				const int tracks = used ? tracksPlaying(p) : 0;
+				_p.textV25(x, vy(y + 42), !used ? juce::String("empty") : tracks == 1 ? juce::String("1 track")
+					: juce::String(tracks) + " tracks", 12, used ? look::mid : look::low, 500);
+			}
+		}
+	}
+
+	void PatternPage::drawChain(Painter& _p)
+	{
+		// CHAIN on or off; its entries in order, the one playing filled with its pass (1/2) and a green line under it,
+		// the next framed, seven shown and the rest counted; +, lit while it adds
+		const auto& s = processor().sequencer();
+		const int slot = processor().chainSlot(), entries = s.chainLength();
+		const bool on = slot >= 0, ending = on && asked() == processor().currentPattern();
+		_p.rect(vx(M), vy(784), v25(1568), v25(1), look::hair);
+		_p.textV25(vx(M), vy(ChainBase), "chain", 13, look::mid);
+		_p.textV25(vx(M + 44), vy(ChainBase), ending ? "ends" : on ? "on" : "off", 13, on && !ending ? look::ink
+			: look::mid, 600);
+		const int nextAt = nextSlot();
+		const juce::Colour off{0xff8C8C88}, dim{0xff767672}, edge{0xff5A5A58};
+		for(int i = 0; i < std::min(entries, ChainShown); ++i)
+		{
+			const auto& e = s.chainEntry(i);
+			const auto b = entryBox(i);
+			const bool playing = i == slot && e.pattern == processor().currentPattern();
+			const auto ink = playing ? look::black : on ? look::ink : off;
+			if(playing)
+			{
+				_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::ink, v25(3));
+				_p.rect(b.getX(), b.getBottom() + v25(2), b.getWidth(), v25(2), look::green);
+			}
+			else
+			{
+				const bool next = i == nextAt;
+				const float line = v25(next ? 2.0f : 1.0f);
+				const auto r = b.reduced(line / 2);
+				_p.frame(r.getX(), r.getY(), r.getWidth(), r.getHeight(), next ? look::ink : edge, v25(3), line);
+			}
+			const float x = b.getX(), base = vy(ChainY + 18);
+			_p.textV25(x + v25(8), base, patternName(e.pattern), 13, ink, 600);
+			_p.textV25(x + v25(44), base, playing ? juce::String(processor().chainPass() + 1) + "/"
+				+ juce::String(e.repeats) : juce::String::fromUTF8("\xc3\x97") + juce::String(e.repeats), 13,
+				e.repeats > 1 || playing ? ink : dim, 600);
+			_p.textV25(x + v25(82), base, "fill", 13, e.fill ? ink : playing ? edge : dim, 600);
+			_p.textV25(x + v25(EntryW - 18), base, juce::String::fromUTF8("\xc3\x97"), 15, playing ? look::black : off,
+				600);
+		}
+		if(entries > ChainShown)
+			_p.textV25(vx(pstepX(14) + 8), vy(ChainY + 18), "+" + juce::String(entries - ChainShown) + " more", 13,
+				look::mid, 600);
+		const auto plus = plusBox(entries);
+		const bool adding = m_list == List::Chain;
+		if(adding)
+			_p.rect(plus.getX(), plus.getY(), plus.getWidth(), plus.getHeight(), look::ink, v25(3));
+		else
+		{
+			const auto r = plus.reduced(v25(0.5f));
+			_p.frame(r.getX(), r.getY(), r.getWidth(), r.getHeight(), edge, v25(3), v25(1));
+		}
+		_p.textV25(plus.getCentreX(), vy(ChainY + 19), "+", 15, adding ? look::black : entries < MaxChain ? look::ink
+			: look::low, 600, Align::Centre);
 	}
 
 	void PatternPage::drawHead(Painter& _p)
@@ -541,7 +1024,9 @@ namespace elektron::drums
 		_p.textV25(vx(colX(11) + 20), vy(HeadBase), "double all", 13, 2 * shortest <= SeqSteps ? look::mid : look::low,
 			600);
 
-		// The steps' numbers on a band per beat of four, centred over their column; the last column's titles
+		// The steps' numbers on a band per beat of four, centred over their column; the last column's titles: the rows'
+		if(m_list != List::Shut)
+			return;
 		for(int i = 0; i < 16; ++i)
 		{
 			if(i % 4 == 0)

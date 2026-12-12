@@ -813,10 +813,10 @@ namespace elektron::drums
 
 	juce::Point<float> Editor::sidePagePlace(const int _i) const
 	{
-		// On the Pattern page, its head's line at the left, where ticket 05 puts the pattern played, until Seq goes
-		// (ticket 08); elsewhere the column under the bar
+		// On the Pattern page, at the right of the chain's line until Seq goes (ticket 08); elsewhere the column under
+		// the bar
 		if(m_page == Page::Pattern)
-			return {v25(16 + 60 * static_cast<float>(_i)), v25(77)};
+			return {v25(1468 + 60 * static_cast<float>(_i)), v25(812)};
 		return {SideX, SubBase + static_cast<float>(_i) * SubGap};
 	}
 
@@ -1236,6 +1236,8 @@ namespace elektron::drums
 				m_trackPage.show(-1, 0);
 				m_trackPage.showMachines(false);
 			}
+			else if(m_page == Page::Pattern && m_pattern.list() != PatternPage::List::Shut)
+				m_pattern.shutList();
 			else if(m_assign >= 0)
 				m_assign = -1;
 			else if(!m_chosen.empty())

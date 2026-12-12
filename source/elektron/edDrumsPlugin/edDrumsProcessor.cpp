@@ -2425,6 +2425,10 @@ namespace elektron::drums
 				sequencer.requestPattern(metadata.data[1]);
 		if(m_chainAsked.exchange(false))
 			sequencer.requestChain();
+		if(m_chainEnd.exchange(false))
+			sequencer.requestPattern(sequencer.currentPattern());
+		if(const int asked = m_patternAskedNow.exchange(-1); asked >= 0)
+			sequencer.requestPattern(asked);
 
 		const int count = _buffer.getNumSamples();
 		Transport transport;
