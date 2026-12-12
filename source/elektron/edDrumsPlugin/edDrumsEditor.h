@@ -11,7 +11,7 @@
 #include "edDrumsEditorKits.h"
 #include "edDrumsEditorMaster.h"
 #include "edDrumsEditorSeq.h"
-#include "edDrumsEditorSound.h"
+#include "edDrumsEditorTrack.h"
 #include "edDrumsEditorPages.h"
 #include "edDrumsProcessor.h"
 
@@ -38,7 +38,7 @@ namespace elektron::drums
 	class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, PageHost
 	{
 	public:
-		enum class Page { Sound, Seq, Master, Fx, Kits, Browse };
+		enum class Page { Track, Seq, Master, Fx, Kits, Browse };
 		// Concept B's unit at 3 px/mm, and at 2 for the smaller window
 		static constexpr int Width = 1920, Height = 1008, SmallWidth = 1280, SmallHeight = 672;
 
@@ -57,23 +57,25 @@ namespace elektron::drums
 		// Master's two views (the v17 grammar): its strips' rows, or the compressor and drive's detail
 		void showMasterDetail(bool _detail);
 		const MasterPage& masterPage() const { return m_master; }
-		// Machine 1-24's page 0-2, eight a page, the voice detail's first pages: this opens it there; a page the
+		// Machine 1-24's page 0-2, eight a page, the voice focus' first pages: this opens it there; a page the
 		// Track's machine does not use opens nothing
 		void showMachinePage(int _page);
-		// Sound's views (ticket 02 of .scratch/lockstep-redesign): -1 the sections' rows, else a section's detail
-		// (SoundPage) at its page of eight; the rows' page. The page itself: what it shows and its areas
-		void showSoundSection(int _section, int _page = 0) override;
-		void showSoundRows(int _page) override;
-		const SoundPage& soundPage() const { return m_sound; }
+		// The Track page's views (ticket 02 of .scratch/lockstep-v25): a section's focus (TrackPage) at its page of
+		// eight, or the tiles. The page itself: what it shows and its areas
+		void showFocus(int _section, int _page = 0) override;
+		void showTiles() override;
+		const TrackPage& trackPage() const { return m_trackPage; }
 		// FX's views (ticket 05 of .scratch/lockstep-redesign): -1 the four send effects' rows, else effect _effect's
 		// detail (0 delay, 1 reverb, 2 chorus, 3 phaser) at its page of eight
 		void showFx(int _effect, int _page = 0);
 		// The page itself: what it shows and its areas
 		const FxPage& fxPage() const { return m_fx; }
-		// The LFO whose ASSIGN (SoundPage::assignArea) is armed, -1 for none: the next click on a cell that LFO can aim
+		// The LFO whose ASSIGN (TrackPage::assignArea) is armed, -1 for none: the next click on a cell that LFO can aim
 		// at sets its TARGET and disarms; a click on a cell it cannot aim at says so and stays armed; any other click
 		// disarms
 		int assigning() const override { return m_assign; }
+		// Whether Track _track's voice sounds: its pad's light, its PLAY
+		bool sounding(const int _track) const override { return m_activity[static_cast<size_t>(_track)] > 0.5f; }
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
 		// key's area in pixels; a step page's word (0 for 1-16, 4 FOLLOW)
@@ -255,6 +257,8 @@ namespace elektron::drums
 		void cellDown(const ui::Cell& _cell);
 		// Ticket 31: a knob or a list moves up and right, down and left; _fine (Shift) a tenth as fast
 		void cellDrag(const ui::Cell& _cell, juce::Point<float> _delta, bool _fine = false);
+		// The normalised range a drag or the wheel moves a cell in: PITCH within its machine's bound, else all
+		static std::pair<float, float> cellRange(const ui::Cell& _cell);
 		void cellUp(const ui::Cell& _cell);
 		bool lockable(const ui::Cell& _cell) const;
 		bool sectionOff(const juce::String& _section) const;
@@ -279,7 +283,7 @@ namespace elektron::drums
 		juce::RectangleList<int> m_toPaint;	// what the frames repainted since the last paint, in pixels
 		void drawCell(ui::Painter& _p, const ui::Cell& _cell);
 		void drawBlockTitle(ui::Painter& _p, const Block& _block);
-		// A value a page lays out (SoundPage's, Master's) as a cell
+		// A value a page lays out (TrackPage's, Master's) as a cell
 		using SoundItem = ui::SoundItem;
 		int addSoundCell(const SoundItem& _item, ui::Cell::Look _look, juce::Rectangle<float> _r, juce::Colour _accent,
 			int _px = 64) override;
@@ -307,7 +311,7 @@ namespace elektron::drums
 		void wakeMaster(const juce::RangedAudioParameter& _p) override;
 		bool lockOf(const ui::Cell& _cell, float& _normalised) const;
 		void removeLocks(const ui::Cell& _cell);
-		bool lockEdit() const { return !m_lockSteps.empty() && m_page == Page::Sound; }
+		bool lockEdit() const { return !m_lockSteps.empty() && m_page == Page::Track; }
 		juce::String machineName(int _track) const override;
 		// What Seq names a Track's parameter: its name after "T01 ", Machine 1-24 as the Track's machine names them
 		juce::String lockName(const juce::RangedAudioParameter& _parameter) const override;
@@ -372,11 +376,11 @@ namespace elektron::drums
 		juce::RangedAudioParameter* const m_tempo = m_processor.parameter("tempo");
 		juce::RangedAudioParameter* const m_tempoHost = m_processor.parameter("tempo_host");
 		juce::RangedAudioParameter* const m_volume = m_processor.parameter("master_volume");
-		Page m_page = Page::Sound;
+		Page m_page = Page::Track;
 		int m_track = 0;
 		bool m_menu = false;
 		int m_assign = -1;
-		SoundPage m_sound{*this};
+		TrackPage m_trackPage{*this};
 		FxPage m_fx{*this};
 		juce::String m_focus = "f";
 		int m_stepPage = 0;
@@ -386,7 +390,7 @@ namespace elektron::drums
 		int m_pickPattern = 0;				// ... its pattern
 		int m_pickLine = SampleLock;		// ... and its lane
 		bool m_pickLayer = false;			// Browse chosen for the sample of the Track shown's layer
-		Page m_pressPage = Page::Sound;		// the page the last press fell on
+		Page m_pressPage = Page::Track;		// the page the last press fell on
 		uint32_t m_importsSeen = 0;			// the Processor's imports this editor told
 		juce::TextEditor m_search, m_rename;
 		std::function<void(const juce::String&)> m_renameDone;
@@ -398,7 +402,7 @@ namespace elektron::drums
 		MasterPage m_master{*this};
 		SeqPage m_seq{*this};
 		// The six in Page's order: the one shown is m_pages[m_page]
-		const std::array<ScreenPage*, 6> m_pages{&m_sound, &m_seq, &m_master, &m_fx, &m_kits, &m_browse};
+		const std::array<ScreenPage*, 6> m_pages{&m_trackPage, &m_seq, &m_master, &m_fx, &m_kits, &m_browse};
 		Selector m_selector;
 		ui::Press m_press;
 		juce::String m_key;

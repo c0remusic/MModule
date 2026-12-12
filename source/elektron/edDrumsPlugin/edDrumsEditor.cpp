@@ -41,12 +41,6 @@ namespace elektron::drums
 		constexpr float PatternX = v25(1072), TempoX = v25(1204), MainX = v25(1336);
 		constexpr float TempoValueX = TempoX + v25(44), HostX = TempoX + v25(80), MainValueX = MainX + v25(166);
 		const juce::Rectangle<float> MainMeter{MainX + v25(36), v25(23), v25(120), v25(4)};
-		// A word the pointer takes: 28 x 26 of the mockup's pixels at least (v24), its text in the middle
-		juce::Rectangle<float> wordHit(const float _x, const float _baseline, const float _w, const float _px)
-		{
-			const float w = std::max(_w, v25(28)), h = v25(26), middle = _baseline - v25Cap(_px) / 2;
-			return {_x + _w / 2 - w / 2, middle - h / 2, w, h};
-		}
 		// Where each of _words starts on a row from _x, each after the last at its semibold width and _gap: measured
 		// once, the face never changing
 		template<size_t N>
@@ -164,7 +158,7 @@ namespace elektron::drums
 		m_menu = false;
 		m_selector.open = false;
 		m_seq.shutMenu();
-		if(_page != Page::Sound)
+		if(_page != Page::Track)
 			m_lockSteps.clear();
 		if(_page != Page::Browse)
 		{
@@ -213,14 +207,14 @@ namespace elektron::drums
 
 	void Editor::showMachinePage(const int _page)
 	{
-		if(_page < 0 || _page >= m_sound.machinePages())
+		if(_page < 0 || _page >= m_trackPage.machinePages())
 			return;
-		showSoundSection(0, _page);
+		showFocus(0, _page);
 	}
 
-	void Editor::showSoundSection(const int _section, const int _page)
+	void Editor::showFocus(const int _section, const int _page)
 	{
-		m_sound.show(_section, _page);
+		m_trackPage.show(_section, _page);
 		m_focus = "m";
 		pageChanged();
 	}
@@ -249,9 +243,9 @@ namespace elektron::drums
 		pageChanged();
 	}
 
-	void Editor::showSoundRows(const int _page)
+	void Editor::showTiles()
 	{
-		m_sound.showRows(_page);
+		m_trackPage.show(-1, 0);
 		pageChanged();
 	}
 
@@ -290,7 +284,7 @@ namespace elektron::drums
 
 	juce::Rectangle<float> Editor::stepPageBox(const int _page)
 	{
-		return wordHit(stepPageX(_page), StepPagesBase, Painter::widthV25(StepPageNames[_page], ValuePx, 600),
+		return wordHitV25(stepPageX(_page), StepPagesBase, Painter::widthV25(StepPageNames[_page], ValuePx, 600),
 			ValuePx);
 	}
 
@@ -305,14 +299,14 @@ namespace elektron::drums
 		case Bar::Menu:
 		{
 			const int w = static_cast<int>(_item);
-			return wordHit(barWordX(w), BarBase, Painter::widthV25(BarWords[w], WordPx, 600), WordPx);
+			return wordHitV25(barWordX(w), BarBase, Painter::widthV25(BarWords[w], WordPx, 600), WordPx);
 		}
 		case Bar::Tempo:
-			return wordHit(TempoValueX, BarValueBase, Painter::widthV25("300", ValuePx, 600), ValuePx);
+			return wordHitV25(TempoValueX, BarValueBase, Painter::widthV25("300", ValuePx, 600), ValuePx);
 		case Bar::Host:
-			return wordHit(HostX, BarValueBase, Painter::widthV25("host", ValuePx, 600), ValuePx);
+			return wordHitV25(HostX, BarValueBase, Painter::widthV25("host", ValuePx, 600), ValuePx);
 		case Bar::Main:
-			return wordHit(MainValueX, BarValueBase, Painter::widthV25("-00.0 dB", ValuePx, 600), ValuePx);
+			return wordHitV25(MainValueX, BarValueBase, Painter::widthV25("-00.0 dB", ValuePx, 600), ValuePx);
 		}
 		return {};
 	}
@@ -423,7 +417,7 @@ namespace elektron::drums
 			repaint(toPx(cell.area().expanded(0.5f)));
 		};
 		hit.cursor = c.look == Cell::Look::Fader || c.look == Cell::Look::Encoder || c.look == Cell::Look::Thin
-			|| c.look == Cell::Look::Row
+			|| c.look == Cell::Look::Row || (c.look == Cell::Look::Value && !c.isList())
 			? juce::MouseCursor::UpDownResizeCursor
 			: c.isList() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::LeftRightResizeCursor;
 		return hit;
@@ -519,7 +513,7 @@ namespace elektron::drums
 		}
 		// The Hit of the Track shown, rendered apart for VOICE's picture, asked again as its sound changes (ticket 37);
 		// Browse's machines, each once (ticket 08 of .scratch/lockstep-redesign)
-		if(m_page == Page::Sound)
+		if(m_page == Page::Track)
 			m_processor.previewTrack(m_track);
 		if(m_page == Page::Browse && m_browse.tree() == 3)
 			m_processor.previewMachines(m_browse.machinesWanted());
@@ -575,7 +569,7 @@ namespace elektron::drums
 		// Each word opens the old page it stands for until its own page comes (ticket 01 of .scratch/lockstep-v25)
 		switch(_word)
 		{
-		case 0: return Page::Sound;
+		case 0: return Page::Track;
 		case 1: return Page::Seq;
 		case 2: return m_page == Page::Fx ? Page::Fx : Page::Master;
 		default: return m_page == Page::Kits ? Page::Kits : Page::Browse;
@@ -586,7 +580,7 @@ namespace elektron::drums
 	{
 		switch(m_page)
 		{
-		case Page::Sound: return 0;
+		case Page::Track: return 0;
 		case Page::Seq: return 1;
 		case Page::Master:
 		case Page::Fx: return 2;
@@ -699,6 +693,13 @@ namespace elektron::drums
 			hit.click = [this, page = page] { showPage(page); };
 			addHit(std::move(hit));
 		}
+		// The Track page takes the window under the bar whole, its pads in the Tracks' place (ticket 02 of
+		// .scratch/lockstep-v25)
+		if(m_page == Page::Track)
+		{
+			m_buildingUnit = false;
+			return;
+		}
 		// The step pages and FOLLOW: a page chosen; past the Track's length it lengthens the Track to that page's end,
 		// the steps it opens as a shorter length left them, for a page copied in Seq's Detail (ticket 40)
 		for(int pg = 0; pg < 4; ++pg)
@@ -751,9 +752,9 @@ namespace elektron::drums
 					m_lockSteps.insert(n);
 				else
 					m_lockSteps.erase(n);
-				if(m_page != Page::Sound || m_menu)
+				if(m_page != Page::Track || m_menu)
 				{
-					m_page = Page::Sound;
+					m_page = Page::Track;
 					m_menu = false;
 				}
 			};
@@ -814,7 +815,7 @@ namespace elektron::drums
 
 	juce::Rectangle<float> Editor::sidePageBox(const int _i)
 	{
-		return wordHit(SideX, SubBase + static_cast<float>(_i) * SubGap, Painter::widthV25("master", WordPx, 600),
+		return wordHitV25(SideX, SubBase + static_cast<float>(_i) * SubGap, Painter::widthV25("master", WordPx, 600),
 			WordPx);
 	}
 
@@ -878,6 +879,9 @@ namespace elektron::drums
 			if(on)
 				_p.rect(SideX, base + v25(3), Painter::widthV25(name, WordPx, 600), v25(1), look::ink);
 		}
+		// The Track page draws its own under the bar (buildHardware)
+		if(m_page == Page::Track)
+			return;
 		const int pages = (trackLength(m_track) + 15) / 16;
 		for(int pg = 0; pg < 5; ++pg)
 		{
@@ -993,12 +997,14 @@ namespace elektron::drums
 		}
 		if(lockEdit())
 		{
-			p.rect(ScreenX + 1.2f, ScreenY + 0.8f, ScreenW - 2.4f, 0.5f, colour::lock);
+			// The v25 Track page's: the bar's hairline red, the steps in the head's middle (colX(5), in the pages'
+			// frame)
+			p.rect(v25(16) - PageDX, BarBottom - PageDY, v25(1568), v25(2), colour::lock);
 			juce::StringArray steps;
 			for(const int s : m_lockSteps)
 				steps.add(juce::String(s + 1));
-			p.text(ScreenX + 200, ScreenY + 7.4f, (m_lockSteps.size() > 1 ? "LOCK STEPS " : "LOCK STEP ")
-				+ steps.joinIntoString(", "), 4, colour::lock, 600);
+			const auto title = (m_lockSteps.size() > 1 ? "LOCK STEPS " : "LOCK STEP ") + steps.joinIntoString(", ");
+			p.textV25(v25(16 + 5 * 132) - PageDX, v25(77) - PageDY, title, 13, colour::lock, 600);
 		}
 		if(m_toastUntil > 0)
 		{
@@ -1049,7 +1055,7 @@ namespace elektron::drums
 		if(m_assign >= 0)
 		{
 			const auto* hit = found >= 0 ? &m_hits[static_cast<size_t>(found)] : nullptr;
-			if(hit && hit->cell >= 0 && m_page == Page::Sound)
+			if(hit && hit->cell >= 0 && m_page == Page::Track)
 			{
 				const auto& cell = m_cells[static_cast<size_t>(hit->cell)];
 				m_press = {};
@@ -1200,6 +1206,26 @@ namespace elektron::drums
 			showTrack((m_track + (_key == juce::KeyPress::upKey ? 15 : 1)) % 16);
 			return true;
 		}
+		// Escape closes the topmost of what is open: a list or the menu, then a focus or the machine list, then ASSIGN
+		// armed, then the steps in edit. With nothing open it goes on to the host
+		if(_key == juce::KeyPress::escapeKey)
+		{
+			if(m_selector.open || m_menu)
+				m_selector.open = m_menu = false;
+			else if(m_page == Page::Track && (m_trackPage.section() >= 0 || m_trackPage.machinesShown()))
+			{
+				m_trackPage.show(-1, 0);
+				m_trackPage.showMachines(false);
+			}
+			else if(m_assign >= 0)
+				m_assign = -1;
+			else if(!m_lockSteps.empty())
+				m_lockSteps.clear();
+			else
+				return false;
+			pageChanged();
+			return true;
+		}
 		return false;
 	}
 
@@ -1213,6 +1239,31 @@ namespace elektron::drums
 				const float bpm = std::round(m_tempo->convertFrom0to1(m_tempo->getValue()))
 					+ (_wheel.deltaY > 0 ? 1.0f : -1.0f);
 				setNormalised(*m_tempo, m_tempo->convertTo0to1(bpm));
+			}
+			return;
+		}
+		// On the Track page a value under the pointer steps, a list by a word, a number by a 127th of its range, a
+		// notch one host gesture or a Lock of the steps in edit
+		if(m_page == Page::Track && _wheel.deltaY != 0 && m_press.hit < 0)
+		{
+			const auto page = toMm(_e.position) - juce::Point<float>(PageDX, PageDY);
+			for(auto it = m_hits.rbegin(); it != m_hits.rend(); ++it)
+			{
+				if(it->unit || !it->r.contains(page))
+					continue;
+				if(it->cell < 0)
+					return;
+				const auto& cell = m_cells[static_cast<size_t>(it->cell)];
+				if(!cell.parameter || cell.off || sectionOff(cell.section))
+					return;
+				m_press = {};
+				cellDown(cell);
+				const int up = _wheel.deltaY > 0 ? 1 : -1;
+				const auto [low, high] = cellRange(cell);
+				cellSet(cell, cell.isList()
+					? cell.normalisedOf(juce::jlimit(0, cell.count() - 1, cell.indexOf(m_press.value) + up))
+					: juce::jlimit(low, high, m_press.value + static_cast<float>(up) / 127));
+				return;
 			}
 			return;
 		}
@@ -1290,17 +1341,24 @@ namespace elektron::drums
 			cellSet(_cell, m_press.value);
 			return;
 		}
-		// The cell's width for the whole range (40 mm for a small one, 60 for an encoder), ten times that with Shift
-		const float width = _cell.look == Cell::Look::Small ? 40
+		// The cell's width for the whole range (40 mm for a small one, 60 for an encoder, the v25 mockup's 240 px for a
+		// tile's value), ten times that with Shift
+		const float width = _cell.look == Cell::Look::Small ? 40 : _cell.look == Cell::Look::Value ? v25(240)
 			: _cell.look == Cell::Look::Encoder || _cell.look == Cell::Look::Thin || _cell.look == Cell::Look::Row ? 60
 			: std::max(_cell.w - 4, 20.0f);
-		// PITCH stops at the machine's bound (ticket 39: SOPHIE's and VINTAGE's 24 semitones about C4)
-		const auto* p = _cell.parameter;
-		const bool bound = _cell.format == Cell::Format::Pitch && _cell.bound;
-		const float low = bound ? p->convertTo0to1(static_cast<float>(60 - _cell.bound)) : 0.0f;
-		const float high = bound ? p->convertTo0to1(static_cast<float>(60 + _cell.bound)) : 1.0f;
+		const auto [low, high] = cellRange(_cell);
 		m_press.value = juce::jlimit(low, high, m_press.value + move / width * (_fine ? 0.1f : 1.0f));
 		cellSet(_cell, m_press.value);
+	}
+
+	std::pair<float, float> Editor::cellRange(const Cell& _cell)
+	{
+		// PITCH stops at the machine's bound (ticket 39: SOPHIE's and VINTAGE's 24 semitones about C4)
+		if(_cell.format != Cell::Format::Pitch || !_cell.bound)
+			return {0.0f, 1.0f};
+		const auto* p = _cell.parameter;
+		return {p->convertTo0to1(static_cast<float>(60 - _cell.bound)),
+			p->convertTo0to1(static_cast<float>(60 + _cell.bound))};
 	}
 
 	void Editor::cellUp(const Cell& _cell)
@@ -1331,6 +1389,15 @@ namespace elektron::drums
 			{
 				x = nameX = _cell.x + 44.0f / 3;
 				nameBase = _cell.y + 14.0f / 3;
+			}
+			// The v25 Track page's: under the word, where drawCell writes it
+			else if(_cell.look == Cell::Look::Value || _cell.look == Cell::Look::Choice
+				|| _cell.look == Cell::Look::Kind)
+			{
+				const float px = static_cast<float>(_cell.px);
+				x = _cell.look == Cell::Look::Value ? _cell.x + v25(6) : _cell.look == Cell::Look::Kind ? _cell.x
+					: _cell.x + Painter::widthV25(_cell.name, px) + choiceGap(px);
+				y = area.getBottom();
 			}
 			if(_cell.format == Cell::Format::Chokes)
 			{
@@ -1394,7 +1461,7 @@ namespace elektron::drums
 
 	bool Editor::lockable(const Cell& _cell) const
 	{
-		if(!_cell.parameter || m_page != Page::Sound)
+		if(!_cell.parameter || m_page != Page::Track)
 			return false;
 		// What the Processor plays a Lock of: REPEAT GAP's, the machine's or the Out's would be dropped
 		return m_processor.locks().lockable(_cell.parameter->getParameterIndex(), m_track);
@@ -1631,7 +1698,7 @@ namespace elektron::drums
 	bool Editor::isInterestedInFileDrag(const juce::StringArray& _files)
 	{
 		for(const auto& f : _files)
-			if(isSampleFile(f) || (m_page == Page::Sound && isSoundDump(f))
+			if(isSampleFile(f) || (m_page == Page::Track && isSoundDump(f))
 				|| (m_page == Page::Browse && juce::File(f).isDirectory()))
 				return true;
 		return false;
@@ -1664,7 +1731,7 @@ namespace elektron::drums
 			return;
 		const auto mm = toMm({static_cast<float>(_x), static_cast<float>(_y)});
 		// On the SAMPLE LAYER block, the layer's own
-		const bool onLayer = m_page == Page::Sound && m_sound.layerBlockArea().contains(_x, _y);
+		const bool onLayer = m_page == Page::Track && m_trackPage.layerBlockArea().contains(_x, _y);
 		if(isSoundDump(file))
 		{
 			if(onLayer)
@@ -1679,8 +1746,8 @@ namespace elektron::drums
 			loadSample(k, juce::File(file));
 			return;
 		}
-		if(m_page == Page::Sound
-			&& m_sound.voiceDropBox().contains(mm - juce::Point<float>(PageDX, PageDY)))
+		if(m_page == Page::Track
+			&& m_trackPage.voiceDropBox().contains(mm - juce::Point<float>(PageDX, PageDY)))
 			loadSample(m_track, juce::File(file));
 		else if(onLayer)
 			loadSample(Processor::layerSlot(m_track), juce::File(file));
@@ -1819,7 +1886,7 @@ namespace elektron::drums
 		loadSample(Processor::layerSlot(m_track), _entry);
 		// The sample loaded ends as the Rytm sound imported says, not as another sample loaded would (sampleLoaded)
 		m_processor.setRytmEnd(m_track, true);
-		showPage(Page::Sound);
+		showPage(Page::Track);
 	}
 
 	void Editor::sampleLoaded(const int _track)

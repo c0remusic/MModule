@@ -329,7 +329,7 @@ int main()
 			p.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
 			require(p.sampleFingerprint(2) == "factory:5" && p.sampleName(2) == "Factory 05, not in the Locker"
 				&& p.factorySamples().empty(), "factory slot 5 without the image: " + p.sampleName(2).toStdString());
-			// The editor says it on Track 3's Sound page, and Browse's Locker names no brand
+			// The editor says it in Track 3's head on the Track page, and Browse's Locker names no brand
 			{
 				Editor editor(p);
 				editor.showTrack(2);

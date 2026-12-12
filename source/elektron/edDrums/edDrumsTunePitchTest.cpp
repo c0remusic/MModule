@@ -298,7 +298,7 @@ namespace
 			std::printf("%s %s lasts %.0f, %.0f, %.0f ms at TUNE 0, 64, 127\n", ok ? "PASS" : "FAIL",
 				nameOf(id).c_str(), low, mid, high);
 		}
-		// Where the editor hides TUNE and PITCH tunes alone (tuneFold, edDrumsEditorSound.cpp), TUNE and NOTE are one
+		// Where the editor hides TUNE and PITCH tunes alone (tuneFold, edDrumsEditorTrack.cpp), TUNE and NOTE are one
 		// pitch: TUNE d values from its reference plays the samples NOTE d x semitones from 60 plays. The Syntakt
 		// analog kicks, a value a semitone, but FM KICK (2), whose modulator follows NOTE alone; SOPHIE's TUNE,
 		// Machine 2, half of one

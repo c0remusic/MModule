@@ -34,6 +34,15 @@ namespace elektron::drums::ui
 	constexpr float v25(const float _px) { return _px * 0.4f; }
 	constexpr float v25Cap(const float _px) { return _px * 0.4f * 0.7f; }
 	constexpr float BarBottom = v25(47);	// the bar's hairline
+	// A word the pointer takes: 28 x 26 of the mockup's pixels at least (v24), its text, _w mm wide at _px, in the
+	// middle
+	inline juce::Rectangle<float> wordHitV25(const float _x, const float _baseline, const float _w, const float _px)
+	{
+		const float w = std::max(_w, v25(28)), h = v25(26), middle = _baseline - v25Cap(_px) / 2;
+		return {_x + _w / 2 - w / 2, middle - h / 2, w, h};
+	}
+	// The gap between a list's name and its word on the v25 Track page, at _px (a tile's 13, a focus' 15)
+	constexpr float choiceGap(const float _px) { return v25(_px < 15 ? 4.0f : 5.0f); }
 
 	// A section's hue: the ring, three darks (rule, fill, cell), the light
 	struct Hue
@@ -201,9 +210,13 @@ namespace elektron::drums::ui
 		// list as words in a row, a word clicked chosen. Level and Thin, the v17 grammar's: a level's tick across a
 		// horizontal meter, dragged sideways; a value's name over its thin numerals (its icon before them where it has
 		// one), dragged like an encoder. Row and Name, Sound's (ticket 02): a value in an overview's row, its drawing,
-		// its name and its value at 16 px; a list's value alone at 16 px, semibold (the Track's machine in the header)
+		// its name and its value at 16 px; a list's value alone at 16 px, semibold (the Track's machine in the header).
+		// Value, Choice and Kind, the v25 Track page's (ticket 02 of .scratch/lockstep-v25), in the mockup's pixels:
+		// a tile's value, its name at 14 over its number at 26 and its gauge in the accent; a list on a tile's
+		// choices line, its name then its word, at px; a tile's kind, its word alone in the accent at px. Value's box
+		// starts 6 px left of its text, Choice's and Kind's at their text, their text in the middle of their height
 		enum class Look { Cell, Plain, Field, Title, Button, Segments, Fader, Small, Encoder, Words, Level, Thin, Row,
-			Name };
+			Name, Value, Choice, Kind };
 		// Pitch: a note name, the value plus shift (ticket 39: PITCH shows NOTE plus TUNE's distance from its reference)
 		enum class Format { Plain, Pan, Pattern, Chokes, Pitch };
 		int shift = 0;

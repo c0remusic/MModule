@@ -148,6 +148,8 @@ namespace elektron::drums
 		const bool locked = lockOf(_c, value);
 		const auto& h = *_c.hue;
 		const auto text = _c.valueText(value);
+		// ASSIGN armed: the names its LFO can aim at in the LFO's colour
+		const bool aim = m_assign >= 0 && m_page == Page::Track && lfoTargetOf(_c) != LfoTarget::None;
 		switch(_c.look)
 		{
 		case Look::Field:
@@ -224,8 +226,6 @@ namespace elektron::drums
 			if(!number.containsAnyOf("0123456789"))
 				number = number.toLowerCase();
 			const auto c = off ? look::low : locked ? colour::lock : _c.accent;
-			// ASSIGN armed: the names its LFO can aim at in the LFO's colour
-			const bool aim = m_assign >= 0 && m_page == Page::Sound && lfoTargetOf(_c) != LfoTarget::None;
 			const auto nameColour = aim ? (m_assign ? soundColour(7) : soundColour(6)) : look::mid;
 			// With its drawing (a detail's grid of eight): the drawing 44 px, the name 14 px at 60, the numerals at 58;
 			// without (a panel's values): the name 12 px, the numerals 1.25 of their size under it
@@ -253,7 +253,6 @@ namespace elektron::drums
 				? text.substring(0, space) : text;
 			if(!number.containsAnyOf("0123456789"))
 				shown = number.toLowerCase() + text.substring(number.length());
-			const bool aim = m_assign >= 0 && m_page == Page::Sound && lfoTargetOf(_c) != LfoTarget::None;
 			_p.icon(_c.icon, _c.x, _c.y, 34.0f / 3, value, off ? look::low : locked ? colour::lock : _c.accent);
 			_p.text(_c.x + 44.0f / 3, _c.y + 14.0f / 3, _c.name, Px{12},
 				aim ? (m_assign ? soundColour(7) : soundColour(6)) : look::mid);
@@ -264,13 +263,51 @@ namespace elektron::drums
 		case Look::Name:
 			_p.text(_c.x, _c.y + Painter::capOf(Px{16}), sentence(text), Px{16}, look::ink, 600);
 			return;
+		case Look::Value:
+		{
+			// A tile's value (v25 valueCell): its name at 14 (in the LFO's colour where ASSIGN can aim it, red where
+			// the steps edited lock it, light red where they could), its number at 26, a word in capitals in lower case
+			// (not a note, a unit or 12 BIT); under it a gauge of its place in its range in the accent, from the middle
+			// for a value either side of zero
+			const float x = _c.x + v25(6);
+			const bool edit = lockEdit() && lockable(_c) && !off;
+			_p.textV25(x, _c.y + v25(18), _c.name, 14, locked ? colour::lock : aim ? look::violet
+				: edit ? colour::lockLight : off ? look::low : look::mid);
+			const bool word = !text.containsAnyOf("0123456789") && text == text.toUpperCase();
+			_p.textV25(x, _c.y + v25(46), word ? text.toLowerCase() : text, 26,
+				locked ? colour::lock : off ? look::low : look::ink);
+			if(_c.isList() || !_c.parameter)
+				return;
+			const float w = v25(104), y = _c.y + v25(54);	// a column of 116 less 12
+			const bool bipolar = _c.format == Format::Pan || _c.parameter->getNormalisableRange().start < 0;
+			const float from = bipolar ? 0.5f : 0.0f, a = std::min(from, value), b = std::max(from, value);
+			_p.rect(x, y, w, v25(2), juce::Colour(0xff1E1E1D));	// the gauge's ground
+			_p.rect(x + a * w, y, std::max(v25(2), (b - a) * w), v25(2), locked ? colour::lock : off ? look::low
+				: _c.accent);
+			return;
+		}
+		case Look::Choice:
+		case Look::Kind:
+		{
+			// A list on a tile's line: its name, then its word in lower case; a kind's word alone, in the accent
+			// (grey where it is off). Their text in the middle of their box
+			const float px = static_cast<float>(_c.px), base = _c.y + _c.h / 2 + v25Cap(px) / 2;
+			const auto word = text.toLowerCase();
+			if(_c.look == Look::Kind)
+			{
+				_p.textV25(_c.x, base, word, px, locked ? colour::lock : word == "off" ? look::low : _c.accent);
+				return;
+			}
+			_p.textV25(_c.x, base, _c.name, px, aim ? look::violet : off ? look::low : look::mid);
+			_p.textV25(_c.x + Painter::widthV25(_c.name, px) + choiceGap(px), base, word, px,
+				locked ? colour::lock : off ? look::low : look::ink, 600);
+			return;
+		}
 		case Look::Cell:
 		case Look::Plain:
 			break;
 		}
 		const bool edit = lockEdit() && lockable(_c) && !off;
-		// ASSIGN armed: the names its LFO can aim at in the LFO's hue
-		const bool aim = m_assign >= 0 && m_page == Page::Sound && lfoTargetOf(_c) != LfoTarget::None;
 		_p.text(_c.x, _c.y + 3.3f, _c.name, 3.2f, locked ? colour::lock : aim ? (m_assign ? hue::m : hue::y).c[0]
 			: edit ? colour::lockLight : off ? colour::dim : colour::mid);
 		_p.text(_c.x, _c.y + 10, text, valueCap(_p, text, _c.w), locked ? colour::lock : off ? colour::dim : colour::ink, 600);
@@ -320,7 +357,7 @@ namespace elektron::drums
 	bool Editor::redesigned() const
 	{
 		// The pages moved to the redesign (.scratch/lockstep-redesign), drawn on a black screen
-		return m_page == Page::Master || m_page == Page::Sound || m_page == Page::Seq || m_page == Page::Fx
+		return m_page == Page::Master || m_page == Page::Track || m_page == Page::Seq || m_page == Page::Fx
 			|| m_page == Page::Kits || m_page == Page::Browse;
 	}
 

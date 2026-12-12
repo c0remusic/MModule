@@ -21,7 +21,6 @@ namespace elektron::drums
 			Icon icon = Icon::Level;
 			juce::String section;		// the cell's section: what greys it
 			bool visible = true, off = false;
-			bool foot = false;			// a list in words at a detail's foot, not in its grid
 			juce::StringArray labels;
 			Cell::Format format = Cell::Format::Plain;
 			int shift = 0;
@@ -115,10 +114,11 @@ namespace elektron::drums
 		virtual int trackGrain(int _track) const = 0;
 		virtual vintage::SamplerPage samplerPage(int _track) const = 0;
 		virtual void chooseSample(int _slot) = 0;
-		// Sound's view shown (a section's detail at its page, or the rows' page), which also gives the voice's blocks
-		// the focus
-		virtual void showSoundSection(int _section, int _page) = 0;
-		virtual void showSoundRows(int _page) = 0;
+		// The Track page's view shown: a section's focus at its page, or the tiles
+		virtual void showFocus(int _section, int _page) = 0;
+		virtual void showTiles() = 0;
+		// Whether _track's voice sounds, the light of its pad
+		virtual bool sounding(int _track) const = 0;
 		// The LFO whose ASSIGN is armed, -1 for none (Editor::assigning); armed or disarmed
 		virtual int assigning() const = 0;
 		virtual void assign(int _lfo) = 0;
