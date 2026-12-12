@@ -72,18 +72,6 @@ namespace elektron::drums
 			return {vx(colX(_t.col)), vy(_t.y), v25(span(_t.cols)),
 				v25(TileHead + static_cast<float>(_t.lines) * ValueLine)};
 		}
-		// A section's colour is its family's, four in all (Family): the source, the shaping, the colour, the movement
-		juce::Colour familyColour(const int _section)
-		{
-			switch(_section)
-			{
-			case SVoice: case SLayer: return look::blue;
-			case SFilter: case SAmp: case SEq: return look::orange;
-			case SDrive: case SSends: return look::magenta;
-			default: return look::violet;
-			}
-		}
-
 		// A word on a tile's line: the box a Choice or a Kind cell takes for its text at _x, _baseline, _w mm wide at
 		// _px, its text in the middle of its height
 		juce::Rectangle<float> wordCell(const float _x, const float _baseline, const float _w, const float _px)
@@ -158,13 +146,6 @@ namespace elektron::drums
 		juce::String stepPageLabel(const int _page)
 		{
 			return juce::String(_page * 16 + 1) + "-" + juce::String(_page * 16 + 16);
-		}
-		// _text cut to _w mm at _px
-		juce::String fit(juce::String _text, const float _px, const float _w, const int _weight = 500)
-		{
-			while(_text.isNotEmpty() && Painter::widthV25(_text, _px, _weight) > _w)
-				_text = _text.dropLastCharacters(1);
-			return _text;
 		}
 
 		// Where the engine adds a machine's TUNE and its NOTE as one pitch, PITCH tunes it alone and TUNE is hidden
@@ -1113,25 +1094,10 @@ namespace elektron::drums
 			twice.click = [this]
 			{
 				const int t = track();
-				m_host.editPattern([t](Pattern& _p)
-				{
-					const int n = _p.trackLength[static_cast<size_t>(t)];
-					_p.copyStepsFrom(_p, t, 0, t, n, n);
-					_p.trackLength[static_cast<size_t>(t)] = 2 * n;
-				});
+				m_host.editPattern([t](Pattern& _p) { _p.doubleTrack(t); });
 			};
 			m_host.addHit(std::move(twice));
 		}
-
-		// Each value's section, for the marks of the steps that lock it: Machine 1-24 the voice's, whichever its
-		// machine shows
-		m_lockSection.clear();
-		for(int s = 0; s < Sections; ++s)
-			for(const auto& item : soundItems(s))
-				if(item.parameter)
-					m_lockSection[item.parameter->getParameterIndex()] = s;
-		for(int m = 1; m <= 24; ++m)
-			m_lockSection[trackParameter("m" + juce::String(m))->getParameterIndex()] = SVoice;
 
 		// The steps of the page shown: a press sets or clears the trig and a drag paints the same over the cells it
 		// crosses; the right button chooses the step for Locks, and a drag several, or releases them. Each repainted
@@ -1146,7 +1112,7 @@ namespace elektron::drums
 			{
 				const int n = m_host.stepPage() * 16 + i;
 				const bool lock = m_host.press().mods.isPopupMenu();
-				m_paint = {lock, lock ? m_host.lockSteps().count(n) == 0 : !m_host.pattern().step(track(), n).trig, i};
+				m_paint = {lock, lock ? !m_host.stepChosen(track(), n) : !m_host.pattern().step(track(), n).trig, i};
 				paintStep(n);
 			};
 			step.drag = [this](float, float)
@@ -1173,7 +1139,7 @@ namespace elektron::drums
 	{
 		if(m_paint.lock)
 		{
-			m_host.chooseLockStep(_step, m_paint.to);
+			m_host.chooseStep(track(), _step, m_paint.to);
 			return;
 		}
 		if(m_host.pattern().step(track(), _step).trig == m_paint.to)
@@ -1182,15 +1148,36 @@ namespace elektron::drums
 		m_host.editPattern([&](Pattern& _p) { _p.setTrig(track(), _step, m_paint.to, 127); });
 	}
 
+	int TrackPage::lockSection(const int _parameter) const
+	{
+		// Built at the first call, from the sections' values by their IDs' suffix, the same on every Track; a suffix
+		// no section lists (Machine 1-24 and a machine's own) the voice's
+		if(m_sections.empty())
+		{
+			std::map<juce::String, int> bySuffix;
+			for(int s = 0; s < Sections; ++s)
+				for(const auto& item : soundItems(s))
+					if(item.parameter)
+						bySuffix[item.parameter->getParameterID().fromFirstOccurrenceOf("_", false, false)] = s;
+			const auto& all = processor().getParameters();
+			m_sections.assign(all.size(), -1);
+			for(int i = 0; i < all.size(); ++i)
+			{
+				const auto* p = dynamic_cast<const juce::RangedAudioParameter*>(all[i]);
+				const auto id = p ? p->getParameterID() : juce::String();
+				if(!id.startsWithChar('t') || !id.containsChar('_'))
+					continue;
+				const auto s = bySuffix.find(id.fromFirstOccurrenceOf("_", false, false));
+				m_sections[static_cast<size_t>(i)] = static_cast<int8_t>(s != bySuffix.end() ? s->second : SVoice);
+			}
+		}
+		return _parameter >= 0 && _parameter < static_cast<int>(m_sections.size())
+			? m_sections[static_cast<size_t>(_parameter)] : -1;
+	}
+
 	uint32_t TrackPage::lockedSections(const int _step) const
 	{
-		const auto& p = m_host.pattern();
-		const auto* locks = p.locks(track(), _step);
-		uint32_t sections = 0;
-		for(int i = 0; locks && i < p.step(track(), _step).lockCount; ++i)
-			if(const auto s = m_lockSection.find(locks[i].parameter); s != m_lockSection.end())
-				sections |= 1u << s->second;
-		return sections;
+		return screen::lockedSections(m_host.pattern(), track(), _step, m_host);
 	}
 
 	void TrackPage::drawSteps(Painter& _p)
@@ -1238,7 +1225,7 @@ namespace elektron::drums
 				const auto r = b.reduced(v25(0.5f));
 				_p.frame(r.getX(), r.getY(), r.getWidth(), r.getHeight(), past ? OffRule : edge, v25(3), v25(1));
 			}
-			if(m_host.lockSteps().count(n))
+			if(m_host.stepChosen(t, n))
 				_p.rect(b.getX(), b.getY(), b.getWidth(), v25(4), colour::lock, v25(1.5f));
 			const auto sections = lockedSections(n);
 			for(int s = 0, k = 0; s < Sections; ++s)

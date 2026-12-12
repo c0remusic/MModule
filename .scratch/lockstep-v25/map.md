@@ -27,7 +27,7 @@ retirées ; chaque paramètre garde un contrôle ; garde-fou vert sans test saut
 - [01 Fenêtre sans plaques, barre du haut](issues/01-fenetre-barre-du-haut.md) — fait (plaques et assets retirés)
 - [02 Page Track : en-tête, tuiles, pads](issues/02-track-tuiles-pads.md) — fait (Sound devient Track ; bandes de Lock au 03)
 - [03 Page Track : rangée de pas](issues/03-track-pas.md) — fait (rangée de pas, choix au bouton droit, DOUBLE)
-- [04 Page Pattern : rangées des Tracks](issues/04-pattern-rangees.md) — après 03
+- [04 Page Pattern : rangées des Tracks](issues/04-pattern-rangees.md) — fait (rangées, STEP, pas choisis partagés)
 - [05 Page Pattern : liste et chaîne](issues/05-pattern-liste-chaine.md) — après 04
 - [06 Page Mix](issues/06-mix.md) — après 01
 - [07 Page Library](issues/07-library.md) — après 02

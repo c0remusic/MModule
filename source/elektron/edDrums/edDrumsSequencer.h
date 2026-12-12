@@ -128,6 +128,9 @@ namespace elektron::drums
 		// Locks, the Locks they replace dropped from the pool
 		void copyStepsFrom(const Pattern& _from, int _fromTrack, int _fromIndex, int _toTrack, int _toIndex,
 			int _count);
+		// _track's steps 1 to n copied over n+1 to 2n with their Locks and its length doubled, where 2n fits in
+		// SeqSteps; whether it did
+		bool doubleTrack(int _track);
 
 	private:
 		void compact();

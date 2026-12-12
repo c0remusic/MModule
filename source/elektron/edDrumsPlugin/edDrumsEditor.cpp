@@ -158,8 +158,9 @@ namespace elektron::drums
 		m_menu = false;
 		m_selector.open = false;
 		m_seq.shutMenu();
-		if(_page != Page::Track)
-			m_lockSteps.clear();
+		// The steps chosen are the Track and Pattern pages' alone
+		if(_page != Page::Track && _page != Page::Pattern)
+			m_chosen.clear();
 		if(_page != Page::Browse)
 		{
 			m_pickStep = -1;
@@ -175,7 +176,6 @@ namespace elektron::drums
 			return;
 		m_track = juce::jlimit(0, 15, _track);
 		m_processor.setShownTrack(m_track);
-		m_lockSteps.clear();
 		m_selector.open = false;
 		m_seq.trackChanged();
 		m_pickStep = -1;
@@ -343,8 +343,10 @@ namespace elektron::drums
 		// Every page's own state, a page going back to it as it was
 		for(const auto* p : m_pages)
 			key << p->key() << "/";
-		for(const int s : m_lockSteps)
-			key << s << ",";
+		uint64_t chosen = m_chosen.size();
+		for(const int s : m_chosen)
+			chosen = mix(chosen, static_cast<uint64_t>(s));
+		key << juce::String::toHexString(static_cast<juce::int64>(chosen)) << "/";
 		const auto& shown = m_keyChoices[static_cast<size_t>(m_track)];
 		// The Sampler's grain and, on CLEAN, its mode: its page's controls follow them (names::control)
 		{
@@ -502,7 +504,8 @@ namespace elektron::drums
 		for(size_t t = 0; t < m_activity.size(); ++t)
 			m_activity[t] = (live >> t) & 1 ? 1.0f : m_activity[t] * fall;
 
-		if(m_follow && m_lockSteps.empty())
+		// Steps chosen hold the page where they are: the Track shown's on the Track page, any on Pattern
+		if(m_follow && (m_page == Page::Pattern ? m_chosen.empty() : lockSteps().empty()))
 		{
 			const int step = m_processor.playingStep(m_track);
 			if(step >= 0)
@@ -570,7 +573,7 @@ namespace elektron::drums
 		switch(_word)
 		{
 		case 0: return Page::Track;
-		case 1: return Page::Seq;
+		case 1: return m_page == Page::Seq ? Page::Seq : Page::Pattern;
 		case 2: return m_page == Page::Fx ? Page::Fx : Page::Master;
 		default: return m_page == Page::Kits ? Page::Kits : Page::Browse;
 		}
@@ -581,7 +584,8 @@ namespace elektron::drums
 		switch(m_page)
 		{
 		case Page::Track: return 0;
-		case Page::Seq: return 1;
+		case Page::Seq:
+		case Page::Pattern: return 1;
 		case Page::Master:
 		case Page::Fx: return 2;
 		case Page::Kits:
@@ -693,9 +697,9 @@ namespace elektron::drums
 			hit.click = [this, page = page] { showPage(page); };
 			addHit(std::move(hit));
 		}
-		// The Track page takes the window under the bar whole, its pads in the Tracks' place (ticket 02 of
+		// The Track and Pattern pages take the window under the bar whole (tickets 02 and 04 of
 		// .scratch/lockstep-v25)
-		if(m_page == Page::Track)
+		if(m_page == Page::Track || m_page == Page::Pattern)
 		{
 			m_buildingUnit = false;
 			return;
@@ -746,12 +750,9 @@ namespace elektron::drums
 			strip.press = [this, k]
 			{
 				const int n = m_stepPage * 16 + k;
-				m_stripDragOn = m_lockSteps.count(n) == 0;
+				m_stripDragOn = !stepChosen(m_track, n);
 				m_stripFrom = k;
-				if(m_stripDragOn)
-					m_lockSteps.insert(n);
-				else
-					m_lockSteps.erase(n);
+				chooseStep(m_track, n, m_stripDragOn);
 				if(m_page != Page::Track || m_menu)
 				{
 					m_page = Page::Track;
@@ -763,11 +764,7 @@ namespace elektron::drums
 				const int q = juce::jlimit(0, 15, static_cast<int>((m_press.last.x - TrackX) / TrackPitch));
 				for(int j = std::min(q, m_stripFrom); j <= std::max(q, m_stripFrom); ++j)
 				{
-					const int n = m_stepPage * 16 + j;
-					if(m_stripDragOn)
-						m_lockSteps.insert(n);
-					else
-						m_lockSteps.erase(n);
+					chooseStep(m_track, m_stepPage * 16 + j, m_stripDragOn);
 				}
 			};
 			addHit(std::move(strip));
@@ -786,7 +783,7 @@ namespace elektron::drums
 				uint64_t h = mix(0, pattern().step(m_track, n).trig ? 1 : 0);
 				h = mix(h, m_processor.playingStep(m_track) == n ? 1 : 0);
 				h = mix(h, n < trackLength(m_track) ? 1 : 0);
-				h = mix(h, m_lockSteps.count(n));
+				h = mix(h, stepChosen(m_track, n) ? 1 : 0);
 				return mix(h, pattern().step(m_track, n).lockCount);
 			});
 		}
@@ -807,16 +804,26 @@ namespace elektron::drums
 	{
 		switch(wordOfPage())
 		{
+		case 1: return {{Page::Pattern, 0}, {Page::Seq, 1}};
 		case 2: return {{Page::Master, 0}, {Page::Fx, 1}};
 		case 3: return {{Page::Browse, 0}, {Page::Kits, 1}};
 		default: return {};
 		}
 	}
 
-	juce::Rectangle<float> Editor::sidePageBox(const int _i)
+	juce::Point<float> Editor::sidePagePlace(const int _i) const
 	{
-		return wordHitV25(SideX, SubBase + static_cast<float>(_i) * SubGap, Painter::widthV25("master", WordPx, 600),
-			WordPx);
+		// On the Pattern page, its head's line at the left, where ticket 05 puts the pattern played, until Seq goes
+		// (ticket 08); elsewhere the column under the bar
+		if(m_page == Page::Pattern)
+			return {v25(16 + 60 * static_cast<float>(_i)), v25(77)};
+		return {SideX, SubBase + static_cast<float>(_i) * SubGap};
+	}
+
+	juce::Rectangle<float> Editor::sidePageBox(const int _i) const
+	{
+		const auto at = sidePagePlace(_i);
+		return wordHitV25(at.x, at.y, Painter::widthV25("master", WordPx, 600), WordPx);
 	}
 
 	bool Editor::hostTempo() const
@@ -873,14 +880,15 @@ namespace elektron::drums
 		{
 			const bool on = page == m_page;
 			const auto name = juce::String(page == Page::Master ? "master" : page == Page::Fx ? "fx"
-				: page == Page::Browse ? "browse" : "kits");
-			const float base = SubBase + static_cast<float>(i) * SubGap;
-			_p.textV25(SideX, base, name, WordPx, on ? look::ink : look::mid, on ? 600 : 500);
+				: page == Page::Browse ? "browse" : page == Page::Pattern ? "rows" : page == Page::Seq ? "seq"
+				: "kits");
+			const auto at = sidePagePlace(i);
+			_p.textV25(at.x, at.y, name, WordPx, on ? look::ink : look::mid, on ? 600 : 500);
 			if(on)
-				_p.rect(SideX, base + v25(3), Painter::widthV25(name, WordPx, 600), v25(1), look::ink);
+				_p.rect(at.x, at.y + v25(3), Painter::widthV25(name, WordPx, 600), v25(1), look::ink);
 		}
-		// The Track page draws its own under the bar (buildHardware)
-		if(m_page == Page::Track)
+		// The Track and Pattern pages draw their own under the bar (buildHardware)
+		if(m_page == Page::Track || m_page == Page::Pattern)
 			return;
 		const int pages = (trackLength(m_track) + 15) / 16;
 		for(int pg = 0; pg < 5; ++pg)
@@ -923,7 +931,8 @@ namespace elektron::drums
 			if(n >= length)
 				_p.rect(key.getX(), key.getY(), key.getWidth(), key.getHeight(), juce::Colour(0x8c000000), 2.5f);
 			const auto strip = juce::Rectangle<float>(key.getX(), StripY + 1.5f, key.getWidth(), StripH - 3);
-			const auto lock = m_lockSteps.count(n) ? look::red : s.lockCount ? look::red.withAlpha(0.35f) : look::hair;
+			const auto lock = stepChosen(m_track, n) ? look::red
+				: s.lockCount ? look::red.withAlpha(0.35f) : look::hair;
 			_p.rect(strip.getX(), strip.getY(), strip.getWidth(), strip.getHeight(), lock, 1);
 		}
 	}
@@ -1001,9 +1010,10 @@ namespace elektron::drums
 			// frame)
 			p.rect(v25(16) - PageDX, BarBottom - PageDY, v25(1568), v25(2), colour::lock);
 			juce::StringArray steps;
-			for(const int s : m_lockSteps)
+			const auto chosen = lockSteps();
+			for(const int s : chosen)
 				steps.add(juce::String(s + 1));
-			const auto title = (m_lockSteps.size() > 1 ? "LOCK STEPS " : "LOCK STEP ") + steps.joinIntoString(", ");
+			const auto title = (chosen.size() > 1 ? "LOCK STEPS " : "LOCK STEP ") + steps.joinIntoString(", ");
 			p.textV25(v25(16 + 5 * 132) - PageDX, v25(77) - PageDY, title, 13, colour::lock, 600);
 		}
 		if(m_toastUntil > 0)
@@ -1075,9 +1085,9 @@ namespace elektron::drums
 				return;
 			}
 		}
-		if(!m_lockSteps.empty() && (found < 0 || !m_hits[static_cast<size_t>(found)].keepsLocks))
+		if(!m_chosen.empty() && (found < 0 || !m_hits[static_cast<size_t>(found)].keepsLocks))
 		{
-			m_lockSteps.clear();
+			m_chosen.clear();
 			repaint();
 		}
 		// A press disarms a lane's X; an X's press arms the line again (Press::armed)
@@ -1228,8 +1238,8 @@ namespace elektron::drums
 			}
 			else if(m_assign >= 0)
 				m_assign = -1;
-			else if(!m_lockSteps.empty())
-				m_lockSteps.clear();
+			else if(!m_chosen.empty())
+				m_chosen.clear();
 			else
 				return false;
 			pageChanged();
@@ -1251,6 +1261,17 @@ namespace elektron::drums
 			}
 			return;
 		}
+		// What takes the wheel under the pointer: a notch up or down
+		if(_wheel.deltaY != 0 && m_press.hit < 0)
+			if(const int under = hitAt(toMm(_e.position)); under >= 0 && m_hits[static_cast<size_t>(under)].wheel)
+			{
+				const auto wheel = m_hits[static_cast<size_t>(under)].wheel;
+				wheel(_wheel.deltaY > 0 ? 1 : -1);
+				if(layoutKey() != m_key)
+					layout();
+				repaint();
+				return;
+			}
 		// On the Track page a value under the pointer steps, a list by a word, a number by a 127th of its range, a
 		// notch one host gesture or a Lock of the steps in edit
 		if(m_page == Page::Track && _wheel.deltaY != 0 && m_press.hit < 0)
@@ -1485,7 +1506,7 @@ namespace elektron::drums
 		{
 			const auto index = static_cast<uint16_t>(p->getParameterIndex());
 			const float plain = p->convertFrom0to1(_normalised);
-			const std::set<int> steps = m_lockSteps;
+			const std::set<int> steps = lockSteps();
 			editPattern([&](Pattern& _p)
 			{
 				for(const int s : steps)
@@ -1531,7 +1552,7 @@ namespace elektron::drums
 	{
 		if(!lockEdit() || !lockable(_cell))
 			return false;
-		const int first = *m_lockSteps.begin();
+		const int first = *lockSteps().begin();
 		const auto& step = pattern().step(m_track, first);
 		const auto* locks = pattern().locks(m_track, first);
 		const auto index = static_cast<uint16_t>(_cell.parameter->getParameterIndex());
@@ -1547,7 +1568,7 @@ namespace elektron::drums
 	void Editor::removeLocks(const Cell& _cell)
 	{
 		const auto index = static_cast<uint16_t>(_cell.parameter->getParameterIndex());
-		const std::set<int> steps = m_lockSteps;
+		const std::set<int> steps = lockSteps();
 		editPattern([&](Pattern& _p)
 		{
 			for(const int s : steps)
@@ -1653,6 +1674,29 @@ namespace elektron::drums
 		if(m_page == Page::Seq)
 			m_seq.refreshLines();
 		repaint();
+	}
+
+	std::set<int> Editor::lockSteps() const
+	{
+		std::set<int> steps;
+		for(auto it = m_chosen.lower_bound(m_track * SeqSteps); it != m_chosen.end() && *it < (m_track + 1) * SeqSteps;
+			++it)
+			steps.insert(*it - m_track * SeqSteps);
+		return steps;
+	}
+
+	std::vector<std::pair<int, int>> Editor::chosenSteps() const
+	{
+		std::vector<std::pair<int, int>> steps;
+		for(const int s : m_chosen)
+			steps.emplace_back(s / SeqSteps, s % SeqSteps);
+		return steps;
+	}
+
+	void Editor::openTrack(const int _track)
+	{
+		showTrack(_track);
+		showPage(Page::Track);
 	}
 
 	void Editor::toggleTrig(const int _track, const int _step)

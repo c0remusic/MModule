@@ -6,6 +6,8 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include "edDrumsEditorPages.h"
+#include "edDrumsEditorPageHost.h"
+#include "edDrumsSequencer.h"
 
 // What the screen's pages share, for the files that draw them (edDrumsEditorScreen.cpp and a page's own file):
 // geometry and colours in the mockups' pixels. The editor's alone; nothing outside it includes this
@@ -78,6 +80,71 @@ namespace elektron::drums::screen
 		for(int i = 1; i < 16; ++i)
 			o.add("OUT " + juce::String(i));
 		return o;
+	}
+	// The 65 conditions of spec 7 as the sequencer has them: Always, 22 probabilities, the 8 states, the A:B cycles
+	struct ConditionList
+	{
+		std::vector<Condition> conditions;
+		juce::StringArray names;
+		ConditionList()
+		{
+			conditions.push_back({});
+			names.add("ALWAYS");
+			for(const int p : {99, 98, 96, 94, 91, 87, 81, 75, 67, 59, 50, 41, 33, 25, 19, 13, 9, 6, 4, 3, 1})
+			{
+				conditions.push_back({ConditionKind::Probability, static_cast<uint8_t>(p), 0});
+				names.add(juce::String(p) + " %");
+			}
+			const std::pair<ConditionKind, const char*> states[]{{ConditionKind::Fill, "FILL"},
+				{ConditionKind::NotFill, "NOT FILL"}, {ConditionKind::Pre, "PRE"},
+				{ConditionKind::NotPre, "NOT PRE"},
+				{ConditionKind::Nei, "NEI"}, {ConditionKind::NotNei, "NOT NEI"}, {ConditionKind::First, "1ST"},
+				{ConditionKind::NotFirst, "NOT 1ST"}};
+			for(const auto& s : states)
+			{
+				conditions.push_back({s.first, 0, 0});
+				names.add(s.second);
+			}
+			for(int b = 2; b <= 8; ++b)
+				for(int a = 1; a <= b; ++a)
+				{
+					conditions.push_back({ConditionKind::Ratio, static_cast<uint8_t>(a), static_cast<uint8_t>(b)});
+					names.add(juce::String(a) + ":" + juce::String(b));
+				}
+		}
+		int indexOf(const Condition& _c) const
+		{
+			for(size_t i = 0; i < conditions.size(); ++i)
+				if(conditions[i].kind == _c.kind && conditions[i].a == _c.a && conditions[i].b == _c.b)
+					return static_cast<int>(i);
+			return 0;
+		}
+	};
+	inline const ConditionList& conditionList()
+	{
+		static const ConditionList list;
+		return list;
+	}
+	// The sections whose values _track's step _step of _p locks, a bit each (1 << section), as _host places them
+	uint32_t lockedSections(const Pattern& _p, int _track, int _step, const PageHost& _host);
+	// _text cut to _w mm at _px (the v25 mockup's pixels)
+	inline juce::String fit(juce::String _text, const float _px, const float _w, const int _weight = 500)
+	{
+		while(_text.isNotEmpty() && ui::Painter::widthV25(_text, _px, _weight) > _w)
+			_text = _text.dropLastCharacters(1);
+		return _text;
+	}
+	// A section of the Track page's colour, its family's (v25's Family): the source (voice, layer), the shaping
+	// (filter, amp, EQ), the colour (drive, sends), the movement (the LFOs)
+	inline juce::Colour familyColour(const int _section)
+	{
+		switch(_section)
+		{
+		case 0: case 1: return ui::look::blue;
+		case 2: case 3: case 4: return ui::look::orange;
+		case 5: case 8: return ui::look::magenta;
+		default: return ui::look::violet;
+		}
 	}
 	// The four returns' colours, Delay, Reverb, Chorus, Phaser: each file its own, as ui::look's
 	static const juce::Colour ReturnColours[]{ui::look::blue, ui::look::green, ui::look::ink, ui::look::orange};

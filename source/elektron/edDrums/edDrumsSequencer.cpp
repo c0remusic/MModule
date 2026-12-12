@@ -151,6 +151,16 @@ namespace elektron::drums
 		compact();
 	}
 
+	bool Pattern::doubleTrack(const int _track)
+	{
+		const int n = trackLength[static_cast<size_t>(_track)];
+		if(2 * n > SeqSteps)
+			return false;
+		copyStepsFrom(*this, _track, 0, _track, n, n);
+		trackLength[static_cast<size_t>(_track)] = 2 * n;
+		return true;
+	}
+
 	void Pattern::copyStepsFrom(const Pattern& _from, const int _fromTrack, const int _fromIndex, const int _toTrack,
 		const int _toIndex, const int _count)
 	{

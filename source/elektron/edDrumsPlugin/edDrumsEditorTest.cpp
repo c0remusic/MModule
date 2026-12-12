@@ -1198,6 +1198,131 @@ namespace
 			"step 1 chosen and playing: its green line seen (" + juce::String(green) + " pixels)");
 	}
 
+	// Ticket 04 of .scratch/lockstep-v25: the Pattern page as the v25 mockup draws it (patternRows(), 1600 px wide):
+	// its steps and STEP's values at the mockup's places; a row's steps set, painted and chosen as the Track page's; the
+	// steps chosen on Pattern are those the Track page locks, and back; STEP writes every step chosen, their cells
+	// repainted; a Track's length and scale its own, the pattern's length AUTO the longest; a row's number shows its
+	// Track on the Track page, its name selects it
+	void patternRows(const juce::File& _folder)
+	{
+		Processor processor;
+		Editor editor(processor);
+		editor.showPage(Editor::Page::Pattern);
+		editor.tick();
+		const auto& page = editor.patternPage();
+		const auto pattern = [&]() -> const Pattern&
+		{
+			return processor.sequencer().pattern(processor.currentPattern());
+		};
+		const auto edit = [&](const std::function<void(Pattern&)>& _edit)
+		{
+			processor.editSequencer([&](Sequencer& _s) { _edit(_s.editPattern(_s.currentPattern())); });
+		};
+		const float s = static_cast<float>(editor.getWidth()) / 1600;
+		const auto at = [&](const juce::Rectangle<int> _r, const float _x, const float _y, const float _w,
+			const float _h)
+		{
+			const auto near = [&](const int _a, const float _b)
+			{
+				return std::abs(static_cast<float>(_a) - _b * s) <= 2;
+			};
+			return near(_r.getX(), _x) && near(_r.getY(), _y) && near(_r.getWidth(), _w) && near(_r.getHeight(), _h);
+		};
+		// The rows: a step PW wide every PW + 6 from the second column (148), 26 high every 32 from 136; STEP's values
+		// a column each from 712, their box 6 px out
+		const float pw = (10 * 116.0f + 9 * 16 - 15 * 6) / 16;
+		const auto col = [](const int _i) { return 16 + 132.0f * static_cast<float>(_i); };
+		bool placed = true;
+		for(const auto& [t, i] : std::vector<std::pair<int, int>>{{0, 0}, {7, 9}, {15, 15}})
+			placed = placed && at(page.stepArea(t, i), 148 + static_cast<float>(i) * (pw + 6),
+				136 + 32 * static_cast<float>(t), pw, 26);
+		check(placed, "the rows' steps at the mockup's places: Track 1's first " + page.stepArea(0, 0).toString()
+			+ ", Track 16's last " + page.stepArea(15, 15).toString());
+
+		edit([](Pattern& _p) { _p.clear(); });
+		const auto trig = [&](const int _t, const int _n) { return pattern().step(_t, _n).trig; };
+		click(editor, page.stepArea(3, 0).getCentre());
+		const auto from = page.stepArea(3, 2).getCentre();
+		drag(editor, from, page.stepArea(3, 5).getCentre() - from);
+		check(trig(3, 0) && !trig(3, 1) && trig(3, 2) && trig(3, 5) && !trig(3, 6) && !trig(2, 3),
+			"Track 4's row: a press sets step 1, a drag paints 3 to 6, no other row touched");
+
+		// Chosen on Pattern, the Track page locks them; chosen there, Pattern shows them
+		const auto right = page.stepArea(1, 2).getCentre();
+		drag(editor, right, page.stepArea(1, 4).getCentre() - right, juce::ModifierKeys::rightButtonModifier);
+		const auto other = page.stepArea(3, 2).getCentre();
+		editor.mouseDown(mouse(editor, other, other, 1, juce::ModifierKeys::rightButtonModifier));
+		editor.mouseUp(mouse(editor, other, other, 1, juce::ModifierKeys::rightButtonModifier));
+		const auto chosen = editor.chosenSteps();
+		check(chosen == std::vector<std::pair<int, int>>{{1, 2}, {1, 3}, {1, 4}, {3, 2}}, "the right button chooses "
+			"Track 2's steps 3 to 5 and Track 4's step 3 (" + juce::String(static_cast<int>(chosen.size())) + ")");
+		editor.tick();
+		snapshot(editor, _folder.getChildFile("pattern-rows.png"));
+		click(editor, page.numberArea(1).getCentre());
+		const bool opened = editor.page() == Editor::Page::Track && editor.track() == 1;
+		check(opened && editor.lockSteps() == std::set<int>{2, 3, 4}, "Track 2's number opens it on the Track page, "
+			"which locks its steps chosen on Pattern (" + juce::String(static_cast<int>(editor.lockSteps().size())) + ")");
+		auto* freq = processor.parameter("t02_flt_freq");
+		const auto index = static_cast<uint16_t>(freq->getParameterIndex());
+		const auto box = editor.cellArea("t02_flt_freq").getCentre();
+		drag(editor, box, {0, -60});
+		check(lockAt(pattern(), 1, 2, index) && lockAt(pattern(), 1, 4, index) && !lockAt(pattern(), 3, 2, index),
+			"CUTOFF dragged on Track 2: Locks on its steps chosen, none on Track 4's");
+		const auto eight = editor.trackPage().stepArea(7).getCentre();
+		editor.mouseDown(mouse(editor, eight, eight, 1, juce::ModifierKeys::rightButtonModifier));
+		editor.mouseUp(mouse(editor, eight, eight, 1, juce::ModifierKeys::rightButtonModifier));
+		editor.showPage(Editor::Page::Pattern);
+		editor.tick();
+		check(editor.stepChosen(1, 7) && editor.stepChosen(3, 2), "step 8 chosen on the Track page shows on Pattern, "
+			"Track 4's still chosen");
+
+		// STEP writes every step chosen, and their cells repaint
+		edit([](Pattern& _p) { _p.setTrig(3, 2, true, 100); });
+		editor.tick();
+		drag(editor, page.stepValueArea(0).getCentre(), {0, -40});
+		const int velocity = pattern().step(1, 2).velocity;
+		bool same = velocity > 100;
+		for(const auto& [t, n] : editor.chosenSteps())
+			same = same && pattern().step(t, n).velocity == velocity;
+		juce::MouseWheelDetails wheel{};
+		wheel.deltaY = 1.0f;
+		editor.mouseWheelMove(mouse(editor, page.stepValueArea(4).getCentre(), page.stepValueArea(4).getCentre()),
+			wheel);
+		click(editor, page.stepValueArea(8).getCentre());
+		editor.tick();
+		const bool marked = editor.repaintedPixels().intersectsRectangle(page.stepArea(3, 2));
+		check(same && pattern().step(3, 2).ratchets == 2 && pattern().step(1, 7).ratchets == 2
+			&& pattern().step(3, 2).accent && pattern().step(1, 3).accent && marked && editor.stepChosen(1, 7),
+			"STEP: velocity dragged to " + juce::String(velocity) + " on every step chosen, the wheel's notch 2 "
+			"ratchets, ACCENT on, Track 4's trig repainted with its marks, the steps still chosen");
+		doubleClick(editor, page.stepValueArea(4).getCentre());
+		check(pattern().step(1, 2).ratchets == 1, "a double-click gives RATCHETS a new step's value");
+		editor.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+		check(editor.chosenSteps().empty(), "Escape empties the steps chosen");
+
+		// Each Track's length and scale; the pattern's length AUTO the longest, a click fixes it
+		const auto len = page.lengthArea(2).getCentre();
+		drag(editor, len, {0, juce::roundToInt(4 * 8 * s)});	// down four units of 8 px
+		click(editor, page.scaleArea(2).getCentre());
+		edit([](Pattern& _p)
+		{
+			_p.trackLength[5] = 32;
+			_p.masterLength = Pattern::AutoLength;
+		});
+		editor.tick();
+		const bool polymetric = pattern().trackLength[2] == 12
+			&& pattern().trackScale[2] == StepScale::OneAndHalf && pattern().length() == 32
+			&& pattern().masterLength == Pattern::AutoLength;
+		click(editor, page.patternLengthArea().getCentre());
+		check(polymetric && pattern().masterLength == 32, "Track 3's length dragged to "
+			+ juce::String(pattern().trackLength[2]) + ", its scale 1.5x; the pattern's AUTO length the longest, 32; "
+			"a click fixes it at 32");
+
+		// A row's name selects its Track, staying on Pattern
+		click(editor, page.nameArea(6).getCentre());
+		check(editor.track() == 6 && editor.page() == Editor::Page::Pattern, "Track 7's name selects it");
+	}
+
 	// Ticket 23, LIVE: a click on Seq's LIVE turns it on; with the host's transport playing, a cell dragged on Sound is a
 	// Lock of the step playing, the parameter moving too; a second click turns it off
 	void liveGestures()
@@ -1766,14 +1891,18 @@ namespace
 			editor.tick();
 			const bool kits = editor.page() == Editor::Page::Kits;
 			press(Editor::Bar::Pattern);
-			const bool seq = editor.page() == Editor::Page::Seq;
+			const bool rows = editor.page() == Editor::Page::Pattern;
+			click(editor, editor.sidePageArea(1).getCentre());
+			editor.tick();
+			const bool seq = rows && editor.page() == Editor::Page::Seq;
 			press(Editor::Bar::Track);
 			const bool sound = editor.page() == Editor::Page::Track;
 			press(Editor::Bar::Menu);
 			const bool menu = !editor.cellArea("oversampling").isEmpty();
 			press(Editor::Bar::Menu);
 			check(master && fx && staysFx && browse && kits && seq && sound && menu && editor.cellArea("oversampling")
-				.isEmpty(), "mix opens Master, FX beside it; library Browse, Kits beside it; pattern Seq; track Sound;"
+				.isEmpty(), "mix opens Master, FX beside it; library Browse, Kits beside it; pattern Pattern, Seq beside "
+				"it; track Track;"
 				" the menu its panel, again shut (" + juce::String(int(master)) + juce::String(int(fx))
 				+ juce::String(int(staysFx)) + juce::String(int(browse)) + juce::String(int(kits))
 				+ juce::String(int(seq)) + juce::String(int(sound)) + juce::String(int(menu)) + ")");
@@ -2073,6 +2202,7 @@ namespace
 		patternLengthAuto();
 		trackTiles(_folder);
 		trackSteps(_folder);
+		patternRows(_folder);
 
 		using S = Processor::Section;
 		trackCoverage(editor, processor, 0, "Track page, Track 1");
@@ -3772,7 +3902,7 @@ namespace
 		}
 		// A frame with nothing new repaints nothing, on every page; the CPU's readout is what processBlock measured
 		for(const auto page : {Editor::Page::Track, Editor::Page::Seq, Editor::Page::Master, Editor::Page::Fx,
-			Editor::Page::Kits, Editor::Page::Browse})
+			Editor::Page::Kits, Editor::Page::Browse, Editor::Page::Pattern})
 		{
 			editor.showPage(page);
 			editor.tick();

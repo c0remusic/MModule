@@ -139,6 +139,16 @@ namespace elektron::drums
 				Align::Centre);
 	}
 
+	uint32_t screen::lockedSections(const Pattern& _p, const int _track, const int _step, const PageHost& _host)
+	{
+		const auto* locks = _p.locks(_track, _step);
+		uint32_t sections = 0;
+		for(int i = 0; locks && i < _p.step(_track, _step).lockCount; ++i)
+			if(const int s = _host.lockSection(locks[i].parameter); s >= 0)
+				sections |= 1u << s;
+		return sections;
+	}
+
 	void Editor::drawCell(Painter& _p, const Cell& _c)
 	{
 		if(!_c.visible)

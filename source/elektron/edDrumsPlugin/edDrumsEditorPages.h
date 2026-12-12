@@ -282,6 +282,7 @@ namespace elektron::drums::ui
 		std::function<void(float, float)> drag;		// a free drag, its last move in mm
 		std::function<void()> end;					// after a drag
 		std::function<void()> hover;				// on each move of the pointer over it, no button held
+		std::function<void(int)> wheel;				// a notch of the wheel over it, 1 up, -1 down
 		juce::MouseCursor::StandardCursorType cursor = juce::MouseCursor::PointingHandCursor;
 		bool keepsLocks = false;					// a press here leaves the lock edit as it is
 		bool right = false;							// the right button presses it too (Press::mods says which)

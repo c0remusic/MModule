@@ -260,50 +260,6 @@ namespace elektron::drums
 			return list;
 		}
 
-		// The 65 conditions of spec 7 as the sequencer has them: Always, 22 probabilities, the 8 states, the A:B cycles
-		struct ConditionList
-		{
-			std::vector<Condition> conditions;
-			juce::StringArray names;
-			ConditionList()
-			{
-				conditions.push_back({});
-				names.add("ALWAYS");
-				for(const int p : {99, 98, 96, 94, 91, 87, 81, 75, 67, 59, 50, 41, 33, 25, 19, 13, 9, 6, 4, 3, 1})
-				{
-					conditions.push_back({ConditionKind::Probability, static_cast<uint8_t>(p), 0});
-					names.add(juce::String(p) + " %");
-				}
-				const std::pair<ConditionKind, const char*> states[]{{ConditionKind::Fill, "FILL"},
-					{ConditionKind::NotFill, "NOT FILL"}, {ConditionKind::Pre, "PRE"},
-					{ConditionKind::NotPre, "NOT PRE"},
-					{ConditionKind::Nei, "NEI"}, {ConditionKind::NotNei, "NOT NEI"}, {ConditionKind::First, "1ST"},
-					{ConditionKind::NotFirst, "NOT 1ST"}};
-				for(const auto& s : states)
-				{
-					conditions.push_back({s.first, 0, 0});
-					names.add(s.second);
-				}
-				for(int b = 2; b <= 8; ++b)
-					for(int a = 1; a <= b; ++a)
-					{
-						conditions.push_back({ConditionKind::Ratio, static_cast<uint8_t>(a), static_cast<uint8_t>(b)});
-						names.add(juce::String(a) + ":" + juce::String(b));
-					}
-			}
-			int indexOf(const Condition& _c) const
-			{
-				for(size_t i = 0; i < conditions.size(); ++i)
-					if(conditions[i].kind == _c.kind && conditions[i].a == _c.a && conditions[i].b == _c.b)
-						return static_cast<int>(i);
-				return 0;
-			}
-		};
-		const ConditionList& conditionList()
-		{
-			static const ConditionList list;
-			return list;
-		}
 
 		// The Lock of parameter _parameter on _track's step _step, nullptr for none (Pattern::setLock keeps one a
 		// parameter)

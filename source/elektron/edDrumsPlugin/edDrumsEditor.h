@@ -11,6 +11,7 @@
 #include "edDrumsEditorKits.h"
 #include "edDrumsEditorMaster.h"
 #include "edDrumsEditorSeq.h"
+#include "edDrumsEditorPattern.h"
 #include "edDrumsEditorTrack.h"
 #include "edDrumsEditorPages.h"
 #include "edDrumsProcessor.h"
@@ -38,7 +39,7 @@ namespace elektron::drums
 	class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, PageHost
 	{
 	public:
-		enum class Page { Track, Seq, Master, Fx, Kits, Browse };
+		enum class Page { Track, Seq, Master, Fx, Kits, Browse, Pattern };
 		// Concept B's unit at 3 px/mm, and at 2 for the smaller window
 		static constexpr int Width = 1920, Height = 1008, SmallWidth = 1280, SmallHeight = 672;
 
@@ -65,6 +66,7 @@ namespace elektron::drums
 		void showFocus(int _section, int _page = 0) override;
 		void showTiles() override;
 		const TrackPage& trackPage() const { return m_trackPage; }
+		const PatternPage& patternPage() const { return m_pattern; }
 		// FX's views (ticket 05 of .scratch/lockstep-redesign): -1 the four send effects' rows, else effect _effect's
 		// detail (0 delay, 1 reverb, 2 chorus, 3 phaser) at its page of eight
 		void showFx(int _effect, int _page = 0);
@@ -76,10 +78,16 @@ namespace elektron::drums
 		int assigning() const override { return m_assign; }
 		// Whether Track _track's voice sounds: its pad's light, its PLAY
 		bool sounding(const int _track) const override { return m_activity[static_cast<size_t>(_track)] > 0.5f; }
-		// The steps' page shown (0-3); the steps of the Track shown whose Locks a value turned writes
+		// The steps' page shown (0-3); the steps chosen of the Track shown, whose Locks a value turned writes
 		int stepPage() const override { return m_stepPage; }
 		void showStepPage(int _page) override { m_stepPage = _page; }
-		const std::set<int>& lockSteps() const override { return m_lockSteps; }
+		std::set<int> lockSteps() const;
+		bool stepChosen(const int _track, const int _step) const override
+		{
+			return m_chosen.count(_track * SeqSteps + _step) != 0;
+		}
+		// The steps chosen on every Track, as (Track, step)
+		std::vector<std::pair<int, int>> chosenSteps() const override;
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
 		// key's area in pixels; a step page's word (0 for 1-16, 4 FOLLOW)
@@ -226,13 +234,15 @@ namespace elektron::drums
 		const ui::Press& press() const override { return m_press; }
 		bool following() const override { return m_follow; }
 		void follow(bool _on) override { m_follow = _on; }
-		void chooseLockStep(const int _step, const bool _on) override
+		void chooseStep(const int _track, const int _step, const bool _on) override
 		{
 			if(_on)
-				m_lockSteps.insert(_step);
+				m_chosen.insert(_track * SeqSteps + _step);
 			else
-				m_lockSteps.erase(_step);
+				m_chosen.erase(_track * SeqSteps + _step);
 		}
+		int lockSection(const int _parameter) const override { return m_trackPage.lockSection(_parameter); }
+		void openTrack(int _track) override;
 		void exportPatternMidi(int _pattern) override;
 		void dragFileOut(const juce::File& _file) override
 		{
@@ -252,7 +262,9 @@ namespace elektron::drums
 		Page pageOfWord(int _word) const;
 		int wordOfPage() const;
 		std::vector<std::pair<Page, int>> sidePages() const;
-		static juce::Rectangle<float> sidePageBox(int _i);
+		// An old page's word under the word shown: its place (x, baseline, in the unit's mm), its box
+		juce::Point<float> sidePagePlace(int _i) const;
+		juce::Rectangle<float> sidePageBox(int _i) const;
 		static juce::Rectangle<float> stepPageBox(int _page);
 		juce::Rectangle<float> barBox(Bar _item) const;
 		// HOST lit ("tempo_host"); the tempo the bar shows, the host's played then, else "tempo"
@@ -322,7 +334,11 @@ namespace elektron::drums
 		void wakeMaster(const juce::RangedAudioParameter& _p) override;
 		bool lockOf(const ui::Cell& _cell, float& _normalised) const;
 		void removeLocks(const ui::Cell& _cell);
-		bool lockEdit() const { return !m_lockSteps.empty() && m_page == Page::Track; }
+		bool lockEdit() const
+		{
+			const auto first = m_chosen.lower_bound(m_track * SeqSteps);
+			return m_page == Page::Track && first != m_chosen.end() && *first < (m_track + 1) * SeqSteps;
+		}
 		juce::String machineName(int _track) const override;
 		// What Seq names a Track's parameter: its name after "T01 ", Machine 1-24 as the Track's machine names them
 		juce::String lockName(const juce::RangedAudioParameter& _parameter) const override;
@@ -396,7 +412,7 @@ namespace elektron::drums
 		juce::String m_focus = "f";
 		int m_stepPage = 0;
 		bool m_follow = false;
-		std::set<int> m_lockSteps;			// the steps of the Track shown whose Locks a cell writes
+		std::set<int> m_chosen;				// the steps chosen, Track * SeqSteps + step (stepChosen)
 		int m_pickStep = -1;				// pickStep()
 		int m_pickPattern = 0;				// ... its pattern
 		int m_pickLine = SampleLock;		// ... and its lane
@@ -412,8 +428,10 @@ namespace elektron::drums
 		bool m_toastError = false;
 		MasterPage m_master{*this};
 		SeqPage m_seq{*this};
-		// The six in Page's order: the one shown is m_pages[m_page]
-		const std::array<ScreenPage*, 6> m_pages{&m_trackPage, &m_seq, &m_master, &m_fx, &m_kits, &m_browse};
+		// The seven in Page's order: the one shown is m_pages[m_page]
+		PatternPage m_pattern{*this};
+		const std::array<ScreenPage*, 7> m_pages{&m_trackPage, &m_seq, &m_master, &m_fx, &m_kits, &m_browse,
+			&m_pattern};
 		Selector m_selector;
 		ui::Press m_press;
 		juce::String m_key;

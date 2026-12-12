@@ -55,6 +55,9 @@ namespace elektron::drums
 		juce::Rectangle<int> stepArea(int _i) const;
 		juce::Rectangle<int> stepPageArea(int _page) const;
 		juce::Rectangle<int> doubleArea() const;
+		// The section a Track's parameter (by its index) is a value of on this page, -1 for no Track's: what a step
+		// that locks it marks, here and on the Pattern page
+		int lockSection(int _parameter) const;
 		juce::Rectangle<int> valueSlotArea(int _section, int _slot, int _drive = 0) const;
 		// The focus' page dot _page; the Sampler's GRAIN word _i (0 12-BIT, 1 VINTAGE, 2 CLEAN) in its foot
 		juce::Rectangle<int> machinePageArea(int _page) const;
@@ -131,7 +134,7 @@ namespace elektron::drums
 			int last = -1;
 		};
 		StepPaint m_paint;
-		std::map<int, int> m_lockSection;	// a parameter's index to the section it is a value of
+		mutable std::vector<int8_t> m_sections;	// lockSection's, by parameter index
 		// What build lays out that draw writes as it is: words, rules
 		struct Text
 		{

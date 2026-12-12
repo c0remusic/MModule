@@ -2,6 +2,8 @@
 
 #include <functional>
 #include <set>
+#include <utility>
+#include <vector>
 
 #include "edDrumsEditorPages.h"
 #include "edDrumsSampleLibrary.h"
@@ -96,10 +98,16 @@ namespace elektron::drums
 		virtual void showStepPage(int _page) = 0;
 		virtual bool following() const = 0;
 		virtual void follow(bool _on) = 0;
-		// The steps of the Track shown whose Locks a value turned writes (the Track page's steps framed red); one of
-		// them chosen or released
-		virtual const std::set<int>& lockSteps() const = 0;
-		virtual void chooseLockStep(int _step, bool _on) = 0;
+		// The steps chosen (GLOSSARY.md's pas choisis), one set for every page: the Track page locks its Track's share,
+		// the Pattern page's STEP sets them all. Whether _track's step _step is one; one chosen or released
+		virtual bool stepChosen(int _track, int _step) const = 0;
+		virtual void chooseStep(int _track, int _step, bool _on) = 0;
+		// Every step chosen, as (Track, step), in order
+		virtual std::vector<std::pair<int, int>> chosenSteps() const = 0;
+		// The section of the Track page a Track's parameter (by index) is a value of, -1 for none (TrackPage)
+		virtual int lockSection(int _parameter) const = 0;
+		// Track _track shown on the Track page
+		virtual void openTrack(int _track) = 0;
 		virtual void exportPatternMidi(int _pattern) = 0;
 		// Drags _file out of the window, to the host or the desktop
 		virtual void dragFileOut(const juce::File& _file) = 0;
