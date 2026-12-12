@@ -146,6 +146,19 @@ namespace elektron::drums
 		{
 			return {vx(M + static_cast<float>(_track) * (StepW + 8)), vy(PadY), v25(StepW), v25(PadH)};
 		}
+		// The steps of the page shown, in the pads' columns (render()'s stepX): a cell of 28 at 700; the band of their
+		// numbers, 16 high, as far from the steps as from the pads (the mockup's at 732 sat 4 from the steps, 12 from
+		// the pads); the head's steps' pages and length on its line
+		constexpr float StepsY = 700, StepH = 28, StepsHeadBase = 77, NumberH = 16;
+		constexpr float NumbersY = StepsY + StepH + (PadY - StepsY - StepH - NumberH) / 2;
+		juce::Rectangle<float> stepBox(const int _i)
+		{
+			return {vx(M + static_cast<float>(_i) * (StepW + 8)), vy(StepsY), v25(StepW), v25(StepH)};
+		}
+		juce::String stepPageLabel(const int _page)
+		{
+			return juce::String(_page * 16 + 1) + "-" + juce::String(_page * 16 + 16);
+		}
 		// _text cut to _w mm at _px
 		juce::String fit(juce::String _text, const float _px, const float _w, const int _weight = 500)
 		{
@@ -378,6 +391,21 @@ namespace elektron::drums
 		return m_host.toPx(padBox(juce::jlimit(0, 15, _track)));
 	}
 
+	juce::Rectangle<int> TrackPage::stepArea(const int _i) const
+	{
+		return m_host.toPx(stepBox(juce::jlimit(0, 15, _i)));
+	}
+
+	juce::Rectangle<int> TrackPage::stepPageArea(const int _page) const
+	{
+		return m_host.toPx(m_stepPages[static_cast<size_t>(juce::jlimit(0, 3, _page))]);
+	}
+
+	juce::Rectangle<int> TrackPage::doubleArea() const
+	{
+		return m_host.toPx(m_double);
+	}
+
 	juce::Rectangle<int> TrackPage::valueSlotArea(const int _section, const int _slot, const int _drive) const
 	{
 		return m_host.toPx(slotBox(tileOf(_section, _drive), _slot));
@@ -465,10 +493,11 @@ namespace elektron::drums
 
 	juce::String TrackPage::contentKey() const
 	{
-		// A stage turned off or on hides or shows its tile's values
+		// A stage turned off or on hides or shows its tile's values; the length moves DOUBLE
 		juce::String key;
 		for(const auto& t : Tiles)
 			key << (tileOff(t.section, t.drive) ? 1 : 0);
+		key << "/" << trackLength();
 		return key;
 	}
 
@@ -532,6 +561,7 @@ namespace elektron::drums
 			buildFocus();
 		else
 			buildTiles();
+		buildSteps();
 		buildPads();
 	}
 
@@ -1044,6 +1074,182 @@ namespace elektron::drums
 		}
 	}
 
+	int TrackPage::trackLength() const
+	{
+		return m_host.pattern().trackLength[static_cast<size_t>(track())];
+	}
+
+	void TrackPage::buildSteps()
+	{
+		// The head: the pages of 16 steps, a click showing one, and lengthening the Track to its end where it is past
+		// the length; DOUBLE, the steps played again after themselves with all they hold, up to 64
+		float x = vx(colX(7)) + Painter::widthV25("steps", 13, 500) + v25(12);
+		for(int pg = 0; pg < 4; ++pg)
+		{
+			const float w = Painter::widthV25(stepPageLabel(pg), 13, 600);
+			m_stepPages[static_cast<size_t>(pg)] = wordHitV25(x, vy(StepsHeadBase), w, 13);
+			Hit page;
+			page.r = m_stepPages[static_cast<size_t>(pg)];
+			page.click = [this, pg]
+			{
+				if(pg * 16 >= trackLength())
+					m_host.editPattern([&](Pattern& _p)
+					{
+						_p.trackLength[static_cast<size_t>(track())] = pg * 16 + 16;
+					});
+				m_host.showStepPage(pg);
+				m_host.follow(false);
+			};
+			m_host.addHit(std::move(page));
+			x += w + v25(14);
+		}
+		const int length = trackLength();
+		m_double = wordHitV25(vx(colX(10) + 86) + Painter::widthV25(juce::String(length), 13, 600) + v25(12),
+			vy(StepsHeadBase), Painter::widthV25("double", 13, 600), 13);
+		if(length * 2 <= SeqSteps)
+		{
+			Hit twice;
+			twice.r = m_double;
+			twice.click = [this]
+			{
+				const int t = track();
+				m_host.editPattern([t](Pattern& _p)
+				{
+					const int n = _p.trackLength[static_cast<size_t>(t)];
+					_p.copyStepsFrom(_p, t, 0, t, n, n);
+					_p.trackLength[static_cast<size_t>(t)] = 2 * n;
+				});
+			};
+			m_host.addHit(std::move(twice));
+		}
+
+		// Each value's section, for the marks of the steps that lock it: Machine 1-24 the voice's, whichever its
+		// machine shows
+		m_lockSection.clear();
+		for(int s = 0; s < Sections; ++s)
+			for(const auto& item : soundItems(s))
+				if(item.parameter)
+					m_lockSection[item.parameter->getParameterIndex()] = s;
+		for(int m = 1; m <= 24; ++m)
+			m_lockSection[trackParameter("m" + juce::String(m))->getParameterIndex()] = SVoice;
+
+		// The steps of the page shown: a press sets or clears the trig and a drag paints the same over the cells it
+		// crosses; the right button chooses the step for Locks, and a drag several, or releases them. Each repainted
+		// when what it shows changes: its trig, the length, chosen, playing, the sections it locks
+		for(int i = 0; i < 16; ++i)
+		{
+			Hit step;
+			step.r = stepBox(i);
+			step.keepsLocks = true;
+			step.right = true;
+			step.press = [this, i]
+			{
+				const int n = m_host.stepPage() * 16 + i;
+				const bool lock = m_host.press().mods.isPopupMenu();
+				m_paint = {lock, lock ? m_host.lockSteps().count(n) == 0 : !m_host.pattern().step(track(), n).trig, i};
+				paintStep(n);
+			};
+			step.drag = [this](float, float)
+			{
+				const float x0 = vx(M), pitch = v25(StepW + 8);
+				const int q = juce::jlimit(0, 15, static_cast<int>((m_host.press().last.x - x0) / pitch));
+				for(int j = std::min(q, m_paint.last); j <= std::max(q, m_paint.last); ++j)
+					paintStep(m_host.stepPage() * 16 + j);
+				m_paint.last = q;
+			};
+			m_host.addHit(std::move(step));
+			// (The steps chosen and the length are the layout's: a change of either lays out again)
+			m_host.watch(stepBox(i).expanded(v25(4)), [this, i]
+			{
+				const int n = m_host.stepPage() * 16 + i, t = track();
+				uint64_t h = mix(0, m_host.pattern().step(t, n).trig ? 1 : 0);
+				h = mix(h, processor().playingStep(t) == n ? 1 : 0);
+				return mix(h, lockedSections(n));
+			});
+		}
+	}
+
+	void TrackPage::paintStep(const int _step)
+	{
+		if(m_paint.lock)
+		{
+			m_host.chooseLockStep(_step, m_paint.to);
+			return;
+		}
+		if(m_host.pattern().step(track(), _step).trig == m_paint.to)
+			return;
+		// A trig set has the highest velocity, as Editor::toggleTrig sets it
+		m_host.editPattern([&](Pattern& _p) { _p.setTrig(track(), _step, m_paint.to, 127); });
+	}
+
+	uint32_t TrackPage::lockedSections(const int _step) const
+	{
+		const auto& p = m_host.pattern();
+		const auto* locks = p.locks(track(), _step);
+		uint32_t sections = 0;
+		for(int i = 0; locks && i < p.step(track(), _step).lockCount; ++i)
+			if(const auto s = m_lockSection.find(locks[i].parameter); s != m_lockSection.end())
+				sections |= 1u << s->second;
+		return sections;
+	}
+
+	void TrackPage::drawSteps(Painter& _p)
+	{
+		// The head: STEPS and its pages, the one shown underlined, those past the length dim; the length; DOUBLE,
+		// dim where the steps would pass 64
+		const int length = trackLength(), shown = m_host.stepPage();
+		_p.textV25(vx(colX(7)), vy(StepsHeadBase), "steps", 13, look::mid);
+		for(int pg = 0; pg < 4; ++pg)
+		{
+			const auto label = stepPageLabel(pg);
+			const bool on = pg == shown, used = pg * 16 < length;
+			const float x = m_stepPages[static_cast<size_t>(pg)].getX();
+			_p.textV25(x, vy(StepsHeadBase), label, 13, on || used ? look::ink : look::low, on ? 600 : 500);
+			if(on)
+				_p.rect(x, vy(StepsHeadBase + 3), Painter::widthV25(label, 13, 600), v25(1), look::ink);
+		}
+		_p.textV25(vx(colX(10) + 40), vy(StepsHeadBase), "length", 13, look::mid);
+		_p.textV25(vx(colX(10) + 86), vy(StepsHeadBase), juce::String(length), 13, look::ink, 600);
+		_p.textV25(m_double.getX(), vy(StepsHeadBase), "double", 13, length * 2 <= SeqSteps ? look::mid : look::low,
+			600);
+
+		// The steps: a trig filled, an empty step outlined, past the length dim; chosen for Locks a red bar across its
+		// top, as a pad carries its Track's colour; a mark for each section the step locks, in its family's colour;
+		// under them a band for each beat of four and the numbers; the step playing half lit, a green line under it
+		const auto& pattern = m_host.pattern();
+		const int t = track(), playing = processor().playingStep(t);
+		const juce::Colour filled{0xffF2F2EE}, filledPast{0xff5A5A58}, edge{0xff5A5A58}, lit{0xff3A3A38};
+		for(int i = 0; i < 16; ++i)
+		{
+			const int n = shown * 16 + i;
+			const auto b = stepBox(i);
+			if(i % 4 == 0)
+				_p.rect(b.getX(), vy(NumbersY), v25(4 * StepW + 3 * 8), v25(NumberH), look::hair, v25(2));
+			_p.textV25(b.getCentreX(), vy(NumbersY + 12), juce::String(n + 1), 13, look::mid, 600, Align::Centre);
+			if(_p.misses(b.expanded(v25(3))))
+				continue;
+			const bool past = n >= length;
+			if(pattern.step(t, n).trig)
+				_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), past ? filledPast : filled, v25(3));
+			else
+			{
+				if(n == playing)
+					_p.rect(b.getX(), b.getY(), b.getWidth(), b.getHeight(), lit, v25(3));
+				const auto r = b.reduced(v25(0.5f));
+				_p.frame(r.getX(), r.getY(), r.getWidth(), r.getHeight(), past ? OffRule : edge, v25(3), v25(1));
+			}
+			if(m_host.lockSteps().count(n))
+				_p.rect(b.getX(), b.getY(), b.getWidth(), v25(4), colour::lock, v25(1.5f));
+			const auto sections = lockedSections(n);
+			for(int s = 0, k = 0; s < Sections; ++s)
+				if(sections & 1u << s)
+					_p.rect(b.getX() + v25(6 + 14 * static_cast<float>(k++)), vy(StepsY + 20), v25(10), v25(3),
+						familyColour(s));
+			if(n == playing)
+				_p.rect(b.getX(), vy(StepsY + 29), b.getWidth(), v25(2), look::green);
+		}
+	}
+
 	void TrackPage::setGrain(const int _grain)
 	{
 		// Machine 9 in the middle of each third
@@ -1155,6 +1361,8 @@ namespace elektron::drums
 					v25(1));
 			}
 		}
+
+		drawSteps(_p);
 
 		// The pads: a frame; the Track's colour on top, full for the Track selected; its number and its light, lit
 		// while its voice sounds; its machine; what it holds (its sample, else its machine's family)

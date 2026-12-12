@@ -1077,6 +1077,127 @@ namespace
 		check(editor.track() == 9, "Track 10 still selected on Seq");
 	}
 
+	// Ticket 03 of .scratch/lockstep-v25: the Track page's steps as the v25 mockup draws them (render()'s steps, 1600
+	// px wide): at the mockup's places; a press sets a trig and a second clears it, a drag paints; the right button
+	// chooses steps for Locks, a value turned then locks each, a double-click takes the Locks off, Escape empties the
+	// choice; a page past the length lengthens the Track; DOUBLE plays the steps again with all they hold, never past
+	// 64; the step playing seen on a step chosen
+	void trackSteps(const juce::File& _folder)
+	{
+		Processor processor;
+		Editor editor(processor);
+		editor.showPage(Editor::Page::Track);
+		editor.showTiles();
+		editor.tick();
+		const auto& page = editor.trackPage();
+		const auto pattern = [&]() -> const Pattern&
+		{
+			return processor.sequencer().pattern(processor.currentPattern());
+		};
+		const auto edit = [&](const std::function<void(Pattern&)>& _edit)
+		{
+			processor.editSequencer([&](Sequencer& _s) { _edit(_s.editPattern(_s.currentPattern())); });
+		};
+		const float s = static_cast<float>(editor.getWidth()) / 1600;
+		const auto at = [&](const juce::Rectangle<int> _r, const float _x, const float _y, const float _w,
+			const float _h)
+		{
+			const auto near = [&](const int _a, const float _b)
+			{
+				return std::abs(static_cast<float>(_a) - _b * s) <= 2;
+			};
+			return near(_r.getX(), _x) && near(_r.getY(), _y) && near(_r.getWidth(), _w) && near(_r.getHeight(), _h);
+		};
+		const float w = (1568.0f - 15 * 8) / 16;
+		bool placed = true;
+		for(const int i : {0, 5, 15})
+			placed = placed && at(page.stepArea(i), 16 + static_cast<float>(i) * (w + 8), 700, w, 28);
+		check(placed, "the steps at the mockup's places: step 1's " + page.stepArea(0).toString() + ", 16's "
+			+ page.stepArea(15).toString());
+
+		const auto trig = [&](const int _n) { return pattern().step(0, _n).trig; };
+		edit([](Pattern& _p) { _p.clearTrack(0); });
+		click(editor, page.stepArea(0).getCentre());
+		const bool set = trig(0);
+		click(editor, page.stepArea(0).getCentre());
+		check(set && !trig(0), "a press on step 1 sets its trig, a second clears it");
+		const auto from = page.stepArea(1).getCentre();
+		drag(editor, from, page.stepArea(4).getCentre() - from);
+		check(!trig(0) && trig(1) && trig(2) && trig(3) && trig(4) && !trig(5), "a drag from step 2 to 5 paints them");
+		drag(editor, from, page.stepArea(3).getCentre() - from);
+		check(!trig(1) && !trig(2) && !trig(3) && trig(4), "a drag from a trig set clears the steps it crosses");
+
+		// The right button chooses steps 3 to 6; CUTOFF dragged locks each; a double-click takes the Locks off
+		const auto right = page.stepArea(2).getCentre();
+		drag(editor, right, page.stepArea(5).getCentre() - right, juce::ModifierKeys::rightButtonModifier);
+		const auto chosen = editor.lockSteps();
+		check(chosen == std::set<int>{2, 3, 4, 5}, "the right button dragged from step 3 to 6 chooses them ("
+			+ juce::String(static_cast<int>(chosen.size())) + ")");
+		editor.tick();
+		snapshot(editor, _folder.getChildFile("track-steps.png"));
+		auto* freq = processor.parameter("t01_flt_freq");
+		const auto index = static_cast<uint16_t>(freq->getParameterIndex());
+		const auto box = editor.cellArea("t01_flt_freq").getCentre();
+		drag(editor, box, {0, -60});
+		int locked = 0;
+		for(int n = 0; n < 16; ++n)
+			locked += lockAt(pattern(), 0, n, index) ? 1 << n : 0;
+		check(locked == 0b111100 && editor.lockSteps().size() == 4, "CUTOFF dragged: a Lock on steps 3 to 6 alone ("
+			+ juce::String::toHexString(locked) + "), the steps still chosen");
+		doubleClick(editor, box);
+		check(!lockAt(pattern(), 0, 3, index), "a double-click on CUTOFF takes its Locks off");
+		drag(editor, box, {0, -60});
+		editor.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+		check(editor.lockSteps().empty(), "Escape empties the steps chosen");
+
+		// A page past the length lengthens the Track to it; DOUBLE plays the steps again with their Locks
+		edit([](Pattern& _p) { _p.trackLength[0] = 16; });
+		editor.tick();
+		click(editor, page.stepPageArea(1).getCentre());
+		const bool longer = pattern().trackLength[0] == 32 && editor.stepPage() == 1;
+		edit([](Pattern& _p) { _p.trackLength[0] = 16; });
+		editor.showStepPage(0);
+		editor.tick();
+		click(editor, page.doubleArea().getCentre());
+		const auto& p = pattern();
+		check(longer && p.trackLength[0] == 32 && p.step(0, 20).trig && !p.step(0, 21).trig && lockAt(p, 0, 18, index)
+			&& lockAt(p, 0, 21, index) && !lockAt(p, 0, 22, index), "steps 17-32 shown lengthens the Track to 32; "
+			"DOUBLE: 32 steps, 17 to 32 as 1 to 16 with their trigs and Locks");
+		edit([](Pattern& _p) { _p.trackLength[0] = 48; });
+		editor.tick();
+		click(editor, page.doubleArea().getCentre());
+		check(pattern().trackLength[0] == 48, "DOUBLE does nothing where the steps would pass 64");
+		edit([](Pattern& _p) { _p.trackLength[0] = 16; });
+		editor.tick();
+
+		// The step playing: a green line under it, over the red frame of a step chosen
+		const auto choose = page.stepArea(0).getCentre();
+		editor.mouseDown(mouse(editor, choose, choose, 1, juce::ModifierKeys::rightButtonModifier));
+		editor.mouseUp(mouse(editor, choose, choose, 1, juce::ModifierKeys::rightButtonModifier));
+		Transport transport;
+		processor.setPlayHead(&transport);
+		constexpr int Block = 256;
+		constexpr double Rate = 44100;
+		processor.prepareToPlay(Rate, Block);
+		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), Block);
+		juce::MidiBuffer midi;
+		for(int at2 = 0; at2 < 8 * Block && processor.playingStep(0) != 0; at2 += Block)
+		{
+			transport.quarters = at2 / (Rate / 2);
+			processor.processBlock(buffer, midi);
+		}
+		processor.setPlayHead(nullptr);
+		editor.tick();
+		const auto cell = page.stepArea(0);
+		const auto shot = memorySnapshot(editor, cell.withHeight(cell.getHeight() + juce::roundToInt(6 * s)));
+		int green = 0;
+		for(int y = 0; y < shot.getHeight(); ++y)
+			for(int x = 0; x < shot.getWidth(); ++x)
+				green += shot.getPixelAt(x, y).getGreen() > 150 && shot.getPixelAt(x, y).getRed() < 80 ? 1 : 0;
+		check(processor.playingStep(0) == 0 && editor.lockSteps() == std::set<int>{0} && green > cell.getWidth(),
+			"step 1 chosen and playing: its green line seen (" + juce::String(green) + " pixels)");
+	}
+
 	// Ticket 23, LIVE: a click on Seq's LIVE turns it on; with the host's transport playing, a cell dragged on Sound is a
 	// Lock of the step playing, the parameter moving too; a second click turns it off
 	void liveGestures()
@@ -1951,6 +2072,7 @@ namespace
 		pageCopy();
 		patternLengthAuto();
 		trackTiles(_folder);
+		trackSteps(_folder);
 
 		using S = Processor::Section;
 		trackCoverage(editor, processor, 0, "Track page, Track 1");

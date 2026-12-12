@@ -1020,8 +1020,13 @@ namespace elektron::drums
 
 	void Editor::mouseDown(const juce::MouseEvent& _e)
 	{
+		// The right button presses only what takes it (the Track page's steps)
 		if(_e.mods.isPopupMenu())
-			return;
+		{
+			const int under = hitAt(toMm(_e.position));
+			if(under < 0 || !m_hits[static_cast<size_t>(under)].right)
+				return;
+		}
 		// A click beside RENAME's field keeps its name: the editor takes no focus from it
 		endRename(true);
 		// A double-click is one where both presses fall on the same page: where the first shows another (the SAMPLE
@@ -1043,13 +1048,7 @@ namespace elektron::drums
 		// The point in each frame: a hit of the hardware takes the unit's mm, a page's the pages'
 		const auto unit = toMm(_e.position), page = unit - juce::Point<float>(PageDX, PageDY);
 		const auto in = [&](const Hit& _h) { return _h.r.contains(_h.unit ? unit : page); };
-		int found = -1;
-		for(int i = static_cast<int>(m_hits.size()) - 1; i >= 0; --i)
-			if(in(m_hits[static_cast<size_t>(i)]))
-			{
-				found = i;
-				break;
-			}
+		const int found = hitAt(unit);
 		const auto mm = found >= 0 && m_hits[static_cast<size_t>(found)].unit ? unit : page;
 		// ASSIGN armed: a cell sets the LFO's TARGET or says it cannot be one; anything but ASSIGN itself disarms
 		if(m_assign >= 0)
@@ -1124,6 +1123,16 @@ namespace elektron::drums
 			cellDown(m_cells[static_cast<size_t>(hit.cell)]);
 		if(hit.press)
 			hit.press();
+	}
+
+	int Editor::hitAt(const juce::Point<float> _unit) const
+	{
+		// The topmost, each in its frame: a hit of the hardware in the unit's mm, a page's in the pages'
+		const auto page = _unit - juce::Point<float>(PageDX, PageDY);
+		for(int i = static_cast<int>(m_hits.size()) - 1; i >= 0; --i)
+			if(const auto& h = m_hits[static_cast<size_t>(i)]; h.r.contains(h.unit ? _unit : page))
+				return i;
+		return -1;
 	}
 
 	void Editor::mouseDrag(const juce::MouseEvent& _e)

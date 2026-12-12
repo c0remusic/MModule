@@ -1,13 +1,15 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <vector>
 
 #include "edDrumsEditorPageHost.h"
 
-// The Track page (ticket 02 of .scratch/lockstep-v25, mockup v25-four-pages.html's render() and trackPad()): the Track
-// selected's head (its number in its colour, its machine with its arrows, its colour), its sections as tiles in the
-// order of its sound, a section's focus in their place, or the machine list there; under them the 16 Tracks' pads
+// The Track page (tickets 02 and 03 of .scratch/lockstep-v25, mockup v25-four-pages.html's render() and trackPad()):
+// the Track selected's head (its number in its colour, its machine with its arrows, its colour, its steps' pages, its
+// length and DOUBLE), its sections as tiles in the order of its sound, a section's focus in their place, or the
+// machine list there; under them its steps, then the 16 Tracks' pads
 namespace elektron::drums
 {
 	class TrackPage final : public ScreenPage
@@ -48,6 +50,11 @@ namespace elektron::drums
 		juce::Rectangle<int> colourArea() const;
 		// Track _track's pad under the tiles; the box a tile's value takes (_slot from 0, in its tile's order)
 		juce::Rectangle<int> padArea(int _track) const;
+		// The steps: step _i of the page shown (0-15), a press setting or clearing its trig and a drag painting the
+		// same, the right button choosing it for Locks; the head's page of steps _page (0-3), DOUBLE
+		juce::Rectangle<int> stepArea(int _i) const;
+		juce::Rectangle<int> stepPageArea(int _page) const;
+		juce::Rectangle<int> doubleArea() const;
 		juce::Rectangle<int> valueSlotArea(int _section, int _slot, int _drive = 0) const;
 		// The focus' page dot _page; the Sampler's GRAIN word _i (0 12-BIT, 1 VINTAGE, 2 CLEAN) in its foot
 		juce::Rectangle<int> machinePageArea(int _page) const;
@@ -82,6 +89,13 @@ namespace elektron::drums
 		void buildFocus();
 		void buildMachines();
 		void buildPads();
+		void buildSteps();
+		void drawSteps(ui::Painter& _p);
+		// Step _step of the Track shown set as the press under way paints it: its trig, or chosen for Locks
+		void paintStep(int _step);
+		// The sections whose values step _step of the Track shown locks, a bit each (1 << section)
+		uint32_t lockedSections(int _step) const;
+		int trackLength() const;
 		// The Sampler's grain set to _grain (vintage::Grain, 0 12-BIT to 2 CLEAN), with what a grain needs
 		void setGrain(int _grain);
 		// The machines in the list's order, family by family
@@ -110,6 +124,14 @@ namespace elektron::drums
 		int m_page = 0;			// machinePage()
 		bool m_machines = false;	// machinesShown()
 		int m_sliceMark = -1;	// the slice mark the press in VOICE's picture holds, -1 for none
+		// A press on the steps: the right button's (choosing for Locks), what it sets the steps to, the last it set
+		struct StepPaint
+		{
+			bool lock = false, to = false;
+			int last = -1;
+		};
+		StepPaint m_paint;
+		std::map<int, int> m_lockSection;	// a parameter's index to the section it is a value of
 		// What build lays out that draw writes as it is: words, rules
 		struct Text
 		{
@@ -130,6 +152,8 @@ namespace elektron::drums
 		std::vector<std::pair<int, juce::Rectangle<float>>> m_entries;
 		std::array<juce::Rectangle<float>, 10> m_titles;
 		std::array<juce::Rectangle<float>, 2> m_assign;
+		std::array<juce::Rectangle<float>, 4> m_stepPages;
+		juce::Rectangle<float> m_double;
 		juce::Rectangle<float> m_grainBox, m_layerBox, m_focusTitle, m_machineName, m_colour;
 	};
 }

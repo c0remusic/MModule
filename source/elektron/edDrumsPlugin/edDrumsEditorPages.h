@@ -284,6 +284,7 @@ namespace elektron::drums::ui
 		std::function<void()> hover;				// on each move of the pointer over it, no button held
 		juce::MouseCursor::StandardCursorType cursor = juce::MouseCursor::PointingHandCursor;
 		bool keepsLocks = false;					// a press here leaves the lock edit as it is
+		bool right = false;							// the right button presses it too (Press::mods says which)
 		bool unit = false;							// in the unit's frame (the hardware), else in the pages'
 	};
 

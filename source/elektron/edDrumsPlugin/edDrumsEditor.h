@@ -76,6 +76,10 @@ namespace elektron::drums
 		int assigning() const override { return m_assign; }
 		// Whether Track _track's voice sounds: its pad's light, its PLAY
 		bool sounding(const int _track) const override { return m_activity[static_cast<size_t>(_track)] > 0.5f; }
+		// The steps' page shown (0-3); the steps of the Track shown whose Locks a value turned writes
+		int stepPage() const override { return m_stepPage; }
+		void showStepPage(int _page) override { m_stepPage = _page; }
+		const std::set<int>& lockSteps() const override { return m_lockSteps; }
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
 		// key's area in pixels; a step page's word (0 for 1-16, 4 FOLLOW)
@@ -207,6 +211,8 @@ namespace elektron::drums
 		void layout();
 		int addCell(ui::Cell _cell) override;
 		ui::Hit cellHit(int _index);	// a cell's drag, double-click and cursor
+		// The hit under _unit (the unit's mm), -1 for none
+		int hitAt(juce::Point<float> _unit) const;
 		void addHit(ui::Hit _hit) override
 		{
 			_hit.unit = m_buildingUnit;
@@ -218,10 +224,15 @@ namespace elektron::drums
 		void pageChanged() override;
 		void redraw() override { repaint(); }
 		const ui::Press& press() const override { return m_press; }
-		int stepPage() const override { return m_stepPage; }
-		void showStepPage(int _page) override { m_stepPage = _page; }
 		bool following() const override { return m_follow; }
 		void follow(bool _on) override { m_follow = _on; }
+		void chooseLockStep(const int _step, const bool _on) override
+		{
+			if(_on)
+				m_lockSteps.insert(_step);
+			else
+				m_lockSteps.erase(_step);
+		}
 		void exportPatternMidi(int _pattern) override;
 		void dragFileOut(const juce::File& _file) override
 		{

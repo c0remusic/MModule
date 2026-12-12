@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <set>
 
 #include "edDrumsEditorPages.h"
 #include "edDrumsSampleLibrary.h"
@@ -95,6 +96,10 @@ namespace elektron::drums
 		virtual void showStepPage(int _page) = 0;
 		virtual bool following() const = 0;
 		virtual void follow(bool _on) = 0;
+		// The steps of the Track shown whose Locks a value turned writes (the Track page's steps framed red); one of
+		// them chosen or released
+		virtual const std::set<int>& lockSteps() const = 0;
+		virtual void chooseLockStep(int _step, bool _on) = 0;
 		virtual void exportPatternMidi(int _pattern) = 0;
 		// Drags _file out of the window, to the host or the desktop
 		virtual void dragFileOut(const juce::File& _file) = 0;
