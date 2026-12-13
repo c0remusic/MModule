@@ -42,7 +42,6 @@ namespace elektron::drums
 			float accumulated = 0;			// mm not yet turned into steps
 			float value = 0;				// a cell's value as the drag goes, normalised
 			bool gesture = false;			// a parameter's gesture begun
-			int armed = -1;					// the line armed before the press, which a lane's X keeps
 			int assign = -1;				// the LFO ASSIGN armed before the press, which ASSIGN's click disarms
 			juce::ModifierKeys mods;		// at the press, then at each drag: Shift, Alt, the right button
 		};
@@ -89,15 +88,12 @@ namespace elektron::drums
 		// The press under way, which a drag reads
 		virtual const ui::Press& press() const = 0;
 
-		// The pattern playing, and an edit of it; a trig toggled; the steps' page shown under the screen (0 to 3),
-		// whether it follows the step playing; a pattern written as a MIDI file the user chooses
+		// The pattern playing, and an edit of it; the steps' page shown (0 to 3); a pattern written as a MIDI file the
+		// user chooses
 		virtual const Pattern& pattern() const = 0;
 		virtual void editPattern(const std::function<void(Pattern&)>& _edit) = 0;
-		virtual void toggleTrig(int _track, int _step) = 0;
 		virtual int stepPage() const = 0;
 		virtual void showStepPage(int _page) = 0;
-		virtual bool following() const = 0;
-		virtual void follow(bool _on) = 0;
 		// The steps chosen (GLOSSARY.md's pas choisis), one set for every page: the Track page locks its Track's share,
 		// the Pattern page's STEP sets them all. Whether _track's step _step is one; one chosen or released
 		virtual bool stepChosen(int _track, int _step) const = 0;
@@ -118,9 +114,8 @@ namespace elektron::drums
 		virtual juce::RangedAudioParameter* trackParameter(const juce::String& _suffix, int _track) const = 0;
 		virtual void setNormalised(juce::RangedAudioParameter& _p, float _value) = 0;
 		virtual juce::String machineName(int _track) const = 0;
-		// The machine _track plays; what Seq names a Track's parameter; the colours' list for _track at _x, _y
+		// The machine _track plays; the colours' list for _track at _x, _y
 		virtual const Machine& trackMachine(int _track) const = 0;
-		virtual juce::String lockName(const juce::RangedAudioParameter& _parameter) const = 0;
 		virtual void chooseColour(int _track, float _x, float _y) = 0;
 		// _track's Sampler grain (Machine 9) and what its page follows; a sample file chosen for slot _slot (a Track's,
 		// or its layer's)
@@ -136,10 +131,11 @@ namespace elektron::drums
 		virtual int assigning() const = 0;
 		virtual void assign(int _lfo) = 0;
 
-		// A sample chosen in Browse: the Lock of the step that asks for one (pickingStep, -1 none), the sample of the
+		// A sample chosen in Browse: the Lock of the steps that ask for one (pickSample; pickingStep the first, -1
+		// none), the sample of the
 		// layer that asks (pickingLayer), else the Track shown's; a sample dropped on Track _track, which dropTrack
 		// gives where the drag ended (-1 none): a Lock where it ended on a step's strip, else the Track's sample
-		virtual void pickSample(int _step, int _line) = 0;
+		virtual void pickSample(const std::vector<int>& _steps, int _line) = 0;
 		virtual int pickingStep() const = 0;
 		virtual bool pickingLayer() const = 0;
 		virtual void putSample(const SampleLibrary::Entry& _entry) = 0;

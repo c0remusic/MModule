@@ -373,6 +373,43 @@ namespace elektron::drums
 		return m_host.toPx(stepBox(juce::jlimit(0, 15, _i)));
 	}
 
+	juce::Rectangle<int> TrackPage::lockSampleArea() const
+	{
+		const bool sampler = choiceOf(*trackParameter("machine")) == processor().samplerChoice();
+		if(m_machines || !((m_section == SVoice && sampler) || m_section == SLayer))
+			return {};
+		const auto words = m_section == SVoice ? voiceFoot() : layerFoot();
+		if(!words.contains("lock sample"))
+			return {};
+		return m_host.toPx(footWords(16, words).back());
+	}
+
+	std::vector<int> TrackPage::chosenHere() const
+	{
+		std::vector<int> steps;
+		for(const auto& [t, s] : m_host.chosenSteps())
+			if(t == track())
+				steps.push_back(s);
+		return steps;
+	}
+
+	juce::StringArray TrackPage::voiceFoot() const
+	{
+		auto words = GrainWords;
+		if(!chosenHere().empty())
+			words.add("lock sample");
+		return words;
+	}
+
+	juce::StringArray TrackPage::layerFoot() const
+	{
+		auto words = processor().sampleName(Processor::layerSlot(track())).isEmpty() ? juce::StringArray{"load"}
+			: LayerWords;
+		if(!chosenHere().empty())
+			words.add("lock sample");
+		return words;
+	}
+
 	juce::Rectangle<int> TrackPage::stepPageArea(const int _page) const
 	{
 		return m_host.toPx(m_stepPages[static_cast<size_t>(juce::jlimit(0, 3, _page))]);
@@ -811,16 +848,24 @@ namespace elektron::drums
 		if(s == SVoice)
 		{
 			const int choice = choiceOf(*trackParameter("machine"));
-			// The Sampler: GRAIN's three words at the foot
+			// The Sampler: GRAIN's three words at the foot, LOCK SAMPLE after them
 			if(choice == processor().samplerChoice())
 			{
-				const auto boxes = footWords(16, GrainWords);
+				const auto boxes = footWords(16, voiceFoot());
 				for(int i = 0; i < 3; ++i)
 				{
 					Hit grain;
 					grain.r = boxes[static_cast<size_t>(i)];
 					grain.click = [this, i] { setGrain(i); };
 					m_host.addHit(std::move(grain));
+				}
+				if(boxes.size() > 3)
+				{
+					Hit lock;
+					lock.r = boxes[3];
+					lock.keepsLocks = true;
+					lock.click = [this] { m_host.pickSample(chosenHere(), SampleLock); };
+					m_host.addHit(std::move(lock));
 				}
 				m_host.watch(boxes[0].getUnion(boxes[2]),
 					[g = trackParameter("m9")] { return mixFloat(0, g->getValue()); });
@@ -916,17 +961,26 @@ namespace elektron::drums
 		if(s == SLayer)
 		{
 			const int slot = Processor::layerSlot(track());
-			const auto boxes = footWords(16, LayerWords);
+			const auto words = layerFoot();
+			const auto boxes = footWords(16, words);
 			Hit load;
 			load.r = boxes[0];
 			load.click = [this, slot] { m_host.chooseSample(slot); };
 			m_host.addHit(std::move(load));
-			if(processor().sampleName(slot).isNotEmpty())
+			if(words.contains("clear"))
 			{
 				Hit clear;
 				clear.r = boxes[1];
 				clear.click = [this, slot] { processor().clearSample(slot); m_host.pageChanged(); };
 				m_host.addHit(std::move(clear));
+			}
+			if(words.contains("lock sample"))
+			{
+				Hit lock;
+				lock.r = boxes.back();
+				lock.keepsLocks = true;
+				lock.click = [this] { m_host.pickSample(chosenHere(), SampleLayerLock); };
+				m_host.addHit(std::move(lock));
 			}
 		}
 		// An LFO's ASSIGN at the foot
@@ -1067,15 +1121,47 @@ namespace elektron::drums
 			m_stepPages[static_cast<size_t>(pg)] = wordHitV25(x, vy(StepsHeadBase), w, 13);
 			Hit page;
 			page.r = m_stepPages[static_cast<size_t>(pg)];
+			// A right click: COPY its 16 steps, PASTE those copied over them, each step with its Locks (ticket 40 of
+			// the v2 map: a pattern grown by a page copied)
+			page.right = true;
+			page.press = [this, pg, r = page.r]
+			{
+				if(!m_host.press().mods.isPopupMenu())
+					return;
+				juce::StringArray items{"copy page"};
+				if(m_pageClip)
+					items.add("paste page");
+				m_host.select(r.getX(), r.getBottom(), items, [](int) { return false; }, [this, pg](const int _i)
+				{
+					if(_i == 0)
+					{
+						m_pageClip = std::make_unique<Pattern>(m_host.pattern());
+						m_pageClipTrack = track();
+						m_pageClipPage = pg;
+						m_host.toast("Steps " + juce::String(pg * 16 + 1) + "-" + juce::String(pg * 16 + 16)
+							+ " of Track " + juce::String(track() + 1) + " copied");
+						return;
+					}
+					const Pattern from = *m_pageClip;
+					const int to = track();
+					m_host.editPattern([&](Pattern& _p)
+					{
+						_p.copyStepsFrom(from, m_pageClipTrack, m_pageClipPage * 16, to, pg * 16, 16);
+						auto& length = _p.trackLength[static_cast<size_t>(to)];
+						length = std::max<int>(length, pg * 16 + 16);
+					});
+				});
+			};
 			page.click = [this, pg]
 			{
+				if(m_host.press().mods.isPopupMenu())
+					return;
 				if(pg * 16 >= trackLength())
 					m_host.editPattern([&](Pattern& _p)
 					{
 						_p.trackLength[static_cast<size_t>(track())] = pg * 16 + 16;
 					});
 				m_host.showStepPage(pg);
-				m_host.follow(false);
 			};
 			m_host.addHit(std::move(page));
 			x += w + v25(14);
@@ -1140,7 +1226,7 @@ namespace elektron::drums
 		}
 		if(m_host.pattern().step(track(), _step).trig == m_paint.to)
 			return;
-		// A trig set has the highest velocity, as Editor::toggleTrig sets it
+		// A trig set has the highest velocity (t-ui-spec, direct trig editing)
 		m_host.editPattern([&](Pattern& _p) { _p.setTrig(track(), _step, m_paint.to, 127); });
 	}
 
@@ -1331,11 +1417,10 @@ namespace elektron::drums
 			drawSoundSection(_p, s, FocusDrawing);
 			// The words at the foot that are not a parameter's: GRAIN, LOAD and CLEAR
 			if(s == SVoice && choiceOf(*trackParameter("machine")) == processor().samplerChoice())
-				_p.words(vx(16), vy(FocusFoot), GrainWords,
+				_p.words(vx(16), vy(FocusFoot), voiceFoot(),
 					static_cast<int>(vintage::grainOf(m_host.trackGrain(track()))), Px{16}, familyColour(s), WordGap);
 			if(s == SLayer)
-				_p.words(vx(16), vy(FocusFoot), processor().sampleName(Processor::layerSlot(track())).isEmpty()
-					? juce::StringArray{"load"} : LayerWords, -1, Px{16}, familyColour(s), WordGap);
+				_p.words(vx(16), vy(FocusFoot), layerFoot(), -1, Px{16}, familyColour(s), WordGap);
 			const int pages = this->pages(s);
 			for(int p = 0; p < pages && pages > 1; ++p)
 			{

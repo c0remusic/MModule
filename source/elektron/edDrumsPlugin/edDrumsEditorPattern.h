@@ -101,6 +101,8 @@ namespace elektron::drums
 		void duplicatePattern(int _index);
 		void setChain(const std::vector<ChainEntry>& _chain);
 		void addToChain(int _index);
+		// The right click on a Track's number: copy, paste, clear and shift that Track
+		void trackMenu(int _track, juce::Rectangle<float> _r);
 		// The chain's entry _i changed by _change
 		void changeEntry(int _i, const std::function<void(ChainEntry&)>& _change);
 
@@ -110,6 +112,8 @@ namespace elektron::drums
 		List m_list = List::Shut;
 		std::unique_ptr<Pattern> m_clip;	// the pattern copied, and the one it was copied from
 		int m_clipFrom = -1;
+		std::unique_ptr<Pattern> m_trackClip;	// the pattern a Track was copied from, and that Track
+		int m_trackClipFrom = -1;
 		int m_confirm = -1;		// the pattern a first click on PASTE asked about, -1 for none
 	};
 }

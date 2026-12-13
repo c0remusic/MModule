@@ -445,7 +445,7 @@ namespace elektron::drums
 	{
 		// The pages moved to the redesign (.scratch/lockstep-redesign), drawn on a black screen; the v25 pages draw on
 		// the window's black, which leaves the bar's words over it (tickets 07 and 08 of .scratch/lockstep-v25)
-		return m_page == Page::Track || m_page == Page::Seq;
+		return m_page == Page::Track;
 	}
 
 	void Editor::drawPage(Painter& _p)

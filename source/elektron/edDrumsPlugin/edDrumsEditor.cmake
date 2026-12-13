@@ -4,7 +4,7 @@ set(ED_DRUMS_EDITOR_SOURCES
 	edDrumsEditor.cpp edDrumsEditor.h edDrumsEditorPages.cpp edDrumsEditorPages.h edDrumsEditorScreen.cpp
 	edDrumsEditorScreen.h edDrumsEditorPageHost.h
 	edDrumsEditorBrowse.h edDrumsEditorBrowse.cpp
-	edDrumsEditorSeq.h edDrumsEditorSeq.cpp edDrumsEditorTrack.h edDrumsEditorTrack.cpp
+	edDrumsEditorTrack.h edDrumsEditorTrack.cpp
 	edDrumsEditorPattern.h edDrumsEditorPattern.cpp edDrumsEditorMix.h edDrumsEditorMix.cpp)
 target_sources(edDrumsPlugin PRIVATE ${ED_DRUMS_EDITOR_SOURCES})
 source_group("editor" FILES ${ED_DRUMS_EDITOR_SOURCES})

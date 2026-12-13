@@ -23,11 +23,6 @@ namespace elektron::drums::ui
 	constexpr float ScreenX = 12, ScreenY = 12, ScreenW = 466, ScreenH = 230.5f;
 	constexpr float Col = 19.25f;	// the screen's 24 columns, from x 16
 	constexpr float cx(const float _k) { return 16 + _k * Col; }
-	// The 16 Tracks under the screen, in the unit's frame: a column each from x 14, the name's pane, the PLAY light,
-	// the step key, the Lock strip; drawn flat since the plates went (ticket 01 of .scratch/lockstep-v25), 8 mm lower
-	// than the plates had them, under the screen moved down
-	constexpr float TrackX = 14, TrackPitch = 466.0f / 16;
-	constexpr float TrackTop = 261, StepTop = 279, StripY = 311.5f, StripH = 8, TrackBottom = 320;
 	// The top bar of the v25 mockup (.scratch/elektron-drums-v2/mockup/v25-four-pages.html), 1600 x 840 over the
 	// unit's 640 x 336 mm: a mockup pixel is 0.4 mm, in the unit's frame; its text sizes in those pixels are a cap of
 	// 0.7 of them, Barlow's capitals
@@ -281,8 +276,6 @@ namespace elektron::drums::ui
 		std::function<void()> press;				// at once on the press
 		std::function<void()> click;				// on a release without a drag
 		std::function<void()> doubleClick;
-		float stepMm = 0;							// a horizontal drag in steps of this many mm
-		std::function<void(int)> steps;
 		std::function<void(float, float)> drag;		// a free drag, its last move in mm
 		std::function<void()> end;					// after a drag
 		std::function<void()> hover;				// on each move of the pointer over it, no button held

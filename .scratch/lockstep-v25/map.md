@@ -31,4 +31,4 @@ retirées ; chaque paramètre garde un contrôle ; garde-fou vert sans test saut
 - [05 Page Pattern : liste et chaîne](issues/05-pattern-liste-chaine.md) — fait (liste, copier-coller, chaîne)
 - [06 Page Mix](issues/06-mix.md) — fait (rangées, tuiles, focus)
 - [07 Page Library](issues/07-library.md) — fait (bibliothèques, bande, pads ; Kits dedans)
-- [08 Retrait des anciennes pages](issues/08-retrait.md) — en cours (Master, Fx, Kits retirées ; Seq attend une décision)
+- [08 Retrait des anciennes pages](issues/08-retrait.md) — fait (Seq retirée, ses fonctions placées sur Track, Pattern et la barre)

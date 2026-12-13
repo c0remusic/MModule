@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "edDrumsEditorBrowse.h"
-#include "edDrumsEditorSeq.h"
 #include "edDrumsEditorMix.h"
 #include "edDrumsEditorPattern.h"
 #include "edDrumsEditorTrack.h"
@@ -17,10 +16,9 @@
 // The instrument's editor in JUCE alone, after the Lockstep mockups (.scratch/elektron-drums/concepts: HANDOFF.md, the
 // screen's v17 pages) and spec section 10: concept B's unit (ticket 10 of .scratch/lockstep-redesign), drawn flat in
 // paint on a grid of millimetres scaled to the window since its plates went (ticket 01 of .scratch/lockstep-v25): the
-// v25 mockup's top bar (four pages and the menu, the pattern, the tempo and HOST, Main), the screen under it, a column
-// at its right (the old pages under the word shown, the step pages and FOLLOW), and 16 Tracks under the screen, each
-// with its name's pane, its PLAY light, its step key and its Lock strip. Every value is a cell on the screen, set by a
-// drag, the mouse alone, no right-click; Up and Down choose the Track.
+// v25 mockup's top bar (four pages and the menu, LIVE and FILL, the pattern, the tempo and HOST, Main) and the page
+// under it (Track, Pattern, Mix, Library). Every value is a cell on the page, set by a drag; the right button chooses
+// steps and opens a few menus; Up and Down choose the Track.
 //
 // Every value change is one host gesture (beginChangeGesture, setValueNotifyingHost, endChangeGesture). Each frame of
 // the display that shows the window (juce::VBlankAttachment, 165 times a second on a 165 Hz screen) reads the
@@ -30,14 +28,14 @@
 // source and by type: a click on a sample auditions it, a double-click loads it on the Track shown, a drag onto one of
 // the 16 Tracks there; SEARCH and RENAME's field are TextEditors, the controls typed into.
 //
-// Lock edit: a click on a Track's strip selects its step and opens Sound, where a cell dragged writes a Lock on the
-// steps selected (Processor's sequencer, the parameter's index and plain value) instead of the parameter.
+// Lock edit: steps chosen on the Track page, a cell dragged writes a Lock on them (Processor's sequencer, the
+// parameter's index and plain value) instead of the parameter.
 namespace elektron::drums
 {
 	class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, PageHost
 	{
 	public:
-		enum class Page { Track, Seq, Browse, Pattern, Mix };
+		enum class Page { Track, Browse, Pattern, Mix };
 		// Concept B's unit at 3 px/mm, and at 2 for the smaller window
 		static constexpr int Width = 1920, Height = 1008, SmallWidth = 1280, SmallHeight = 672;
 
@@ -49,10 +47,6 @@ namespace elektron::drums
 		void showTrack(int _track) override;
 		int track() const override { return m_track; }
 		void showMenu(bool _open);
-		// Seq's views: 0 a Track's detail, 1 the tracks (the first shown), 2 the patterns; the page itself, what it
-		// shows and its areas
-		void showSeqTab(int _tab);
-		const SeqPage& seqPage() const { return m_seq; }
 		// Machine 1-24's page 0-2, eight a page, the voice focus' first pages: this opens it there; a page the
 		// Track's machine does not use opens nothing
 		void showMachinePage(int _page);
@@ -87,17 +81,14 @@ namespace elektron::drums
 		std::vector<std::pair<int, int>> chosenSteps() const override;
 
 		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's and a step
-		// key's area in pixels; a step page's word (0 for 1-16, 4 FOLLOW)
+		// For tests: the page shown's cells, hidden ones included (the LFO not shown, a source's set); a cell's area in
+		// pixels
 		const std::vector<ui::Cell>& cells() const { return m_cells; }
 		juce::Rectangle<int> cellArea(const juce::String& _parameterId) const;
-		juce::Rectangle<int> stepKeyArea(int _key) const;
-		juce::Rectangle<int> stepPageArea(int _page) const;
 		// The top bar of the v25 mockup (ticket 01 of .scratch/lockstep-v25): its four pages and the menu, the tempo's
 		// value, HOST, Main's level; where the pointer takes each, in pixels
-		enum class Bar { Track, Pattern, Mix, Library, Menu, Tempo, Host, Main };
+		enum class Bar { Track, Pattern, Mix, Library, Menu, Tempo, Host, Main, Live, Fill };
 		juce::Rectangle<int> barArea(Bar _item) const;
-		// The column at the screen's right: the old page _i (0 or 1) under the word shown, in pixels
-		juce::Rectangle<int> sidePageArea(int _i) const { return toPxUnit(sidePageBox(_i)); }
 		// For tests: where set, a Kit's or a pattern's IMPORT and EXPORT take the file it gives for the chooser's title,
 		// no dialog opened; an empty File cancels
 		static inline std::function<juce::File(const juce::String&)> chooseFileForTests;
@@ -109,10 +100,11 @@ namespace elektron::drums
 		juce::TextEditor& renameField() { return m_rename; }
 		juce::Rectangle<int> selectorItemArea(int _item) const;
 		juce::Rectangle<int> menuSizeArea() const;	// the Menu's SIZE, its list's field
-		// The step of the Track shown whose sample Lock Browse chooses, -1 for none: a click on a step of the SAMPLE
-		// lane opens Browse on the Locker's samples, where the pointer over a row auditions it and a double-click or
-		// LOCK ON STEP locks it there, then shows Seq again; another page, or another Track, gives it up
-		int pickStep() const { return m_pickStep; }
+		// The first step of the Track shown whose sample Lock Browse chooses, -1 for none: LOCK SAMPLE on the Track
+		// page opens Browse on the Locker's samples for the steps chosen, where the pointer over a row auditions it and
+		// a double-click or a pad locks it on them, then shows the Track page again; another page, or another Track,
+		// gives it up
+		int pickStep() const { return m_pickSteps.empty() ? -1 : m_pickSteps.front(); }
 		// A frame's work, once, _seconds after the last frame: what fades by time fades by them (a test's frame is a
 		// 30th of a second, the rate frames had before they followed the display)
 		void tick(double _seconds = 1.0 / 30);
@@ -121,14 +113,6 @@ namespace elektron::drums
 		const juce::RectangleList<int>& repaintedPixels() const { return m_repaintedPixels; }
 		// The layouts built since the editor opened (a bench's)
 		int layouts() const { return m_layouts; }
-		// Whether the last tick repainted a watched area holding the point _mm, in mm (a test's)
-		bool repaintedAt(const juce::Point<float> _mm) const
-		{
-			for(const auto& r : m_repaintedAreas)
-				if(r.contains(_mm))
-					return true;
-			return false;
-		}
 
 		void paint(juce::Graphics& _g) override;
 		// The window drawn within the Graphics' clip; _region, where given, is that clip in the window's pixels, which
@@ -198,14 +182,6 @@ namespace elektron::drums
 		// A page's mm in pixels (the pages' frame, ui::PageDX and PageDY in), and the unit's
 		juce::Rectangle<int> toPx(juce::Rectangle<float> _mm) const override;
 		juce::Rectangle<int> toPxUnit(juce::Rectangle<float> _mm) const;
-		static juce::Point<float> unitOf(const juce::Point<float> _page)
-		{
-			return _page + juce::Point<float>(ui::PageDX, ui::PageDY);
-		}
-		// The Track whose column holds _unit (the unit's mm) under the screen, -1 for none; whether it is on a Lock
-		// strip
-		static int trackAt(juce::Point<float> _unit);
-		static bool onStrip(juce::Point<float> _unit) { return _unit.y >= ui::StripY; }
 
 		// The layout of what is shown, rebuilt when what decides it changes (layoutKey)
 		juce::String layoutKey() const;
@@ -225,8 +201,6 @@ namespace elektron::drums
 		void pageChanged() override;
 		void redraw() override { repaint(); }
 		const ui::Press& press() const override { return m_press; }
-		bool following() const override { return m_follow; }
-		void follow(bool _on) override { m_follow = _on; }
 		void chooseStep(const int _track, const int _step, const bool _on) override
 		{
 			if(_on)
@@ -242,23 +216,17 @@ namespace elektron::drums
 			juce::DragAndDropContainer::performExternalDragDropOfFiles({_file.getFullPathName()}, false, this);
 		}
 		// PageHost's: the sample chosen in Browse, or dropped from it, where the editor sends it
-		int pickingStep() const override { return m_pickStep; }
+		int pickingStep() const override { return pickStep(); }
 		bool pickingLayer() const override { return m_pickLayer; }
 		void putSample(const SampleLibrary::Entry& _entry) override;
 		int dropTrack() const override;
 		void dropSample(int _track, const SampleLibrary::Entry& _entry) override;
 		void assign(int _lfo) override { m_assign = _lfo; }
-		// The top bar, the column at the right and the Tracks under the screen, in the unit's frame
+		// The top bar, in the unit's frame
 		void buildHardware();
-		// The bar's words: the page word _word (0-3) opens, the one that stands for the page shown; the old page under
-		// pattern (Seq, until it goes) with its place, each word's area in mm
+		// The bar's words: the page word _word (0-3) opens, the one that stands for the page shown
 		Page pageOfWord(int _word) const;
 		int wordOfPage() const;
-		std::vector<std::pair<Page, int>> sidePages() const;
-		// An old page's word under the word shown: its place (x, baseline, in the unit's mm), its box
-		juce::Point<float> sidePagePlace(int _i) const;
-		juce::Rectangle<float> sidePageBox(int _i) const;
-		static juce::Rectangle<float> stepPageBox(int _page);
 		juce::Rectangle<float> barBox(Bar _item) const;
 		// HOST lit ("tempo_host"); the tempo the bar shows, the host's played then, else "tempo"
 		bool hostTempo() const;
@@ -294,7 +262,6 @@ namespace elektron::drums
 		void drawTop(ui::Painter& _p, const juce::String& _title) override;
 		bool redesigned() const;
 		int m_repainted = 0, m_layouts = 0;
-		std::vector<juce::Rectangle<float>> m_repaintedAreas;	// the watched areas the last tick repainted, in mm
 		juce::RectangleList<int> m_repaintedPixels;
 		juce::RectangleList<int> m_toPaint;	// what the frames repainted since the last paint, in pixels
 		void drawCell(ui::Painter& _p, const ui::Cell& _cell);
@@ -332,14 +299,10 @@ namespace elektron::drums
 			return m_page == Page::Track && first != m_chosen.end() && *first < (m_track + 1) * SeqSteps;
 		}
 		juce::String machineName(int _track) const override;
-		// What Seq names a Track's parameter: its name after "T01 ", Machine 1-24 as the Track's machine names them
-		juce::String lockName(const juce::RangedAudioParameter& _parameter) const override;
 
 		// The sequencer, the pattern playing
 		const Pattern& pattern() const override;
 		void editPattern(const std::function<void(Pattern&)>& _edit) override;
-		void toggleTrig(int _track, int _step) override;
-		int trackLength(int _track) const;
 		void toast(const juce::String& _text, bool _error = false) override;
 		// PageHost's list: openSelector's, without its options
 		void select(float _x, float _y, const juce::StringArray& _items, std::function<bool(int)> _current,
@@ -357,14 +320,11 @@ namespace elektron::drums
 		void loadSample(int _track, const SampleLibrary::Entry& _entry);
 		void sampleLoaded(int _track);
 		void chooseSample(int _track) override;
-		// Step _step of a SAMPLE lane (_line SampleLock or SampleLayerLock): Browse chosen for it (pickStep); the
-		// sample of _entry locked there
-		void pickSample(int _step, int _line) override;
+		// Steps _steps of the Track shown, their sample (_line SampleLock) or their layer's (SampleLayerLock): Browse
+		// chosen for them (pickStep); the sample of _entry locked there
+		void pickSample(const std::vector<int>& _steps, int _line) override;
 		// The sample of _entry locked on step _step of the Track shown, _layer its layer's, told in a toast
 		bool lockEntry(int _pattern, int _step, const SampleLibrary::Entry& _entry, bool _layer);
-		// A Browse row dropped on step _step's strip (ticket 08): the Sampler's sample on a Sampler Track, else the
-		// layer's
-		void lockDropped(int _step, const SampleLibrary::Entry& _entry);
 		void lockPicked(const SampleLibrary::Entry& _entry);
 		// A Rytm sound's dump (ticket 21 of the v2 map) on the layer of _track: its SAMPLE page as the layer's
 		// parameters, then Browse chosen for its sample (m_pickLayer), which the dump does not hold
@@ -402,9 +362,8 @@ namespace elektron::drums
 		TrackPage m_trackPage{*this};
 		juce::String m_focus = "f";
 		int m_stepPage = 0;
-		bool m_follow = false;
 		std::set<int> m_chosen;				// the steps chosen, Track * SeqSteps + step (stepChosen)
-		int m_pickStep = -1;				// pickStep()
+		std::vector<int> m_pickSteps;		// pickStep()
 		int m_pickPattern = 0;				// ... its pattern
 		int m_pickLine = SampleLock;		// ... and its lane
 		bool m_pickLayer = false;			// Browse chosen for the sample of the Track shown's layer
@@ -416,11 +375,10 @@ namespace elektron::drums
 		juce::String m_toast;
 		double m_toastUntil = 0;
 		bool m_toastError = false;
-		SeqPage m_seq{*this};
-		// The five in Page's order: the one shown is m_pages[m_page]
+		// The four in Page's order: the one shown is m_pages[m_page]
 		PatternPage m_pattern{*this};
 		MixPage m_mix{*this};
-		const std::array<ScreenPage*, 5> m_pages{&m_trackPage, &m_seq, &m_browse, &m_pattern, &m_mix};
+		const std::array<ScreenPage*, 4> m_pages{&m_trackPage, &m_browse, &m_pattern, &m_mix};
 		Selector m_selector;
 		ui::Press m_press;
 		juce::String m_key;
@@ -431,8 +389,6 @@ namespace elektron::drums
 				*note, *gapSync, *lfo1Target, *tune;
 		};
 		std::array<KeyChoices, 16> m_keyChoices{};
-		bool m_stripDragOn = false;			// a drag over the strips adds steps, else takes them off
-		int m_stripFrom = -1;
 		std::vector<Block> m_blocks;
 		std::vector<ui::Cell> m_cells;
 		std::vector<ui::Hit> m_hits;

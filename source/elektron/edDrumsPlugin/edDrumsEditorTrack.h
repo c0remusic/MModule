@@ -2,6 +2,7 @@
 
 #include <array>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include "edDrumsEditorPageHost.h"
@@ -54,6 +55,8 @@ namespace elektron::drums
 		// same, the right button choosing it for Locks; the head's page of steps _page (0-3), DOUBLE
 		juce::Rectangle<int> stepArea(int _i) const;
 		juce::Rectangle<int> stepPageArea(int _page) const;
+		// LOCK SAMPLE at the foot of the focus shown (the Sampler's voice, the layer), empty where it is not there
+		juce::Rectangle<int> lockSampleArea() const;
 		juce::Rectangle<int> doubleArea() const;
 		// The section a Track's parameter (by its index) is a value of on this page, -1 for no Track's: what a step
 		// that locks it marks, here and on the Pattern page
@@ -117,6 +120,11 @@ namespace elektron::drums
 
 		Processor& processor() const { return m_host.drumsProcessor(); }
 		int track() const { return m_host.track(); }
+		// The steps chosen on the Track shown, whose sample LOCK SAMPLE chooses in the Library; the words at the foot
+		// of the Sampler's voice and of the layer, LOCK SAMPLE after them while there are any
+		std::vector<int> chosenHere() const;
+		juce::StringArray voiceFoot() const;
+		juce::StringArray layerFoot() const;
 		juce::RangedAudioParameter* trackParameter(const juce::String& _suffix) const
 		{
 			return m_host.trackParameter(_suffix, -1);
@@ -156,6 +164,8 @@ namespace elektron::drums
 		std::array<juce::Rectangle<float>, 10> m_titles;
 		std::array<juce::Rectangle<float>, 2> m_assign;
 		std::array<juce::Rectangle<float>, 4> m_stepPages;
+		std::unique_ptr<Pattern> m_pageClip;	// the pattern a page of steps was copied from, its Track and page
+		int m_pageClipTrack = 0, m_pageClipPage = 0;
 		juce::Rectangle<float> m_double;
 		juce::Rectangle<float> m_grainBox, m_layerBox, m_focusTitle, m_machineName, m_colour;
 	};

@@ -87,7 +87,7 @@ namespace elektron::drums
 		{
 			return wordHitV25(vx(M + 76), vy(78), Painter::widthV25(patternName(_index), 18, 600), 18);
 		}
-		const char* const ActionNames[]{"copy", "paste", "duplicate"};
+		const char* const ActionNames[]{"copy", "paste", "duplicate", "midi"};
 		juce::Rectangle<float> actionBox(const int _index, const int _action)
 		{
 			float x = M + 76 + Painter::widthV25(patternName(_index), 18, 600) / 0.4f + 24;
@@ -294,6 +294,54 @@ namespace elektron::drums
 		m_host.toast("No empty pattern to duplicate into", true);
 	}
 
+	void PatternPage::trackMenu(const int _track, const juce::Rectangle<float> _r)
+	{
+		// The pattern playing's Track _track: COPY; PASTE the Track copied over it, with its steps and Locks; CLEAR;
+		// SHIFT, each step one later, the last first, inside the Track's length, Locks with their step
+		juce::StringArray items{"copy track"};
+		std::vector<std::function<void()>> acts{[this, _track]
+		{
+			m_trackClip = std::make_unique<Pattern>(m_host.pattern());
+			m_trackClipFrom = _track;
+			m_host.toast("Track " + juce::String(_track + 1) + " copied");
+		}};
+		if(m_trackClip)
+		{
+			items.add("paste track " + juce::String(m_trackClipFrom + 1));
+			acts.emplace_back([this, _track]
+			{
+				const Pattern from = *m_trackClip;
+				m_host.editPattern([&](Pattern& _p) { _p.copyTrackFrom(from, m_trackClipFrom, _track); });
+			});
+		}
+		items.add("clear track");
+		acts.emplace_back([this, _track] { m_host.editPattern([_track](Pattern& _p) { _p.clearTrack(_track); }); });
+		items.add(juce::String::fromUTF8("shift âº"));
+		acts.emplace_back([this, _track]
+		{
+			const Pattern from = m_host.pattern();
+			const int len = from.trackLength[static_cast<size_t>(_track)];
+			m_host.editPattern([&](Pattern& _p)
+			{
+				for(int s = 0; s < len; ++s)
+				{
+					const int src = (s + len - 1) % len;
+					auto& to = _p.step(_track, s);
+					const auto& o = from.step(_track, src);
+					const auto* locks = from.locks(_track, src);
+					std::vector<Lock> copy(locks, locks + (locks ? o.lockCount : 0));
+					to = o;
+					to.lockCount = 0;
+					for(const auto& l : copy)
+						_p.setLock(_track, s, l);
+					to.trig = o.trig;
+				}
+			});
+		});
+		m_host.select(_r.getX(), _r.getBottom(), items, [](int) { return false; },
+			[acts](const int _i) { acts[static_cast<size_t>(_i)](); });
+	}
+
 	void PatternPage::setChain(const std::vector<ChainEntry>& _chain)
 	{
 		processor().editSequencer([&](Sequencer& _s) { _s.setChain(_chain); });
@@ -382,7 +430,6 @@ namespace elektron::drums
 			page.click = [this, pg]
 			{
 				m_host.showStepPage(pg);
-				m_host.follow(false);
 			};
 			m_host.addHit(std::move(page));
 		}
@@ -479,7 +526,17 @@ namespace elektron::drums
 			Hit number;
 			number.r = numberBox(t);
 			number.keepsLocks = true;
-			number.click = [this, t] { m_host.openTrack(t); };
+			number.right = true;
+			number.press = [this, t, r = number.r]
+			{
+				if(m_host.press().mods.isPopupMenu())
+					trackMenu(t, r);
+			};
+			number.click = [this, t]
+			{
+				if(!m_host.press().mods.isPopupMenu())
+					m_host.openTrack(t);
+			};
 			m_host.addHit(std::move(number));
 			Hit name;
 			name.r = nameBox(t);
@@ -725,13 +782,34 @@ namespace elektron::drums
 				else if(m_clip)
 					m_confirm = current;
 			},
-			[this] { duplicatePattern(processor().currentPattern()); }};
-		for(int a = 0; a < 3; ++a)
+			[this] { duplicatePattern(processor().currentPattern()); },
+			[this] { m_host.exportPatternMidi(processor().currentPattern()); }};
+		for(int a = 0; a < 4; ++a)
 		{
 			Hit action;
 			action.r = actionBox(processor().currentPattern(), a);
 			action.keepsLocks = true;
-			action.click = actions[a];
+			action.click = actions[static_cast<size_t>(a)];
+			// MIDI dragged: the pattern's MIDI file, written first into the instrument's temporary folder, dragged to
+			// the host (spec 7); the drag starts once per press
+			if(a == 3)
+			{
+				auto started = std::make_shared<bool>(false);
+				action.press = [started] { *started = false; };
+				action.drag = [this, started](float, float)
+				{
+					if(*started)
+						return;
+					*started = true;
+					const int current = processor().currentPattern();
+					const auto file = processor().patternMidiForDrag(current, "Pattern " + patternName(current));
+					if(file == juce::File())
+						m_host.toast("Could not write the pattern's MIDI file", true);
+					else
+						m_host.dragFileOut(file);
+				};
+				action.cursor = juce::MouseCursor::DraggingHandCursor;
+			}
 			m_host.addHit(std::move(action));
 		}
 		// The bank, the name and the actions follow the pattern playing; what is asked next, the copy, PASTE's question
@@ -831,8 +909,17 @@ namespace elektron::drums
 			Hit on;
 			on.r = chainSwitchBox();
 			on.keepsLocks = true;
+			on.right = true;
+			on.press = [this, r = on.r]
+			{
+				if(m_host.press().mods.isPopupMenu())
+					m_host.select(r.getX(), r.getBottom(), {"empty"}, [](int) { return false; },
+						[this](int) { setChain({}); });
+			};
 			on.click = [this]
 			{
+				if(m_host.press().mods.isPopupMenu())
+					return;
 				// Ending (the pattern playing asked for while the chain plays), a click keeps the chain instead
 				const bool playing = processor().chainSlot() >= 0;
 				if(playing && asked() != processor().currentPattern())
@@ -842,10 +929,40 @@ namespace elektron::drums
 			};
 			m_host.addHit(std::move(on));
 		}
-		// Each entry shown: its repeats (a click one more, back to 1 after 8, the wheel a step), FILL, x removing it
+		// Each entry shown: dragged onto another it moves there, out of the chain's line it leaves the chain (Seq's,
+		// ticket 08 of .scratch/lockstep-v25); its repeats (a click one more, back to 1 after 8, the wheel a step),
+		// FILL, x removing it, over it
 		const int entries = processor().sequencer().chainLength();
 		for(int i = 0; i < std::min(entries, ChainShown); ++i)
 		{
+			Hit entry;
+			entry.r = entryBox(i);
+			entry.keepsLocks = true;
+			entry.drag = [](float, float) {};
+			entry.end = [this, i]
+			{
+				const auto at = m_host.press().last;
+				auto c = chainOf(processor().sequencer());
+				if(i >= static_cast<int>(c.size()))
+					return;
+				const auto moved = c[static_cast<size_t>(i)];
+				if(at.y < vy(ChainY) - v25(ChainH) || at.y > vy(ChainY) + 2 * v25(ChainH))
+				{
+					c.erase(c.begin() + i);
+					setChain(c);
+					return;
+				}
+				for(int j = 0; j < std::min(static_cast<int>(c.size()), ChainShown); ++j)
+				{
+					if(j == i || !entryBox(j).contains(at))
+						continue;
+					c.erase(c.begin() + i);
+					c.insert(c.begin() + j, moved);
+					setChain(c);
+					return;
+				}
+			};
+			m_host.addHit(std::move(entry));
 			Hit repeats;
 			repeats.r = repeatsBox(i);
 			repeats.keepsLocks = true;
@@ -913,7 +1030,7 @@ namespace elektron::drums
 		_p.textV25(vx(M + 76), vy(78), name, 18, look::ink, 600);
 		if(m_list == List::Open)
 			_p.rect(vx(M + 76), vy(81), Painter::widthV25(name, 18, 600), v25(1), look::ink);
-		for(int a = 0; a < 3; ++a)
+		for(int a = 0; a < 4; ++a)
 		{
 			const auto b = actionBox(current, a);
 			const bool live = a != 1 || m_clip != nullptr;

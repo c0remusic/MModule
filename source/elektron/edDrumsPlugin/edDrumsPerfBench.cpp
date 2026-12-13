@@ -124,7 +124,7 @@ namespace
 
 	const char* pageName(const Editor::Page _page)
 	{
-		static const char* const Names[]{"Track", "Seq", "Library", "Pattern", "Mix"};
+		static const char* const Names[]{"Track", "Library", "Pattern", "Mix"};
 		return Names[static_cast<int>(_page)];
 	}
 
@@ -332,18 +332,16 @@ namespace
 		}
 
 		using P = Editor::Page;
-		for(const auto page : {P::Track, P::Seq, P::Browse, P::Pattern, P::Mix})
+		for(const auto page : {P::Track, P::Browse, P::Pattern, P::Mix})
 		{
 			editor->showPage(page);
 			editor->tick();
 			frames(*host, *editor, 4, (juce::String(pageName(page)) + " at rest").toRawUTF8());
 		}
 		host->transport.playing = true;
-		for(const auto page : {P::Track, P::Seq, P::Browse, P::Pattern, P::Mix})
+		for(const auto page : {P::Track, P::Browse, P::Pattern, P::Mix})
 		{
 			editor->showPage(page);
-			if(page == P::Seq)
-				editor->showSeqTab(0);
 			editor->tick();
 			frames(*host, *editor, 8, (juce::String(pageName(page)) + " playing").toRawUTF8());
 		}

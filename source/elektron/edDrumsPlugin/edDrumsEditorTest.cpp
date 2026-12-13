@@ -305,138 +305,6 @@ namespace
 
 	void snapshot(Editor& _editor, const juce::File& _file);
 
-	// Seq's lanes drawn as the Processor plays them (Editor::laneSteps): a Processor of its own plays Track 1 for two laps
-	// at 120 BPM, what its engine plays of Machine 1 (Engine::played, a Hit's lock too) read at each step's middle on the
-	// second lap and compared with what the lane draws there. A step of a condition that fails draws as one that may.
-	// Seq's Detail with that lane rendered to _folder
-	void lanesAsPlayed(const juce::File& _folder)
-	{
-		Processor processor;
-		Editor editor(processor);
-		auto* m1 = processor.parameter("t01_m1");
-		const auto lockOf = [](juce::RangedAudioParameter* _p) { return static_cast<uint16_t>(_p->getParameterIndex()); };
-		m1->setValueNotifyingHost(m1->convertTo0to1(40));
-		const auto lap = [&](const std::function<void(Pattern&)>& _set, const juce::String& _what)
-			-> std::vector<SeqPage::LaneStep>
-		{
-			processor.editSequencer([&](Sequencer& _s)
-			{
-				auto& p = _s.editPattern(_s.currentPattern());
-				p.clearTrack(0);
-				_set(p);
-			});
-			editor.tick();
-			const auto drawn = editor.seqPage().laneSteps(m1->getParameterIndex());
-			Transport transport;
-			processor.setPlayHead(&transport);
-			constexpr int Block = 256;
-			constexpr double Rate = 44100, Step = Rate / 2 / 4;	// a 16th at 120 BPM
-			processor.prepareToPlay(Rate, Block);
-			juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), Block);
-			juce::MidiBuffer midi;
-			std::array<int, 16> played{};
-			for(int at = 0, next = 16; next < 32; at += Block)
-			{
-				transport.quarters = at / (Rate / 2);
-				processor.processBlock(buffer, midi);
-				while(next < 32 && (next + 0.5) * Step <= at + Block)
-					played[static_cast<size_t>(next++ - 16)] = processor.engine()->played(0, 0);
-			}
-			processor.setPlayHead(nullptr);
-			juce::StringArray wrong;
-			for(int s = 0; s < 16; ++s)
-			{
-				const auto& d = drawn[static_cast<size_t>(s)];
-				const float mid = m1->convertFrom0to1((d.from + d.to) / 2);
-				if(std::abs(mid - static_cast<float>(played[static_cast<size_t>(s)])) > 1.5f)
-					wrong.add(juce::String(s + 1) + ": drawn " + juce::String(mid, 1) + ", played "
-						+ juce::String(played[static_cast<size_t>(s)]));
-			}
-			check(wrong.isEmpty(), "a lane drawn as played, " + _what + (wrong.isEmpty() ? juce::String()
-				: ": " + wrong.joinIntoString(" | ")));
-			return drawn;
-		};
-		// 1: a trig on 5, a trigless Lock on 9: from the second lap on, steps 1-5 play the Lock
-		lap([&](Pattern& _p)
-		{
-			_p.setTrig(0, 4, true);
-			_p.setLock(0, 8, lockOf(m1), 100);
-		}, "a Lock held across the loop's end");
-		// 2: a trigless Lock on 4, the next trig on 9: steps 4-8 play it, then the base
-		lap([&](Pattern& _p)
-		{
-			_p.setLock(0, 3, lockOf(m1), 100);
-			_p.setTrig(0, 8, true);
-		}, "a Lock held to the next trig");
-		// 3: a trig on 1 sliding Machine 1 from 100 to the base of the trig on 9; a trigless Lock of Machine 2 on 5 ends
-		// the glide there
-		lap([&](Pattern& _p)
-		{
-			_p.setTrig(0, 0, true);
-			_p.step(0, 0).slide = true;
-			_p.setLock(0, 0, lockOf(m1), 100);
-			_p.setLock(0, 4, lockOf(processor.parameter("t01_m2")), 90);
-			_p.setTrig(0, 8, true);
-		}, "a slide ended by the next event");
-		// 4: a trig on 1 locking Machine 1, the Hit's Lock; a trigless Lock of Machine 2 on 5 does not release it, the
-		// next trig on 9 does
-		lap([&](Pattern& _p)
-		{
-			_p.setTrig(0, 0, true);
-			_p.setLock(0, 0, lockOf(m1), 100);
-			_p.setLock(0, 4, lockOf(processor.parameter("t01_m2")), 90);
-			_p.setTrig(0, 8, true);
-		}, "a trig's Lock of Machine 1 held to the next trig");
-		// 5: a trigless Lock on 4, a Lock of 20 on 7 that plays in a fill alone, the next trig on 9: steps 4-8 play the
-		// first, the second drawn as one that may, of 20, holding nothing
-		const auto may = lap([&](Pattern& _p)
-		{
-			_p.setLock(0, 3, lockOf(m1), 100);
-			_p.setLock(0, 6, lockOf(m1), 20);
-			_p.step(0, 6).condition = {ConditionKind::Fill, 0, 0};
-			_p.setTrig(0, 8, true);
-		}, "a Lock of a condition that fails");
-		const auto& six = may[6];
-		check(six.may && !six.locked && juce::roundToInt(m1->convertFrom0to1(six.would)) == 20
-			&& std::count_if(may.begin(), may.end(), [](const SeqPage::LaneStep& _s) { return _s.may; }) == 1,
-			"a Lock that plays in a fill alone: drawn as one that may, of 20, the others not");
-		editor.showPage(Editor::Page::Seq);
-		snapshot(editor, _folder.getChildFile("seq-lane-may.png"));
-		editor.showPage(Editor::Page::Track);
-
-		// A list holds its Lock the same way: the filter's TYPE locked on 4, the next trig on 9
-		auto* type = processor.parameter("t01_flt_type");
-		processor.editSequencer([&](Sequencer& _s)
-		{
-			auto& p = _s.editPattern(_s.currentPattern());
-			p.clearTrack(0);
-			p.setLock(0, 3, lockOf(type), 2);
-			p.setTrig(0, 8, true);
-		});
-		const auto list = editor.seqPage().laneSteps(type->getParameterIndex());
-		bool held = true;
-		for(int s = 0; s < 16; ++s)
-			held = held && juce::roundToInt(type->convertFrom0to1(list[static_cast<size_t>(s)].from)) == (s >= 3 && s < 8 ? 2
-				: juce::roundToInt(type->convertFrom0to1(type->getValue())));
-		check(held, "the filter's TYPE locked on 4: steps 4-8 play WINDOW, the others the base");
-
-		// NOTE: on a trig the step's note plays over a Lock of Note (Processor::applyEvent), and holds to the next event
-		auto* note = processor.parameter("t01_note");
-		processor.editSequencer([&](Sequencer& _s)
-		{
-			auto& p = _s.editPattern(_s.currentPattern());
-			p.clearTrack(0);
-			p.setTrig(0, 2, true);
-			p.step(0, 2).note = 72;
-			p.setLock(0, 2, lockOf(note), 50);
-			p.setTrig(0, 6, true);
-		});
-		const auto notes = editor.seqPage().laneSteps(note->getParameterIndex());
-		const auto plain = [&](const int _s) { return juce::roundToInt(note->convertFrom0to1(notes[static_cast<size_t>(_s)].from)); };
-		check(plain(2) == 72 && plain(5) == 72 && plain(6) == juce::roundToInt(note->convertFrom0to1(note->getValue())),
-			"NOTE: the trig's note 72 over its Lock of 50, held to the next trig");
-	}
-
 	void snapshot(Editor& _editor, const juce::File& _file)
 	{
 		_editor.tick();
@@ -658,27 +526,6 @@ namespace
 			+ "machine names them" + (misnamed.isEmpty() ? juce::String() : ": " + misnamed.joinIntoString(" | ")));
 		check(velocityLists > 0, "Sound: VEL TARGET seen on a Cycles machine");
 
-		// Seq: lock lines on Machine 1-3 of ROUND KICK, named as it names them
-		const Machine kick{Family::Machinedrum, 16};
-		machine->setValueNotifyingHost(machine->convertTo0to1(static_cast<float>(
-			std::find(list.begin(), list.end(), kick) - list.begin())));
-		_processor.editSequencer([&](Sequencer& _s)
-		{
-			for(int i = 0; i < 3; ++i)
-				_s.editPattern(_s.currentPattern()).setLock(0, 4 + i, static_cast<uint16_t>(
-					_processor.parameter("t01_m" + juce::String(i + 1))->getParameterIndex()), 30.0f);
-		});
-		_editor.showPage(Editor::Page::Seq);
-		_editor.showSeqTab(0);
-		const int before = drawn.size();
-		draw();
-		juce::StringArray seq;
-		for(int i = before; i < drawn.size(); ++i)
-			seq.add(drawn[i]);
-		check(seq.contains("tune") && seq.contains("decay") && seq.contains("sweep"),
-			"Seq: ROUND KICK's lock lines read "
-			"tune, decay, sweep");
-
 		// Mix: each delay and reverb, each chorus and phaser type, each rate synced and free, on the rows and in
 		// each tile's focus
 		_editor.showPage(Editor::Page::Mix);
@@ -724,174 +571,6 @@ namespace
 			+ branded.joinIntoString(" | ")));
 		check(unfit.isEmpty(), "every cell's name fits its cell" + (unfit.isEmpty() ? juce::String() : ": "
 			+ unfit.joinIntoString(" | ")));
-	}
-
-	// Ticket 23: every gesture of the step box (ticket 09's list as spec 10 and t-ui-spec's direct trig editing and lock
-	// model have it: no modifier, the strips in place of Ctrl and Shift, a Lock on a step without a trig the Lock without
-	// a note in place of Alt), played on Track 1 in Seq's Detail and on its strips, each read back from the pattern the
-	// sequencer plays
-	void stepGestures(Editor& _editor, Processor& _processor)
-	{
-		using SB = SeqPage::SeqButton;
-		const auto pattern = [&]() -> const Pattern& { return _processor.sequencer().pattern(_processor.currentPattern()); };
-		const auto st = [&](const int _s) -> const Step& { return pattern().step(0, _s); };
-		const auto index = [&](const juce::String& _id) { return _processor.parameter(_id)->getParameterIndex(); };
-		const auto lockOn = [&](const int _s, const juce::String& _id) -> const Lock*
-		{
-			const auto* locks = pattern().locks(0, _s);
-			for(int i = 0; locks && i < st(_s).lockCount; ++i)
-				if(locks[i].parameter == index(_id))
-					return &locks[i];
-			return nullptr;
-		};
-		const auto all = [](const int _from, const int _to, const std::function<bool(int)>& _ok)
-		{
-			for(int s = _from; s <= _to; ++s)
-				if(!_ok(s))
-					return false;
-			return true;
-		};
-		_processor.editSequencer([](Sequencer& _s) { _s.editPattern(_s.currentPattern()).clearTrack(0); });
-		_editor.showTrack(0);
-		_editor.showPage(Editor::Page::Seq);
-		_editor.showSeqTab(0);
-		_editor.tick();
-		const float mm = static_cast<float>(_editor.getWidth()) / ui::UnitWidth;
-		const auto row = _editor.seqPage().trigRowArea();
-		const float pitch = static_cast<float>(row.getWidth()) / 16;
-		// Step _s's middle in a row of 16: the steps' row (in groups, near enough) or a lane
-		const auto at = [&](const juce::Rectangle<int> _r, const int _s)
-		{
-			return juce::Point<int>(_r.getX() + juce::roundToInt((static_cast<float>(_s) + 0.5f)
-				* static_cast<float>(_r.getWidth()) / 16), _r.getCentreY());
-		};
-		const auto steps = [&](const int _n) { return juce::Point<int>(juce::roundToInt(static_cast<float>(_n) * pitch), 0); };
-		const auto down = [&](const float _mm) { return juce::Point<int>(0, juce::roundToInt(_mm * mm)); };
-
-		// VEL: a click sets a trig at the highest velocity, a second takes it off
-		click(_editor, _editor.seqPage().seqButtonArea(SB::Vel).getCentre());
-		click(_editor, at(row, 2));
-		check(st(2).trig && st(2).velocity == 127, "VEL: a click on step 3 sets a trig at 127");
-		click(_editor, at(row, 2));
-		check(!st(2).trig, "VEL: a second click takes it off");
-		// A horizontal drag from an empty step paints trigs, one from a trig erases
-		drag(_editor, at(row, 1), steps(4));
-		check(all(1, 5, [&](int s) { return st(s).trig && st(s).velocity == 127; }) && !st(0).trig && !st(6).trig,
-			"VEL: a drag from step 2 to 6 paints five trigs at 127");
-		drag(_editor, at(row, 4), steps(-2));
-		check(st(1).trig && all(2, 4, [&](int s) { return !st(s).trig; }) && st(5).trig,
-			"VEL: a drag from the trig on 5 back to 3 erases 3-5");
-		// A vertical drag on a trig sets its velocity, 1/32 of the range per mm, the trig kept; on an empty step nothing
-		drag(_editor, at(row, 1), down(16));
-		check(st(1).trig && std::abs(st(1).velocity - 64) <= 1, "VEL: 16 mm down on step 2's trig: velocity "
-			+ juce::String(st(1).velocity));
-		drag(_editor, at(row, 7), down(-10));
-		check(!st(7).trig, "VEL: a vertical drag on an empty step sets no trig");
-
-		// ACCENT and SLIDE: a click toggles the step's, a drag paints or erases, the trigs left as they are
-		click(_editor, _editor.seqPage().seqButtonArea(SB::Accent).getCentre());
-		click(_editor, at(row, 1));
-		check(st(1).accent && st(1).trig, "ACCENT: a click accents step 2, its trig kept");
-		click(_editor, at(row, 1));
-		check(!st(1).accent && st(1).trig, "ACCENT: a second click takes the accent off");
-		drag(_editor, at(row, 0), steps(5));
-		check(all(0, 5, [&](int s) { return st(s).accent; }) && !st(0).trig && !st(6).accent,
-			"ACCENT: a drag from step 1 to 6 paints accents, no trig set");
-		drag(_editor, at(row, 3), steps(2));
-		check(all(0, 2, [&](int s) { return st(s).accent; }) && all(3, 5, [&](int s) { return !st(s).accent; }),
-			"ACCENT: a drag from the accent on 4 erases 4-6");
-		click(_editor, _editor.seqPage().seqButtonArea(SB::Slide).getCentre());
-		click(_editor, at(row, 5));
-		check(st(5).slide && st(5).trig && !st(5).accent, "SLIDE: a click slides step 6");
-		drag(_editor, at(row, 8), steps(2));
-		check(all(8, 10, [&](int s) { return st(s).slide; }) && !st(11).slide, "SLIDE: a drag paints slides on 9-11");
-		click(_editor, _editor.seqPage().seqButtonArea(SB::Vel).getCentre());
-		click(_editor, at(row, 9));
-		check(st(9).trig && st(9).slide, "VEL again: a click sets a trig, the step's slide kept");
-
-		// A lane (RESO), drawn on (ticket 36): a press locks its step at the height pointed, trig or not; a drag locks
-		// each step crossed at the pointer's height; Alt takes them off; Shift moves the pressed step's Lock finely; a
-		// double-click takes a Lock off
-		click(_editor, _editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
-		click(_editor, _editor.seqPage().lockMenuArea(index("t01_flt_res")).getCentre());
-		check(_editor.seqPage().lockLanes() == 1, "+ LOCK: RESO's lane");
-		const auto lane = _editor.seqPage().laneArea(0);
-		auto* reso = _processor.parameter("t01_flt_res");
-		const float resoWas = reso->getValue();
-		// Step _s's centre at height _f of the lane, as the lane draws a value (0.6 mm inside its top and bottom)
-		const auto height = [&](const int _s, const float _f)
-		{
-			const float h = static_cast<float>(lane.getHeight()) / mm;
-			return juce::Point<int>(at(lane, _s).x, lane.getY() + juce::roundToInt((0.6f + (1 - _f) * (h - 1.2f)) * mm));
-		};
-		const auto lockValue = [&](const int _s)
-		{
-			const auto* l = lockOn(_s, "t01_flt_res");
-			return l ? reso->convertTo0to1(l->value) : -1.0f;
-		};
-		click(_editor, height(1, 0.75f));
-		click(_editor, height(7, 0.2f));
-		// A lane draws 12 mm, a pixel 1/32 of it: within 0.05
-		check(std::abs(lockValue(1) - 0.75f) < 0.05f && std::abs(lockValue(7) - 0.2f) < 0.05f && !st(7).trig
-			&& reso->getValue() == resoWas, "a lane: a click at three quarters of step 2 (a trig) locks it at "
-			+ juce::String(lockValue(1), 3) + ", at a fifth of step 8 (no trig) at " + juce::String(lockValue(7), 3)
-			+ ", RESO left as it was");
-		drag(_editor, height(10, 0.25f), steps(4));
-		check(all(10, 14, [&](int s) { return std::abs(lockValue(s) - 0.25f) < 0.03f; }),
-			"a lane: a drag at a quarter from step 11 to 15 draws them at " + juce::String(lockValue(12), 3));
-		drag(_editor, height(11, 0.5f), steps(2), juce::ModifierKeys::altModifier);
-		check(lockValue(10) >= 0 && lockValue(14) >= 0 && all(11, 13, [&](int s) { return !lockOn(s, "t01_flt_res"); }),
-			"a lane: Alt and a drag from step 12 to 14 takes their Locks off, 11 and 15 kept");
-		const float before = lockValue(1);
-		drag(_editor, height(1, 0.1f), down(-8), juce::ModifierKeys::shiftModifier);
-		// The first 0.8 mm only make the press a drag (Editor::mouseDrag): 7.2 mm count, 1/320 of the range each
-		check(std::abs(lockValue(1) - before - 0.0225f) < 0.003f, "a lane: Shift and 8 mm up raise step 2's Lock from "
-			+ juce::String(before, 3) + " to " + juce::String(lockValue(1), 3) + ", wherever the press");
-		doubleClick(_editor, height(7, 0.5f));
-		check(!lockOn(7, "t01_flt_res"), "a lane: a double-click on a Lock takes it off");
-		// A trig taken off takes its Locks with it (spec 7)
-		click(_editor, at(row, 1));
-		check(!st(1).trig && st(1).lockCount == 0, "VEL: the trig on step 2 taken off, its Lock goes too");
-
-		// The strips: a press on step 3's and a drag to step 6's put 3-6 in edit and open Sound; a drag on FREQ locks
-		// each of them, a Lock without a note where there is no trig, FREQ itself unchanged
-		_processor.editSequencer([](Sequencer& _s)
-		{
-			auto& p = _s.editPattern(_s.currentPattern());
-			p.clearTrack(0);
-			p.setTrig(0, 2, true);
-		});
-		_editor.tick();
-		const auto strip = [&](const int _k)
-		{
-			return _editor.stepKeyArea(_k).getCentre() + juce::Point<int>(0, juce::roundToInt(21 * mm));
-		};
-		drag(_editor, strip(2), strip(5) - strip(2));
-		check(_editor.page() == Editor::Page::Track, "a strip's press opens Sound");
-		_editor.showFocus(0);
-		openSection(_editor, 2);
-		auto* freq = _processor.parameter("t01_flt_freq");
-		const float freqWas = freq->getValue();
-		drag(_editor, _editor.cellArea("t01_flt_freq").getCentre(), {freqWas < 0.5f ? 50 : -50, 0});
-		const auto* f2 = lockOn(2, "t01_flt_freq");
-		check(f2 && all(3, 5, [&](int s) { return lockOn(s, "t01_flt_freq") && lockOn(s, "t01_flt_freq")->value == f2->value
-			&& !st(s).trig; }) && st(2).trig && !lockOn(6, "t01_flt_freq") && freq->getValue() == freqWas,
-			"strips 3-6 dragged, then FREQ: a Lock on each, without a note on 4-6, FREQ left as it was");
-		// A double-click on a cell takes the Locks of the steps in edit off (a step taken out of the edit by a press of
-		// its own comes back with the Track page's steps, ticket 03 of .scratch/lockstep-v25)
-		drag(_editor, _editor.cellArea("t01_flt_res").getCentre(), {40, 0});
-		check(all(2, 5, [&](int s) { return lockOn(s, "t01_flt_res") != nullptr; }), "RESO dragged: a Lock on 3 to 6");
-		doubleClick(_editor, _editor.cellArea("t01_flt_res").getCentre());
-		check(all(2, 5, [&](int s) { return !lockOn(s, "t01_flt_res"); }) && lockOn(3, "t01_flt_freq"),
-			"a double-click on RESO takes its Locks off the steps in edit, FREQ's kept");
-		// A click outside leaves the edit: a drag then moves the parameter
-		click(_editor, {10, 10});
-		const int locksBefore = st(2).lockCount;
-		drag(_editor, _editor.cellArea("t01_flt_freq").getCentre(), {freqWas < 0.5f ? 50 : -50, 0});
-		check(freq->getValue() != freqWas && st(2).lockCount == locksBefore, "out of the edit, a drag on FREQ moves FREQ");
-		freq->setValueNotifyingHost(freqWas);
-		_processor.editSequencer([](Sequencer& _s) { _s.editPattern(_s.currentPattern()).clearTrack(0); });
-		_editor.tick();
 	}
 
 	// Ticket 02 of .scratch/lockstep-v25: the Track page as the v25 mockup draws it (v25-four-pages.html, 1600 px
@@ -1072,8 +751,8 @@ namespace
 		}
 		click(editor, page.padArea(9).getCentre());
 		check(editor.track() == 9 && editor.page() == Editor::Page::Track, "a click on pad 10 selects Track 10");
-		editor.showPage(Editor::Page::Seq);
-		check(editor.track() == 9, "Track 10 still selected on Seq");
+		editor.showPage(Editor::Page::Pattern);
+		check(editor.track() == 9, "Track 10 still selected on Pattern");
 	}
 
 	// Ticket 03 of .scratch/lockstep-v25: the Track page's steps as the v25 mockup draws them (render()'s steps, 1600
@@ -1148,6 +827,14 @@ namespace
 		drag(editor, box, {0, -60});
 		editor.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
 		check(editor.lockSteps().empty(), "Escape empties the steps chosen");
+		edit([index](Pattern& _p)
+		{
+			_p.step(0, 10).trig = true;
+			_p.setLock(0, 10, index, 40.0f);
+		});
+		editor.tick();
+		click(editor, page.stepArea(10).getCentre());
+		check(!trig(10) && pattern().step(0, 10).lockCount == 0, "the trig on step 11 taken off, its Lock goes too");
 
 		// A page past the length lengthens the Track to it; DOUBLE plays the steps again with their Locks
 		edit([](Pattern& _p) { _p.trackLength[0] = 16; });
@@ -1195,6 +882,132 @@ namespace
 				green += shot.getPixelAt(x, y).getGreen() > 150 && shot.getPixelAt(x, y).getRed() < 80 ? 1 : 0;
 		check(processor.playingStep(0) == 0 && editor.lockSteps() == std::set<int>{0} && green > cell.getWidth(),
 			"step 1 chosen and playing: its green line seen (" + juce::String(green) + " pixels)");
+	}
+
+	// Ticket 08 of .scratch/lockstep-v25, what Seq did and the v25 pages do now: the bar's LIVE (a click on, FREQ
+	// dragged while a step plays its Lock, a second click off) and FILL; a page of 16 steps copied from its word's
+	// right-click on the Track page, the light of 17-32 lengthening the Track, and pasted there with its Locks (ticket
+	// 40 of the v2 map: a pattern grown by a page); a Track's number on the Pattern page copying, pasting, shifting
+	// and clearing that Track; the chain emptied from CHAIN's right-click; MIDI after DUPLICATE
+	void seqMoved()
+	{
+		Processor processor;
+		Editor editor(processor);
+		editor.showPage(Editor::Page::Track);
+		editor.tick();
+		click(editor, editor.barArea(Editor::Bar::Live).getCentre());
+		check(processor.live(), "LIVE: a click turns it on");
+		{
+			Transport transport;
+			processor.setPlayHead(&transport);
+			constexpr int Block = 256;
+			constexpr double Rate = 44100;
+			processor.prepareToPlay(Rate, Block);
+			juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), Block);
+			juce::MidiBuffer midi;
+			for(int at = 0; at < 40 * Block; at += Block)
+			{
+				transport.quarters = at / (Rate / 2);
+				processor.processBlock(buffer, midi);
+			}
+			const int step = processor.playingStep(0);
+			editor.tick();
+			auto* freq = processor.parameter("t01_flt_freq");
+			const float was = freq->getValue();
+			drag(editor, editor.cellArea("t01_flt_freq").getCentre(), {was < 0.5f ? 50 : -50, 0});
+			processor.takeLive();
+			processor.setPlayHead(nullptr);
+			const auto& p = processor.sequencer().pattern(processor.currentPattern());
+			const auto* locks = step >= 0 ? p.locks(0, step) : nullptr;
+			const bool locked = locks && p.step(0, step).lockCount == 1
+				&& locks[0].parameter == freq->getParameterIndex()
+				&& std::abs(locks[0].value - freq->convertFrom0to1(freq->getValue())) < 1e-3f;
+			check(locked && freq->getValue() != was && !p.step(0, step).trig, "LIVE: FREQ dragged while step "
+				+ juce::String(step + 1) + " plays is its Lock, FREQ moved too");
+		}
+		click(editor, editor.barArea(Editor::Bar::Live).getCentre());
+		check(!processor.live(), "LIVE: a second click turns it off");
+		click(editor, editor.barArea(Editor::Bar::Fill).getCentre());
+		const bool fill = processor.sequencer().fill();
+		click(editor, editor.barArea(Editor::Bar::Fill).getCentre());
+		check(fill && !processor.sequencer().fill(), "FILL: a click turns it on, a second off");
+
+		const auto rightClick = [&](const juce::Rectangle<int> _r, const int _item)
+		{
+			const auto c = _r.getCentre();
+			editor.mouseDown(mouse(editor, c, c, 1, juce::ModifierKeys::rightButtonModifier));
+			editor.mouseUp(mouse(editor, c, c, 1, juce::ModifierKeys::rightButtonModifier));
+			editor.tick();
+			click(editor, editor.selectorItemArea(_item).getCentre());
+			editor.tick();
+		};
+		const int pattern = processor.currentPattern();
+		auto* freq = processor.parameter("t01_flt_freq");
+		const auto index = static_cast<uint16_t>(freq->getParameterIndex());
+		processor.editSequencer([&](Sequencer& _s)
+		{
+			auto& p = _s.editPattern(pattern);
+			p.clearTrack(0);
+			p.trackLength[0] = 16;
+			p.step(0, 2).trig = true;
+			p.step(0, 9).trig = true;
+			p.setLock(0, 9, index, 40.0f);
+			p.step(0, 20).trig = true;		// past the length, kept as it was
+		});
+		editor.showTrack(0);
+		editor.tick();
+		rightClick(editor.trackPage().stepPageArea(0), 0);
+		click(editor, editor.trackPage().stepPageArea(1).getCentre());
+		editor.tick();
+		const auto pat = [&]() -> const Pattern& { return processor.sequencer().pattern(pattern); };
+		check(pat().trackLength[0] == 32, "the light of 17-32 lengthens Track 1 to 32: "
+			+ juce::String(pat().trackLength[0]));
+		rightClick(editor.trackPage().stepPageArea(1), 1);
+		bool same = true;
+		for(int s = 0; s < 16; ++s)
+			same = same && pat().step(0, 16 + s).trig == pat().step(0, s).trig && pat().step(0, 16 + s).lockCount
+				== pat().step(0, s).lockCount;
+		const auto* pasted = pat().locks(0, 25);
+		check(same && pasted && pasted[0].parameter == index && pasted[0].value == 40.0f && !pat().step(0, 20).trig,
+			"COPY PAGE on 1-16, PASTE PAGE on 17-32: steps 1-16 and their Locks on 17-32");
+		check(pat().step(0, 2).trig && pat().step(0, 9).lockCount == 1, "the page copied unchanged");
+
+		// A Track's number: COPY TRACK on 2, PASTE TRACK on 3, SHIFT and CLEAR on 3
+		processor.editSequencer([&](Sequencer& _s)
+		{
+			auto& q = _s.editPattern(pattern);
+			q.clearTrack(1);
+			q.clearTrack(2);
+			q.trackLength[1] = q.trackLength[2] = 16;
+			q.step(1, 0).trig = true;
+			q.setLock(1, 0, index, 40.0f);
+			q.step(1, 15).trig = true;
+		});
+		editor.showPage(Editor::Page::Pattern);
+		editor.tick();
+		const auto& rows = editor.patternPage();
+		rightClick(rows.numberArea(1), 0);
+		rightClick(rows.numberArea(2), 1);
+		const auto* copied = pat().locks(2, 0);
+		check(pat().step(2, 0).trig && pat().step(2, 15).trig && copied && copied[0].value == 40.0f,
+			"COPY TRACK on Track 2, PASTE TRACK on 3: its steps and Locks");
+		rightClick(rows.numberArea(2), 3);
+		const auto* shifted = pat().locks(2, 1);
+		check(pat().step(2, 0).trig && pat().step(2, 1).trig && shifted && shifted[0].value == 40.0f
+			&& !pat().step(2, 15).trig,
+			"SHIFT: each step of Track 3 one later, the last first, its Lock with it");
+		rightClick(rows.numberArea(2), 2);
+		bool cleared = true;
+		for(int s = 0; s < 16; ++s)
+			cleared = cleared && !pat().step(2, s).trig;
+		check(cleared && pat().step(1, 0).trig, "CLEAR TRACK empties Track 3 alone");
+
+		// CHAIN's right-click: EMPTY
+		processor.editSequencer([](Sequencer& _s) { _s.setChain({{0, 2, false}, {1, 1, false}}); });
+		editor.tick();
+		rightClick(rows.chainSwitchArea(), 0);
+		check(processor.sequencer().chainLength() == 0, "EMPTY on CHAIN's right-click empties the chain");
+		check(!rows.actionArea(3).isEmpty(), "MIDI after DUPLICATE");
 	}
 
 	// Ticket 04 of .scratch/lockstep-v25: the Pattern page as the v25 mockup draws it (patternRows(), 1600 px wide):
@@ -1489,154 +1302,6 @@ namespace
 		processor.setPlayHead(nullptr);
 	}
 
-	// Ticket 23, LIVE: a click on Seq's LIVE turns it on; with the host's transport playing, a cell dragged on Sound is a
-	// Lock of the step playing, the parameter moving too; a second click turns it off
-	void liveGestures()
-	{
-		Processor processor;
-		Editor editor(processor);
-		editor.showPage(Editor::Page::Seq);
-		editor.tick();
-		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
-		check(processor.live(), "LIVE: a click turns it on");
-		Transport transport;
-		processor.setPlayHead(&transport);
-		constexpr int Block = 256;
-		constexpr double Rate = 44100;
-		processor.prepareToPlay(Rate, Block);
-		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), Block);
-		juce::MidiBuffer midi;
-		for(int at = 0; at < 40 * Block; at += Block)
-		{
-			transport.quarters = at / (Rate / 2);
-			processor.processBlock(buffer, midi);
-		}
-		const int step = processor.playingStep(0);
-		editor.showPage(Editor::Page::Track);
-		editor.tick();
-		auto* freq = processor.parameter("t01_flt_freq");
-		const float was = freq->getValue();
-		drag(editor, editor.cellArea("t01_flt_freq").getCentre(), {was < 0.5f ? 50 : -50, 0});
-		processor.takeLive();
-		processor.setPlayHead(nullptr);
-		const auto& p = processor.sequencer().pattern(processor.currentPattern());
-		const auto* locks = step >= 0 ? p.locks(0, step) : nullptr;
-		const bool locked = locks && p.step(0, step).lockCount == 1
-			&& locks[0].parameter == freq->getParameterIndex()
-			&& std::abs(locks[0].value - freq->convertFrom0to1(freq->getValue())) < 1e-3f;
-		check(locked && freq->getValue() != was && !p.step(0, step).trig, "LIVE: FREQ dragged while step "
-			+ juce::String(step + 1) + " plays is its Lock, FREQ moved too");
-		editor.showPage(Editor::Page::Seq);
-		editor.tick();
-		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
-		check(!processor.live(), "LIVE: a second click turns it off");
-	}
-
-	// Ticket 40: Detail's step chosen (step 1 at first) shows the step playing, its green line over the frame's bottom
-	// edge, which hid it
-	void chosenStepPlays()
-	{
-		Processor processor;
-		Editor editor(processor);
-		editor.showPage(Editor::Page::Seq);
-		editor.showSeqTab(0);
-		editor.tick();
-		Transport transport;
-		processor.setPlayHead(&transport);
-		constexpr int Block = 256;
-		constexpr double Rate = 44100;
-		processor.prepareToPlay(Rate, Block);
-		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), Block);
-		juce::MidiBuffer midi;
-		for(int at = 0; at < 8 * Block && processor.playingStep(0) != 0; at += Block)
-		{
-			transport.quarters = at / (Rate / 2);
-			processor.processBlock(buffer, midi);
-		}
-		processor.setPlayHead(nullptr);
-		check(processor.playingStep(0) == 0, "step 1 plays");
-		editor.tick();
-		const auto shot = memorySnapshot(editor, editor.getLocalBounds());
-		const auto row = editor.seqPage().trigRowArea();
-		const int unit = juce::roundToInt(static_cast<float>(editor.getWidth()) / ui::UnitWidth);
-		int green = 0;
-		for(int y = row.getBottom(); y < row.getBottom() + 3 * unit; ++y)
-		{
-			for(int x = row.getX(); x < row.getX() + row.getWidth() / 16; ++x)
-			{
-				const auto c = shot.getPixelAt(x, y);
-				green += c.getGreen() > 150 && c.getRed() < 100;
-			}
-		}
-		check(green > row.getWidth() / 32, "step 1 chosen and playing shows its green line: "
-			+ juce::String(green) + " green pixels under it");
-	}
-
-	// Ticket 40, a pattern grown by a page: Detail's COPY takes the page of 16 steps shown, a page's light past the
-	// Track's length lengthens it to that page, PASTE puts the steps and their Locks there
-	void pageCopy()
-	{
-		Processor processor;
-		Editor editor(processor);
-		const int pattern = processor.currentPattern();
-		auto* freq = processor.parameter("t01_flt_freq");
-		const auto index = static_cast<uint16_t>(freq->getParameterIndex());
-		processor.editSequencer([&](Sequencer& _s)
-		{
-			auto& p = _s.editPattern(pattern);
-			p.clearTrack(0);
-			p.trackLength[0] = 16;
-			p.step(0, 2).trig = true;
-			p.step(0, 9).trig = true;
-			p.setLock(0, 9, index, 40.0f);
-			p.step(0, 20).trig = true;		// past the length, kept as it was
-		});
-		editor.showTrack(0);
-		editor.showPage(Editor::Page::Seq);
-		editor.showSeqTab(0);
-		editor.tick();
-		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Copy).getCentre());
-		click(editor, editor.stepPageArea(1).getCentre());
-		editor.tick();
-		const auto& p = processor.sequencer().pattern(pattern);
-		check(p.trackLength[0] == 32, "the light of 17-32 lengthens Track 1 to 32: " + juce::String(p.trackLength[0]));
-		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Paste).getCentre());
-		editor.tick();
-		const auto& q = processor.sequencer().pattern(pattern);
-		bool same = true;
-		for(int s = 0; s < 16; ++s)
-			same = same && q.step(0, 16 + s).trig == q.step(0, s).trig && q.step(0, 16 + s).lockCount
-				== q.step(0, s).lockCount;
-		const auto* locks = q.locks(0, 25);
-		check(same && locks && locks[0].parameter == index && locks[0].value == 40.0f && !q.step(0, 20).trig,
-			"PASTE puts steps 1-16 and their Locks on 17-32");
-		check(q.step(0, 2).trig && q.step(0, 9).lockCount == 1, "the page copied unchanged");
-	}
-
-	// PAT LEN back to zero: the automatic length, whose value a drag starts from
-	void patternLengthAuto()
-	{
-		Processor processor;
-		Editor editor(processor);
-		const int pattern = processor.currentPattern();
-		processor.editSequencer([&](Sequencer& _s)
-		{
-			_s.editPattern(pattern).masterLength = 48;
-			_s.editPattern(pattern).trackLength[3] = 20;
-		});
-		editor.showPage(Editor::Page::Seq);
-		editor.tick();
-		const auto at = editor.seqPage().seqButtonArea(SeqPage::SeqButton::PatLength).getCentre();
-		doubleClick(editor, at);
-		editor.tick();
-		const auto& p = processor.sequencer().pattern(pattern);
-		check(p.masterLength == Pattern::AutoLength && p.length() == 32, "PAT LEN double-clicked: automatic, 32 for a Track"
-			" of 20, got " + juce::String(p.masterLength) + " / " + juce::String(p.length()));
-		drag(editor, at, {40, 0});
-		editor.tick();
-		check(p.masterLength > 32, "PAT LEN dragged from automatic starts at 32: " + juce::String(p.masterLength));
-	}
-
 	// Ticket 24, each read back from the Processor: Browse's MACHINES (a double-click, PUT ON TRACK, a drag onto Track 7
 	// put the machine on), Master's M and S (the sequencer's mute and solo) and THR on the curve (the threshold, in one
 	// gesture), FX's cells (a drag in one gesture, SYNC showing TIME or RATE), the Menu's TEMPO
@@ -1810,14 +1475,15 @@ namespace
 	// Ticket 24: every host parameter has a control the mouse reaches, on an editor of its own. Sound shows each
 	// Track's, the Track put on the machine that uses the most of Machine 1-24, each section's pages (a cell an LFO, a
 	// SYNC or a MODE hides counts: those choose it); FX's in each of the 32 states of its SOURCE and SYNC choices, a
-	// cell counting where it shows; Master's, the Menu's, Seq Detail's PATTERN. None for the relays for Push, which aim
+	// cell counting where it shows; Mix's, the Menu's. None for the relays for Push, which aim
 	// at the Track shown
 	void reachable()
 	{
 		Processor processor;
 		Editor editor(processor);
-		// The top bar's, which are no cells: its tempo and HOST (topBar plays their gestures)
-		std::set<juce::String> bound{"tempo", "tempo_host"};
+		// The top bar's, which are no cells: its tempo and HOST (topBar plays their gestures); the pattern, which the
+		// Pattern page's list and arrows ask for (patternList plays them)
+		std::set<juce::String> bound{"tempo", "tempo_host", "pattern"};
 		const auto collect = [&](const bool _shownOnly)
 		{
 			editor.tick();
@@ -1882,8 +1548,7 @@ namespace
 		phaserMode->setValueNotifyingHost(phaserMode->convertTo0to1(2.0f));
 		fxViews();
 		phaserMode->setValueNotifyingHost(0.0f);
-		editor.showPage(Editor::Page::Seq);
-		editor.showSeqTab(0);
+		editor.showPage(Editor::Page::Pattern);
 		collect(true);
 		editor.showMenu(true);
 		collect(true);
@@ -2243,17 +1908,14 @@ namespace
 			const bool browse = editor.page() == Editor::Page::Browse;
 			press(Editor::Bar::Pattern);
 			const bool rows = editor.page() == Editor::Page::Pattern;
-			click(editor, editor.sidePageArea(1).getCentre());
-			editor.tick();
-			const bool seq = rows && editor.page() == Editor::Page::Seq;
 			press(Editor::Bar::Track);
 			const bool sound = editor.page() == Editor::Page::Track;
 			press(Editor::Bar::Menu);
 			const bool menu = !editor.cellArea("oversampling").isEmpty();
 			press(Editor::Bar::Menu);
-			check(mixes && browse && seq && sound && menu && editor.cellArea("oversampling").isEmpty(),
-				"mix opens Mix; library the Library; pattern Pattern, Seq beside it; track Track; the menu its panel, "
-				"again shut (" + juce::String(int(mixes)) + juce::String(int(browse)) + juce::String(int(seq))
+			check(mixes && browse && rows && sound && menu && editor.cellArea("oversampling").isEmpty(),
+				"mix opens Mix; library the Library; pattern Pattern; track Track; the menu its panel, "
+				"again shut (" + juce::String(int(mixes)) + juce::String(int(browse)) + juce::String(int(rows))
 				+ juce::String(int(sound)) + juce::String(int(menu)) + ")");
 		}
 		{
@@ -2403,14 +2065,11 @@ namespace
 				&& std::abs(_a.getBlue() - _b.getBlue()) <= 4;
 		};
 		using P = Editor::Page;
-		// Seq twice: its tracks (the tab it opens on) and a Track's steps
-		struct View { P page; int seqTab; const char* name; };
-		for(const auto& [page, seqTab, name] : {View{P::Track, 1, "Track"}, View{P::Seq, 1, "Seq tracks"},
-			View{P::Seq, 0, "Seq steps"}, View{P::Pattern, 1, "Pattern"}, View{P::Mix, 1, "Mix"},
-			View{P::Browse, 1, "Library"}})
+		struct View { P page; const char* name; };
+		for(const auto& [page, name] : {View{P::Track, "Track"}, View{P::Pattern, "Pattern"}, View{P::Mix, "Mix"},
+			View{P::Browse, "Library"}})
 		{
 			editor.showPage(page);
-			editor.showSeqTab(seqTab);
 			const int w = editor.getWidth(), h = editor.getHeight();
 			// The window as the frames keep it: drawn whole once, then only what each frame repainted
 			editor.tick(1.0 / 60);
@@ -2466,8 +2125,9 @@ namespace
 		}
 		processor.setPlayHead(nullptr);
 
-		// Track 1 sounds, then stops: its light holds 0.1 s (0.8 to the third, over a half), then goes out 0.05 s later
-		editor.showPage(P::Seq);
+		// Track 1 sounds, then stops: its pad's light holds 0.1 s (0.8 to the third, over a half), then goes out 0.05 s
+		// later
+		editor.showPage(P::Track);
 		midi.addEvent(juce::MidiMessage::noteOn(1, 36, static_cast<juce::uint8>(127)), 0);
 		processor.processBlock(buffer, midi);
 		midi.clear();
@@ -2476,12 +2136,12 @@ namespace
 		editor.tick();
 		for(int i = 0; i < 4000 && (processor.liveTracks() & 1); ++i)
 			processor.processBlock(buffer, midi);
-		const juce::Point<float> play(ui::TrackX + ui::TrackPitch / 2, ui::TrackTop + 4);
+		const auto pad = editor.trackPage().padArea(0);
 		editor.tick(0.1);
-		const bool held = !editor.repaintedAt(play);
+		const bool held = !editor.repaintedPixels().intersectsRectangle(pad);
 		editor.tick(0.05);
-		check(!(processor.liveTracks() & 1) && held && editor.repaintedAt(play),
-			"Track 1's PLAY light, its voice stopped, still lit 0.1 s after and out 0.05 s later");
+		check(!(processor.liveTracks() & 1) && held && editor.repaintedPixels().intersectsRectangle(pad),
+			"Track 1's pad light, its voice stopped, still lit 0.1 s after and out 0.05 s later");
 	}
 
 	// Ticket 40: the window sized freely in the unit's proportions, the size kept in the set's state and taken by the
@@ -2544,11 +2204,7 @@ namespace
 		Editor editor(processor);
 		std::printf("face: %s\n", ui::Painter::faceName().toRawUTF8());
 		check(editor.getWidth() == Editor::Width && editor.getHeight() == Editor::Height, "the editor at 1920 x 1008");
-		lanesAsPlayed(_folder);
-		liveGestures();
-		chosenStepPlays();
-		pageCopy();
-		patternLengthAuto();
+		seqMoved();
 		trackTiles(_folder);
 		trackSteps(_folder);
 		patternRows(_folder);
@@ -2765,36 +2421,6 @@ namespace
 			editor.tick();
 		}
 
-		// A click on step key 3 toggles Track 1's step 3, a second takes it off (the keys under the old pages)
-		{
-			editor.showPage(Editor::Page::Seq);
-			const auto trig = [&] { return processor.sequencer().pattern(processor.currentPattern()).step(0, 2).trig; };
-			const bool before = trig();
-			click(editor, editor.stepKeyArea(2).getCentre());
-			check(trig() != before, "a click on step key 3 toggles the trig");
-			click(editor, editor.stepKeyArea(2).getCentre());
-			check(trig() == before, "a second click takes it back");
-			for(const int k : {0, 4, 8, 12, 14})
-				click(editor, editor.stepKeyArea(k).getCentre());
-		}
-
-		// A strip's step: a drag on RESO writes a Lock on step 1, not the parameter
-		{
-			auto* reso = processor.parameter("t01_flt_res");
-			const float base = reso->getValue();
-			const auto strip = editor.stepKeyArea(0).getCentre() + juce::Point<int>(0, 21 * 3);	// 21 mm lower
-			editor.showFocus(2);
-			click(editor, strip);
-			check(editor.page() == Editor::Page::Track && editor.trackPage().section() == 2, "a strip opens the Track "
-				"page, as it was left");
-			drag(editor, editor.cellArea("t01_flt_res").getCentre(), {50, 0});
-			const auto& step = processor.sequencer().pattern(processor.currentPattern()).step(0, 0);
-			check(step.lockCount == 1 && reso->getValue() == base, "a strip, then a drag on RESO: a Lock on step 1 ("
-				+ juce::String(step.lockCount) + "), RESO left as it was");
-			snapshot(editor, _folder.getChildFile("sound-lock.png"));
-			click(editor, {10, 10});	// outside: leaves the lock edit
-		}
-
 		// A Kit in Slot 3, which the pattern's Kit below loads (Kits' gestures are libraryPage's)
 		check(processor.saveKit(2), "a Kit saved in Slot 3");
 
@@ -2987,36 +2613,44 @@ namespace
 				other.deleteFile();
 			}
 
-			// A step's sample (ticket 07 of the v2 map): + LOCK's SAMPLE, on the Sampler's Track, adds its lane; a
-			// click on a step shows Browse choosing its sample, the pointer over a row auditions it, LOCK ON STEP or a
-			// double-click locks it there and shows Seq again; a double-click on the lane is a click and no Lock; a
-			// drag across the lane's Locks takes them off, its X the lane; another page gives the choice up
+			// A step's sample (ticket 07 of the v2 map, on the Track page since ticket 08 of .scratch/lockstep-v25):
+			// steps 3 and 5 chosen on the Sampler's Track, LOCK SAMPLE at the voice's foot shows Browse choosing their
+			// sample, the pointer over a row auditions it, a pad locks it on both and shows the Track page again;
+			// step 7 locks the Sampler's sample and its layer's, each from its focus; another page gives the choice
+			// up
 			{
-				using SB = SeqPage::SeqButton;
-				const auto sampleLock = [&](const int _step)
+				const auto sampleLock = [&](const int _step, const uint16_t _line)
 				{
-					return lockAt(processor.sequencer().pattern(processor.currentPattern()), 0, _step, SampleLock);
+					return lockAt(processor.sequencer().pattern(processor.currentPattern()), 0, _step, _line);
 				};
-				editor.showPage(Editor::Page::Seq);
-				editor.showSeqTab(0);
-				editor.tick();
-				click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
-				editor.tick();
-				const auto entry = editor.seqPage().lockMenuArea(SampleLock);
-				check(!entry.isEmpty(), "+ LOCK lists SAMPLE on the Sampler's Track");
-				click(editor, entry.getCentre());
-				editor.tick();
-				const auto laneStep = [&](const int _step)
+				const auto& page = editor.trackPage();
+				// Focus _section opened, steps _steps alone chosen (Escape closes one layer a press: the focus, then
+				// the steps)
+				const auto choose = [&](const int _section, const std::vector<int>& _steps)
 				{
-					const auto& seq = editor.seqPage();
-					const auto lane = seq.laneArea(seq.lockLanes() - 1 - seq.lockScroll());
-					return juce::Point<int>(lane.getX() + lane.getWidth() * (2 * _step + 1) / 32, lane.getCentreY());
+					for(int i = 0; i < 3 && (!editor.lockSteps().empty() || page.section() >= 0); ++i)
+						editor.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+					editor.tick();
+					openSection(editor, _section);
+					for(const int s : _steps)
+					{
+						const auto c = page.stepArea(s).getCentre();
+						editor.mouseDown(mouse(editor, c, c, 1, juce::ModifierKeys::rightButtonModifier));
+						editor.mouseUp(mouse(editor, c, c, 1, juce::ModifierKeys::rightButtonModifier));
+					}
+					editor.tick();
 				};
-				check(editor.seqPage().lockLanes() >= 1 && !editor.seqPage().lockMenuOpen(), "SAMPLE adds its lane");
-				doubleClick(editor, laneStep(2));
+				editor.showTrack(0);
+				editor.showPage(Editor::Page::Track);
 				editor.tick();
-				check(editor.page() == Editor::Page::Browse && editor.pickStep() == 2 && !sampleLock(2),
-					"a double-click on step 3 shows Browse choosing its sample, no Lock written");
+				choose(0, {});
+				check(page.lockSampleArea().isEmpty(), "no LOCK SAMPLE while no step is chosen");
+				choose(0, {2, 4});
+				check(!page.lockSampleArea().isEmpty(), "LOCK SAMPLE at the Sampler's foot once steps are chosen");
+				click(editor, page.lockSampleArea().getCentre());
+				editor.tick();
+				check(editor.page() == Editor::Page::Browse && editor.pickStep() == 2 && !sampleLock(2, SampleLock),
+					"LOCK SAMPLE shows Browse choosing the sample of steps 3 and 5, no Lock written");
 				const auto rowName = [&](const int _row)
 				{
 					editor.mouseMove(mouse(editor, editor.browsePage().rowArea(_row).getCentre(),
@@ -3031,88 +2665,42 @@ namespace
 				click(editor, editor.browsePage().rowArea(0).getCentre());
 				click(editor, editor.browsePage().padArea(0).getCentre());
 				editor.tick();
-				const auto* locked = sampleLock(2);
+				const auto* locked = sampleLock(2, SampleLock);
+				const auto* also = sampleLock(4, SampleLock);
 				const auto* chosen = locked ? library.find(SampleLibrary::fingerprintText(locked->sample)) : nullptr;
-				check(editor.page() == Editor::Page::Seq && editor.pickStep() < 0 && chosen
-					&& processor.lockSampleName(locked->sample) == chosen->name
-					&& editor.seqPage().laneSteps(SampleLock)[2].locked,
-						"LOCK ON STEP locks the sample pointed at on step 3 ("
-					+ (chosen ? chosen->name : juce::String("none")) + ") and shows Seq, its lane holding it");
-				click(editor, laneStep(4));
-				editor.tick();
-				doubleClick(editor, editor.browsePage().rowArea(1).getCentre());
-				editor.tick();
-				int count = 0;
-				editor.seqPage().laneSteps(SampleLock, &count);
-				check(editor.page() == Editor::Page::Seq && sampleLock(4) && count == 2,
-					"a double-click on a row locks it on step 5: " + juce::String(count) + " sample Locks");
-				snapshot(editor, _folder.getChildFile("seq-sample-lane.png"));
-				drag(editor, laneStep(2), laneStep(5) - laneStep(2));
-				editor.tick();
-				check(!sampleLock(2) && !sampleLock(4) && editor.page() == Editor::Page::Seq,
-					"a drag across the lane's Locks takes them off");
-				click(editor, laneStep(0));
-				editor.showPage(Editor::Page::Track);
-				check(editor.pickStep() < 0, "another page gives the choice up");
-				editor.showPage(Editor::Page::Seq);
-				editor.tick();
-				const int lanes = editor.seqPage().lockLanes();
-				click(editor, editor.seqPage().laneDeleteArea(lanes - 1 - editor.seqPage().lockScroll()).getCentre());
-				editor.tick();
-				check(editor.seqPage().lockLanes() == lanes - 1, "the lane's X takes SAMPLE's lane off");
-				// Ticket 08: LAYER SAMPLE, the sample layer's, on the same step as the Sampler's
-				click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
-				editor.tick();
-				click(editor, editor.seqPage().lockMenuArea(SampleLock).getCentre());
-				click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
-				editor.tick();
-				check(!editor.seqPage().lockMenuArea(SampleLayerLock).isEmpty(), "+ LOCK lists LAYER SAMPLE");
-				click(editor, editor.seqPage().lockMenuArea(SampleLayerLock).getCentre());
-				editor.tick();
-				// Lane _row's step _step, LANES turned to the lane's page (three a page)
-				const auto laneOf = [&](const int _row, const int _step)
-				{
-					for(int g = 0; g < 8
-						&& (_row < editor.seqPage().lockScroll() || _row >= editor.seqPage().lockScroll() + 3); ++g)
-					{
-						click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
-						editor.tick();
-					}
-					const auto lane = editor.seqPage().laneArea(_row - editor.seqPage().lockScroll());
-					return juce::Point<int>(lane.getX() + lane.getWidth() * (2 * _step + 1) / 32, lane.getCentreY());
-				};
-				const int layerRow = editor.seqPage().lockLanes() - 1;
-				click(editor, laneOf(layerRow - 1, 6));
+				check(editor.page() == Editor::Page::Track && editor.pickStep() < 0 && chosen && also
+					&& also->sample == locked->sample && processor.lockSampleName(locked->sample) == chosen->name,
+					"a pad locks the sample pointed at on steps 3 and 5 (" + (chosen ? chosen->name
+					: juce::String("none")) + ") and shows the Track page again");
+				choose(0, {6});
+				click(editor, page.lockSampleArea().getCentre());
 				editor.tick();
 				doubleClick(editor, editor.browsePage().rowArea(0).getCentre());
 				editor.tick();
-				click(editor, laneOf(layerRow, 6));
+				choose(1, {6});
+				check(!page.lockSampleArea().isEmpty(), "LOCK SAMPLE at the layer's foot");
+				click(editor, page.lockSampleArea().getCentre());
 				editor.tick();
 				doubleClick(editor, editor.browsePage().rowArea(1).getCentre());
 				editor.tick();
-				const auto& pattern = processor.sequencer().pattern(processor.currentPattern());
-				const auto* machineLock = lockAt(pattern, 0, 6, SampleLock);
-				const auto* layerLock = lockAt(pattern, 0, 6, SampleLayerLock);
-				check(machineLock && layerLock && machineLock->sample != layerLock->sample
-					&& editor.seqPage().laneSteps(SampleLayerLock)[6].locked,
-						"step 7 locks the Sampler's sample and its "
-					"layer's, each from its own lane");
-				snapshot(editor, _folder.getChildFile("seq-sample-layer-lane.png"));
+				const auto* machineLock = sampleLock(6, SampleLock);
+				const auto* layerLock = sampleLock(6, SampleLayerLock);
+				check(machineLock && layerLock && machineLock->sample != layerLock->sample,
+					"step 7 locks the Sampler's sample and its layer's, each from its own focus");
+				choose(0, {8});
+				click(editor, page.lockSampleArea().getCentre());
+				editor.showPage(Editor::Page::Track);
+				check(editor.pickStep() < 0, "another page gives the choice up");
 				processor.editSequencer([](Sequencer& _s)
 				{
 					auto& p = _s.editPattern(_s.currentPattern());
-					p.removeLock(0, 6, SampleLock);
-					p.removeLock(0, 6, SampleLayerLock);
+					for(const int s : {2, 4, 6})
+					{
+						p.removeLock(0, s, SampleLock);
+						p.removeLock(0, s, SampleLayerLock);
+					}
 				});
-				editor.tick();
-				for(int k = 0; k < 2; ++k)
-				{
-					const auto& seq = editor.seqPage();
-					click(editor, seq.laneDeleteArea(seq.lockLanes() - 1 - seq.lockScroll()).getCentre());
-					editor.tick();
-				}
-				check(editor.seqPage().lockLanes() == lanes - 1, "their X take both lanes off");
-
+				editor.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
 				editor.showTrack(0);
 				editor.showPage(Editor::Page::Browse);
 				editor.tick();
@@ -3613,21 +3201,8 @@ namespace
 				processor.setTrackColour(k, k % 10);
 			editor.tick();
 			snapshot(editor, _folder.getChildFile("sound-colours.png"));
-			editor.showPage(Editor::Page::Seq);
-			editor.showSeqTab(1);
-			click(editor, editor.seqPage().overviewNumberArea(2).getCentre());
-			snapshot(editor, _folder.getChildFile("seq-colour-selector.png"));
-			click(editor, editor.selectorItemArea(6).getCentre());
-			// LENGTH's list dropped from its field, closed by a click beside it (on the list open, LIVE is outside)
-			click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::PatLength).getCentre());
-			snapshot(editor, _folder.getChildFile("seq-length-selector.png"));
-			click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
-			check(processor.trackColour(2) == 6, "Overview's number 3, then the seventh entry: Track 3 BLUE, "
-				+ juce::String(processor.trackColour(2)));
-			snapshot(editor, _folder.getChildFile("seq-overview-colours.png"));
 			for(int k = 0; k < 16; ++k)
 				processor.setTrackColour(k, 0);
-			editor.showSeqTab(0);
 			editor.showPage(Editor::Page::Track);
 			editor.tick();
 		}
@@ -3642,202 +3217,37 @@ namespace
 				.toInt());
 		}
 		editor.showMenu(false);
-		editor.showPage(Editor::Page::Seq);
-		snapshot(editor, _folder.getChildFile("seq.png"));
-		// The step's NOTE and CONDITION lists in their fields' places, each closed by a click beside it
-		click(editor, editor.seqPage().stepFieldArea(0).getCentre());
-		snapshot(editor, _folder.getChildFile("seq-note-selector.png"));
-		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
-		click(editor, editor.seqPage().stepFieldArea(2).getCentre());
-		snapshot(editor, _folder.getChildFile("seq-condition-selector.png"));
-		click(editor, editor.seqPage().seqButtonArea(SeqPage::SeqButton::Live).getCentre());
-		// Seq's lanes after u.html's variant 2: empty lanes open + LOCK's menu; the menu lists every parameter that takes a
-		// Lock, one with a lane greyed and inert, and a press beside it shuts it; past five lanes LANES turns the page; a
-		// lane's X asks again where it holds Locks, any other press disarms it
+		// Ticket 08 of .scratch/lockstep-v25: the chain's entries on the Pattern page, Seq's Patterns tab's gestures
+		// moved there: the fourth entry dragged onto the first moves there; an entry dragged out of the chain leaves it
 		{
-			using SB = SeqPage::SeqButton;
-			const auto index = [&](const juce::String& _id) { return processor.parameter(_id)->getParameterIndex(); };
-			const auto locksOf = [&](const juce::String& _id)
+			processor.editSequencer([](Sequencer& _s) { _s.setChain({{0, 2, false}, {5, 1, true}, {18, 1, false},
+				{33, 1, false}}); });
+			editor.showPage(Editor::Page::Pattern);
+			editor.tick();
+			const auto chain = [&]
 			{
-				int n = 0;
-				const auto& p = processor.sequencer().pattern(processor.currentPattern());
-				for(int s = 0; s < SeqSteps; ++s)
-					for(int i = 0; p.locks(0, s) && i < p.step(0, s).lockCount; ++i)
-						n += p.locks(0, s)[i].parameter == index(_id) ? 1 : 0;
-				return n;
+				std::vector<int> c;
+				const auto& s = processor.sequencer();
+				for(int i = 0; i < s.chainLength(); ++i)
+					c.push_back(s.chainEntry(i).pattern);
+				return c;
 			};
-			processor.editSequencer([](Sequencer& _s)
+			// An entry pressed on its pattern's name, left of its repeats
+			const auto nameOf = [&](const int _i)
 			{
-				auto& p = _s.editPattern(_s.currentPattern());
-				for(int s = 0; s < SeqSteps; ++s)
-					while(p.step(0, s).lockCount)
-						p.removeLock(0, s, p.locks(0, s)[0].parameter);
-			});
+				const auto r = editor.patternPage().chainEntryArea(_i);
+				return juce::Point<int>(r.getX() + r.getWidth() / 10, r.getCentreY());
+			};
+			drag(editor, nameOf(3), nameOf(0) - nameOf(3));
 			editor.tick();
-			check(editor.seqPage().lockLanes() == 0 && !editor.seqPage().lockMenuOpen(),
-				"Track 1 without a Lock: no lane");
-			snapshot(editor, _folder.getChildFile("seq-empty-lanes.png"));
-			click(editor, editor.seqPage().laneArea(1).getCentre());
-			check(editor.seqPage().lockMenuOpen(), "a click on an empty lane opens + LOCK's menu");
-			int listed = 0, expected = 0;
-			const auto* machine = dynamic_cast<juce::AudioParameterChoice*>(processor.parameter("t01_machine"));
-			const int used = machineParameters(processor.machines()[static_cast<size_t>(machine->getIndex())]);
-			std::vector<juce::Rectangle<int>> areas;
-			for(const auto& id : processor.trackIds(0))
-			{
-				// REPEAT GAP's two neither: the Processor plays no Lock of them
-				if(id.endsWith("_machine") || id.endsWith("_output") || id.endsWith("_chokes") || id.endsWith("_gap_sync")
-					|| id.endsWith("_gap_note"))
-				{
-					check(editor.seqPage().lockMenuArea(index(id)).isEmpty(), id + " is not in the menu");
-					continue;
-				}
-				const auto suffix = id.substring(4);
-				if(suffix.startsWithChar('m') && suffix.substring(1).containsOnly("0123456789")
-					&& suffix.substring(1).getIntValue() > used)
-					continue;
-				++expected;
-				const auto area = editor.seqPage().lockMenuArea(index(id));
-				if(area.isEmpty())
-					continue;
-				++listed;
-				for(const auto& other : areas)
-					check(!area.intersects(other), id + "'s entry lies over another");
-				areas.push_back(area);
-			}
-			// The samples, Locks of no parameter: the Sampler's SAMPLE, LAYER SAMPLE
-			for(const uint16_t parameter : {SampleLock, SampleLayerLock})
-				if(const auto area = editor.seqPage().lockMenuArea(parameter); !area.isEmpty())
-				{
-					for(const auto& other : areas)
-						check(!area.intersects(other), "a sample's entry lies over another");
-					areas.push_back(area);
-				}
-			check(!editor.seqPage().lockMenuArea(SampleLayerLock).isEmpty(), "+ LOCK lists LAYER SAMPLE");
-			check(listed == expected && expected > 50, "the menu lists " + juce::String(listed) + " of the Track's "
-				+ juce::String(expected) + " parameters that take a Lock, the sample layer's 14 among them, none over "
-				"another");
-			snapshot(editor, _folder.getChildFile("seq-lock-menu.png"));
-			click(editor, editor.seqPage().lockMenuArea(index("t01_flt_res")).getCentre());
-			check(editor.seqPage().lockLanes() == 1 && !editor.seqPage().lockMenuOpen(),
-				"an entry adds its lane and shuts the menu");
-			click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
-			check(editor.seqPage().lockMenuOpen() && editor.seqPage().lockMenuArea(index("t01_flt_res")).isEmpty(),
-				"+ LOCK opens it again, "
-				"RESO's entry greyed and inert");
-			const float s = static_cast<float>(editor.getWidth()) / ui::UnitWidth;
-			click(editor, {juce::roundToInt(470 * s), juce::roundToInt(236 * s)});
-			check(!editor.seqPage().lockMenuOpen(), "a press beside the entries shuts it");
-			for(const char* id : {"t01_flt_type", "t01_flt_freq", "t01_amp_decay", "t01_lfo1_depth", "t01_send_delay",
-				"t01_drv1_amount"})
-			{
-				click(editor, editor.seqPage().seqButtonArea(SB::AddLock).getCentre());
-				click(editor, editor.seqPage().lockMenuArea(index(id)).getCentre());
-			}
-			check(editor.seqPage().lockLanes() == 7 && editor.seqPage().lockScroll() == 6,
-				"seven lanes, the page of the last added shown");
-			click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
-			check(editor.seqPage().lockScroll() == 0, "LANES turns back to lanes 1-3");
-
-			// Locks to draw: RESO on trigs 5 and 9, 5 sliding to 9; the filter's TYPE on 9
-			processor.editSequencer([&](Sequencer& _s)
-			{
-				auto& p = _s.editPattern(_s.currentPattern());
-				for(const int t : {0, 4, 8, 12})
-					p.setTrig(0, t, true);
-				p.step(0, 4).slide = true;
-				auto* res = processor.parameter("t01_flt_res");
-				p.setLock(0, 4, static_cast<uint16_t>(index("t01_flt_res")), res->convertFrom0to1(0.85f));
-				p.setLock(0, 8, static_cast<uint16_t>(index("t01_flt_res")), res->convertFrom0to1(0.2f));
-				p.setLock(0, 8, static_cast<uint16_t>(index("t01_flt_type")), 2);
-			});
+			check(chain() == std::vector<int>{33, 0, 5, 18}, "the fourth entry dragged onto the first moves there");
+			snapshot(editor, _folder.getChildFile("pattern-chain-moved.png"));
+			drag(editor, nameOf(1), {0, -200});
 			editor.tick();
-			snapshot(editor, _folder.getChildFile("seq-lanes.png"));
-			click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
-			snapshot(editor, _folder.getChildFile("seq-lanes-p2.png"));
-			click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
-			click(editor, editor.seqPage().seqButtonArea(SB::Lanes).getCentre());
-
-			// RESO's lane, first: its X asks again; another press disarms; the X twice takes its two Locks off
-			check(locksOf("t01_flt_res") == 2, "RESO holds 2 Locks");
-			click(editor, editor.seqPage().laneDeleteArea(0).getCentre());
-			snapshot(editor, _folder.getChildFile("seq-delete-armed.png"));
-			check(locksOf("t01_flt_res") == 2 && editor.seqPage().lockLanes() == 7,
-				"a first click on RESO's X keeps its Locks");
-			click(editor, {juce::roundToInt(20 * s), juce::roundToInt(75 * s)});	// on the screen, nothing there
-			click(editor, editor.seqPage().laneDeleteArea(0).getCentre());
-			check(locksOf("t01_flt_res") == 2, "a press elsewhere disarms it: the next click asks again");
-			click(editor, editor.seqPage().laneDeleteArea(0).getCentre());
-			check(locksOf("t01_flt_res") == 0 && editor.seqPage().lockLanes() == 6,
-				"the second click in a row takes RESO's Locks "
-				"and its lane off");
-			// The rest: a lane without a Lock goes at one click
-			for(int guard = 0; editor.seqPage().lockLanes() > 0 && guard < 20; ++guard)
-				click(editor, editor.seqPage().laneDeleteArea(0).getCentre());
-			check(editor.seqPage().lockLanes() == 0, "every lane taken off");
+			check(chain() == std::vector<int>{33, 5, 18}, "an entry dragged out of the chain leaves it");
+			processor.editSequencer([](Sequencer& _s) { _s.setChain({}); });
+			editor.tick();
 		}
-		// Ticket 17: Overview's rows take a click as a trig; Patterns shows the chain
-		{
-			processor.editSequencer([](Sequencer& _s)
-			{
-				for(int t = 0; t < 6; ++t)
-					for(int i = t % 3; i < 16; i += 3 + t)
-						_s.editPattern(_s.currentPattern()).setTrig(t, i, true, 60 + 10 * t);
-				_s.editPattern(_s.currentPattern()).trackLength[2] = 12;
-				_s.editPattern(5).setTrig(0, 0, true);
-				_s.setChain({{0, 2, false}, {5, 1, true}});
-				_s.setMute(4, true);
-			});
-			editor.showSeqTab(1);
-			const int pattern = processor.currentPattern();
-			const bool before = processor.sequencer().pattern(pattern).step(7, 3).trig;
-			click(editor, editor.seqPage().overviewStepArea(7, 3).getCentre());
-			check(processor.sequencer().pattern(pattern).step(7, 3).trig != before,
-				"a click on tracks' row 8 toggles step 4");
-			snapshot(editor, _folder.getChildFile("seq-overview.png"));
-			editor.showSeqTab(2);
-			snapshot(editor, _folder.getChildFile("seq-patterns.png"));
-			// Ticket 04: a click chooses a pattern, "+" adds it to the chain; a cell dragged onto an entry goes before
-			// it; an entry dragged onto another moves there, dragged out of the chain it leaves; REQUEST asks for the
-			// pattern chosen; EMPTY empties the chain
-			{
-				using PB = SeqPage::PatternButton;
-				const auto chain = [&]
-				{
-					std::vector<int> c;
-					const auto& s = processor.sequencer();
-					for(int i = 0; i < s.chainLength(); ++i)
-						c.push_back(s.chainEntry(i).pattern);
-					return c;
-				};
-				const auto across = [&](const juce::Rectangle<int> _from, const juce::Rectangle<int> _to)
-				{
-					drag(editor, _from.getCentre(), _to.getCentre() - _from.getCentre());
-					editor.tick();
-				};
-				click(editor, editor.seqPage().patternCellArea(18).getCentre());
-				check(editor.seqPage().patternChosen() == 18, "a click on B03 chooses it");
-				click(editor, editor.seqPage().patternButtonArea(PB::Add).getCentre());
-				check(chain() == std::vector<int>{0, 5, 18}, "+ adds B03 at the chain's end");
-				across(editor.seqPage().patternCellArea(33), editor.seqPage().chainEntryArea(1));
-				check(chain() == std::vector<int>{0, 33, 5, 18}, "C02 dragged onto the second entry goes before it");
-				across(editor.seqPage().chainEntryArea(3), editor.seqPage().chainEntryArea(0));
-				check(chain() == std::vector<int>{18, 0, 33, 5}, "the fourth entry dragged onto the first moves there");
-				snapshot(editor, _folder.getChildFile("seq-patterns-chain.png"));
-				drag(editor, editor.seqPage().chainEntryArea(1).getCentre(), {0, -200});
-				editor.tick();
-				check(chain() == std::vector<int>{18, 33, 5}, "an entry dragged out of the chain leaves it");
-				auto* asked = processor.parameter("pattern");
-				const float askedWas = asked->getValue();
-				click(editor, editor.seqPage().patternButtonArea(PB::Request).getCentre());
-				check(juce::roundToInt(asked->convertFrom0to1(asked->getValue())) == 19, "REQUEST asks for B03");
-				asked->setValueNotifyingHost(askedWas);
-				click(editor, editor.seqPage().patternButtonArea(PB::Empty).getCentre());
-				check(chain().empty(), "EMPTY empties the chain");
-			}
-			editor.showSeqTab(0);
-		}
-		stepGestures(editor, processor);
 		editor.showPage(Editor::Page::Mix);
 		editor.showMixFocus(MixPage::MasterFocus);
 		{
@@ -3915,8 +3325,6 @@ namespace
 		machineNames(processor);
 		hostNames(processor);
 		editorNames(editor, processor);
-		editor.showPage(Editor::Page::Seq);
-		snapshot(editor, _folder.getChildFile("seq-lock-names.png"));
 		{
 			// The names to look at: a sample player's, a long-named Track's third page, LFO 1 on Machine 1; a machine's card
 			auto* machine = processor.parameter("t01_machine");
@@ -4083,8 +3491,7 @@ namespace
 			target->setValueNotifyingHost(targetWas);
 		}
 		// A frame with nothing new repaints nothing, on every page; the CPU's readout is what processBlock measured
-		for(const auto page : {Editor::Page::Track, Editor::Page::Seq, Editor::Page::Browse, Editor::Page::Pattern,
-			Editor::Page::Mix})
+		for(const auto page : {Editor::Page::Track, Editor::Page::Browse, Editor::Page::Pattern, Editor::Page::Mix})
 		{
 			editor.showPage(page);
 			editor.tick();
@@ -4107,11 +3514,11 @@ namespace
 			editor.tick();
 			check(editor.repainted() == 0, "a frame with the load unchanged in whole percent repaints nothing");
 		}
-		// What a full repaint of Sound and of Seq costs at 1920: printed, to compare before and after a layout's
-		// change. Drawn into a software image, as a window's paint is: JUCE 9's native (Direct2D) image adds the
-		// picture's read-back, which no window pays (without the plates about 270 ms a frame, while a window on the
-		// desktop repainted the same pages at the display's rate: ticket 01 of .scratch/lockstep-v25)
-		for(const auto page : {Editor::Page::Track, Editor::Page::Seq})
+		// What a full repaint of the Track and Pattern pages costs at 1920: printed, to compare before and after a
+		// layout's change. Drawn into a software image, as a window's paint is: JUCE 9's native (Direct2D) image adds
+		// the picture's read-back, which no window pays (without the plates about 270 ms a frame, while a window on
+		// the desktop repainted the same pages at the display's rate: ticket 01 of .scratch/lockstep-v25)
+		for(const auto page : {Editor::Page::Track, Editor::Page::Pattern})
 		{
 			editor.showPage(page);
 			editor.tick();
@@ -4119,7 +3526,7 @@ namespace
 			const double start = juce::Time::getMillisecondCounterHiRes();
 			for(int i = 0; i < frames; ++i)
 				memorySnapshot(editor, editor.getLocalBounds());
-			std::printf("frame cost, %s: %.2f ms a full repaint\n", page == Editor::Page::Track ? "Sound" : "Seq",
+			std::printf("frame cost, %s: %.2f ms a full repaint\n", page == Editor::Page::Track ? "Track" : "Pattern",
 				(juce::Time::getMillisecondCounterHiRes() - start) / frames);
 		}
 		// Browse's wheel repaints its rows alone: nothing outside them changes, and the rows drawn alone are what the
@@ -4171,22 +3578,8 @@ namespace
 		editor.showPage(Editor::Page::Track);
 		editor.setSize(Editor::SmallWidth, Editor::SmallHeight);
 		snapshot(editor, _folder.getChildFile("sound-1280.png"));
-		editor.showPage(Editor::Page::Seq);
-		snapshot(editor, _folder.getChildFile("seq-1280.png"));
-		{
-			// The tracks: a double click on a trig of another Track puts back the trig its first click took off, with
-			// its velocity, and opens the step in that Track's Detail (the Track shown changing lays the page out
-			// again under the double click)
-			const int t = (editor.track() + 3) % 16;
-			const int pattern = processor.currentPattern();
-			processor.editSequencer([&](Sequencer& _s) { _s.editPattern(pattern).setTrig(t, 2, true, 77); });
-			editor.showSeqTab(1);
-			doubleClick(editor, editor.seqPage().overviewStepArea(t, 2).getCentre());
-			editor.tick();
-			const auto& s = processor.sequencer().pattern(pattern).step(t, 2);
-			check(s.trig && s.velocity == 77 && editor.track() == t && editor.seqPage().tab() == 0,
-				"a double click on a trig of Track " + juce::String(t + 1) + " puts it back and opens its Detail");
-		}
+		editor.showPage(Editor::Page::Pattern);
+		snapshot(editor, _folder.getChildFile("pattern-1280.png"));
 	}
 }
 
