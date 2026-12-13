@@ -103,12 +103,12 @@ namespace elektron::drums
 		// Up and down choose the Track above or below (keyPressed), the TextEditors keeping their keys while typed in
 		setWantsKeyboardFocus(true);
 		// Browse's SEARCH, in the list's title line: the dark field of the mockup, its text the list's
-		m_search.setColour(juce::TextEditor::backgroundColourId, colour::button);
+		m_search.setColour(juce::TextEditor::backgroundColourId, look::black);
 		m_search.setColour(juce::TextEditor::textColourId, colour::ink);
 		m_search.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
 		m_search.setColour(juce::TextEditor::focusedOutlineColourId, hue::t.c[1]);
 		m_search.setColour(juce::CaretComponent::caretColourId, colour::ink);
-		m_search.setTextToShowWhenEmpty("search", colour::dim);
+		m_search.setTextToShowWhenEmpty({}, colour::dim);
 		m_search.setSelectAllWhenFocused(true);
 		m_search.onTextChange = [this]
 		{
@@ -152,7 +152,6 @@ namespace elektron::drums
 			m_master.show(false);
 			m_fx.show(-1);
 			m_kits.close();
-			m_browse.close();
 		}
 		m_page = _page;
 		m_menu = false;
@@ -315,9 +314,10 @@ namespace elektron::drums
 	void Editor::resized()
 	{
 		m_processor.setEditorWidth(getWidth());
-		// SEARCH, in Browse's header after its libraries (ticket 07 of .scratch/lockstep-redesign)
-		const juce::Rectangle<float> search{ui::sx(640), ui::sy(15), 240.0f / 3, 24.0f / 3};
-		m_search.setBounds(toPx(search));
+		// SEARCH, on the Library's head line over its rule (ticket 07 of .scratch/lockstep-v25: from 68, 3 columns
+		// less 52 wide, 20 high from 62)
+		const juce::Rectangle<float> search{v25(68), v25(62), v25(3 * 116 + 2 * 16 - 52), v25(20)};
+		m_search.setBounds(toPxUnit(search));
 		auto searchFont = Painter::fontPx(ui::Px{14}, 500);
 		searchFont.setHeight(searchFont.getHeight() * scale());
 		m_search.applyFontToAllText(searchFont, true);
@@ -390,9 +390,9 @@ namespace elektron::drums
 			buildMenu();
 		if(m_selector.open)
 			buildSelector();
-		m_search.setVisible(m_page == Page::Browse && m_browse.searches() && !m_menu);
+		m_search.setVisible(m_page == Page::Browse && !m_menu);
 		if(m_rename.isVisible()
-			&& (m_menu || !(m_page == Page::Kits || (m_page == Page::Browse && m_browse.samples()))))
+			&& (m_menu || !(m_page == Page::Kits || m_page == Page::Browse)))
 			endRename(false);
 		for(auto& r : m_regions)
 			r.last = r.state();
@@ -470,6 +470,12 @@ namespace elektron::drums
 	void Editor::watch(const juce::Rectangle<float> _r, std::function<uint64_t()> _state)
 	{
 		m_regions.push_back({_r, std::move(_state), 0, m_buildingUnit});
+	}
+
+	int Editor::dropTrack() const
+	{
+		// On the Library the pads; elsewhere the Tracks' column
+		return m_page == Page::Browse ? screen::padAt(m_press.last) : trackAt(unitOf(m_press.last));
 	}
 
 	int Editor::trackAt(const juce::Point<float> _unit)
@@ -699,9 +705,9 @@ namespace elektron::drums
 			hit.click = [this, page = page] { showPage(page); };
 			addHit(std::move(hit));
 		}
-		// The Track, Pattern and Mix pages take the window under the bar whole (tickets 02, 04 and 06 of
+		// The Track, Pattern, Mix and Library pages take the window under the bar whole (tickets 02 to 07 of
 		// .scratch/lockstep-v25)
-		if(m_page == Page::Track || m_page == Page::Pattern || m_page == Page::Mix)
+		if(m_page == Page::Track || m_page == Page::Pattern || m_page == Page::Mix || m_page == Page::Browse)
 		{
 			m_buildingUnit = false;
 			return;
@@ -822,6 +828,9 @@ namespace elektron::drums
 		// On the Mix page, at the right of its head until Master and FX go (ticket 08)
 		if(m_page == Page::Mix)
 			return {v25(1368 + 72 * static_cast<float>(_i)), v25(77)};
+		// On the Library, on its head line after SEARCH until Kits goes (ticket 08)
+		if(m_page == Page::Browse)
+			return {v25(440 + 72 * static_cast<float>(_i)), v25(77)};
 		return {SideX, SubBase + static_cast<float>(_i) * SubGap};
 	}
 
@@ -892,8 +901,8 @@ namespace elektron::drums
 			if(on)
 				_p.rect(at.x, at.y + v25(3), Painter::widthV25(name, WordPx, 600), v25(1), look::ink);
 		}
-		// The Track, Pattern and Mix pages draw their own under the bar (buildHardware)
-		if(m_page == Page::Track || m_page == Page::Pattern || m_page == Page::Mix)
+		// The Track, Pattern, Mix and Library pages draw their own under the bar (buildHardware)
+		if(m_page == Page::Track || m_page == Page::Pattern || m_page == Page::Mix || m_page == Page::Browse)
 			return;
 		const int pages = (trackLength(m_track) + 15) / 16;
 		for(int pg = 0; pg < 5; ++pg)
@@ -1001,8 +1010,13 @@ namespace elektron::drums
 			const auto at = m_press.last;
 			// The Track it would go on framed, its column from the name to the Lock strip (the unit's frame, drawn
 			// here in the pages')
-			if(const int k = trackAt(unitOf(at)); k >= 0)
-				p.frame(trackX(k) - PageDX + 0.4f, TrackTop - PageDY, TrackPitch - 0.8f, TrackBottom - TrackTop, h.c[0],
+			if(const int k = screen::padAt(at); k >= 0 && m_page == Page::Browse)
+			{
+				const auto b = screen::padBox(k);
+				p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::ink, v25(3), v25(2));
+			}
+			else if(const int t = trackAt(unitOf(at)); t >= 0)
+				p.frame(trackX(t) - PageDX + 0.4f, TrackTop - PageDY, TrackPitch - 0.8f, TrackBottom - TrackTop, h.c[0],
 					1.8f, 0.6f);
 			p.rect(at.x - 17, at.y - 5, 34, 10, juce::Colour(0xff2b2a26), 0.8f);
 			p.frame(at.x - 17, at.y - 5, 34, 10, h.c[0], 0.8f, 0.3f);
@@ -1050,16 +1064,6 @@ namespace elektron::drums
 		m_pressPage = m_page;
 		if(!samePage && _e.getNumberOfClicks() >= 2)
 			return;
-		// A Browse row's click opened its detail: the second press of the double-click puts its entry on the Track
-		// shown, as a double-click on the row does, and shows the rows again
-		const int opener = m_browse.takeOpener();
-		if(opener >= 0 && _e.getNumberOfClicks() >= 2 && m_page == Page::Browse && m_browse.detail())
-		{
-			m_browse.putOpened(opener);
-			layout();
-			repaint();
-			return;
-		}
 		// The point in each frame: a hit of the hardware takes the unit's mm, a page's the pages'
 		const auto unit = toMm(_e.position), page = unit - juce::Point<float>(PageDX, PageDY);
 		const auto in = [&](const Hit& _h) { return _h.r.contains(_h.unit ? unit : page); };
@@ -1306,14 +1310,13 @@ namespace elektron::drums
 			}
 			return;
 		}
-		if(m_page != Page::Browse)
-			return;
-		if(m_browse.detail())
+		// The Library's rows, two a notch, the pointer over them
+		if(m_page != Page::Browse || !m_browse.rowsArea().contains(_e.position.toInt()))
 			return;
 		// Only the scroll moves where nothing else waits for the next frame's layout: the rows as they were, and only
 		// they drawn again
 		const bool scrollOnly = layoutKey() == m_key;
-		m_browse.scroll(_wheel.deltaY < 0 ? 4 : -4, scrollOnly);
+		m_browse.scroll(_wheel.deltaY < 0 ? 2 : -2, scrollOnly);
 		layout();
 		if(scrollOnly)
 			repaint(m_browse.rowsArea());
@@ -1804,6 +1807,13 @@ namespace elektron::drums
 				toast("A Rytm sound goes on the layer's row or its detail", true);
 			return;
 		}
+		// On the Library: on a pad, its Track's; elsewhere the Track selected's, the Locker then showing IN THIS SET
+		if(m_page == Page::Browse)
+		{
+			const int k = screen::padAt(mm - juce::Point<float>(PageDX, PageDY));
+			loadSample(k >= 0 ? k : m_track, juce::File(file));
+			return;
+		}
 		// On a Track's name or PLAY, that Track's
 		if(const int k = trackAt(mm); k >= 0 && mm.y < StepTop)
 		{
@@ -1885,9 +1895,9 @@ namespace elektron::drums
 
 	void Editor::dropSample(const int _track, const SampleLibrary::Entry& _entry)
 	{
-		// On a step's strip, a Lock of it there (ticket 08); on a Track's pad or keys, its sample, which gives up
-		// choosing the layer's (a Rytm sound imported)
-		if(onStrip(unitOf(m_press.last)))
+		// On a step's strip, a Lock of it there (ticket 08; none beside the Library); on a Track's pad or keys, its
+		// sample, which gives up choosing the layer's (a Rytm sound imported)
+		if(m_page != Page::Browse && onStrip(unitOf(m_press.last)))
 			lockDropped(m_stepPage * 16 + _track, _entry);
 		else
 		{

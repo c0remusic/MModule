@@ -130,10 +130,6 @@ namespace elektron::drums
 
 		// The pads (trackPad()), on the steps' columns: 68 high from 760
 		constexpr float PadY = 760, PadH = 68, StepW = (1568.0f - 15 * 8) / 16;
-		juce::Rectangle<float> padBox(const int _track)
-		{
-			return {vx(M + static_cast<float>(_track) * (StepW + 8)), vy(PadY), v25(StepW), v25(PadH)};
-		}
 		// The steps of the page shown, in the pads' columns (render()'s stepX): a cell of 28 at 700; the band of their
 		// numbers, 16 high, as far from the steps as from the pads (the mockup's at 732 sat 4 from the steps, 12 from
 		// the pads); the head's steps' pages and length on its line
@@ -1354,25 +1350,7 @@ namespace elektron::drums
 		// The pads: a frame; the Track's colour on top, full for the Track selected; its number and its light, lit
 		// while its voice sounds; its machine; what it holds (its sample, else its machine's family)
 		for(int k = 0; k < 16; ++k)
-		{
-			const auto b = padBox(k);
-			if(_p.misses(b))
-				continue;
-			const bool selected = k == track();
-			_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), OffRule, v25(3), v25(1));
-			_p.rect(b.getX(), b.getY(), b.getWidth(), v25(3),
-				trackHue(processor().trackColour(k)).c[0].withAlpha(selected ? 1.0f : 0.45f));
-			_p.textV25(b.getX() + v25(8), b.getY() + v25(22), juce::String(k + 1), 14, selected ? look::ink : look::mid,
-				600);
-			_p.rect(b.getRight() - v25(15), b.getY() + v25(12), v25(7), v25(7),
-				m_host.sounding(k) ? look::ink : OffRule, v25(3.5f));
-			const float w = b.getWidth() - v25(14);
-			_p.textV25(b.getX() + v25(8), b.getY() + v25(42), fit(sentence(m_host.machineName(k)), 12, w), 12,
-				selected ? look::ink : look::mid);
-			const bool sample = m_host.trackMachine(k) == Sampler;
-			_p.textV25(b.getX() + v25(8), b.getY() + v25(60),
-				fit(sample ? holds(k) : holds(k).toLowerCase(), 12, w), 12, Dim);
-		}
+			drawPad(_p, m_host, k, false);
 	}
 
 	std::vector<TrackPage::SoundItem> TrackPage::soundItems(const int _section) const

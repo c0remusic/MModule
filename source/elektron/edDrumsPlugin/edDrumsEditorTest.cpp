@@ -1664,14 +1664,14 @@ namespace
 			doubleClick(_editor, _editor.browsePage().rowArea(3).getCentre());
 			check(plain("t01_machine") == 3, "MACHINES: a double-click on row 4 puts machine 3 on Track 1");
 			click(_editor, _editor.browsePage().rowArea(4).getCentre());
-			click(_editor, _editor.browsePage().buttonArea(BrowsePage::Button::Load).getCentre());
-			check(plain("t01_machine") == 4, "MACHINES: row 5, then PUT ON TRACK");
-			click(_editor, _editor.browsePage().backArea().getCentre());
+			click(_editor, _editor.browsePage().padArea(0).getCentre());
+			check(plain("t01_machine") == 4, "MACHINES: row 5 chosen, then Track 1's pad");
 			_editor.tick();
-			drag(_editor, _editor.browsePage().rowArea(5).getCentre(), _editor.stepKeyArea(6).getCentre()
+			drag(_editor, _editor.browsePage().rowArea(5).getCentre(), _editor.browsePage().padArea(6).getCentre()
 				- _editor.browsePage().rowArea(5).getCentre());
-			check(plain("t07_machine") == 5, "MACHINES: row 6 dragged onto Track 7 puts machine 5 there, "
-				+ juce::String(plain("t07_machine")));
+			check(plain("t07_machine") == 5 && _editor.track() == 6, "MACHINES: row 6 dragged onto Track 7's pad puts "
+				"machine 5 there and selects it, " + juce::String(plain("t07_machine")));
+			_editor.showTrack(0);
 			m1->setValueNotifyingHost(was1);
 			m7->setValueNotifyingHost(was7);
 			_editor.tick();
@@ -2089,6 +2089,151 @@ namespace
 			&& processor.masterReduction() < -0.5f, "Mix: Track 1's meter and the gain reduction repainted while "
 			"the master reduces (" + juce::String(processor.masterReduction(), 1) + " dB)");
 		snapshot(editor, _folder.getChildFile("mix-meters.png"));
+	}
+
+	// Ticket 07 of .scratch/lockstep-v25: the Library page. Its libraries, rows and pads where the mockup has them; the
+	// Kits' words (SAVE NEW, RENAME, EXPORT, IMPORT, SAVE HERE, the pattern's Kit, DELETE) and a Kit loaded by a pad's
+	// second click; the Pattern list's IMPORT and EXPORT; SEARCH, a filter and a sort on the machines; a file dropped
+	// on a pad; a frame with nothing new repainting nothing
+	void libraryPage(const juce::File& _folder)
+	{
+		using B = BrowsePage::Button;
+		Processor processor;
+		Editor editor(processor);
+		click(editor, editor.barArea(Editor::Bar::Library).getCentre());
+		editor.tick();
+		check(editor.page() == Editor::Page::Browse, "library opens the Library page");
+		const auto& page = editor.browsePage();
+		const float s = static_cast<float>(editor.getWidth()) / 1600;
+		const auto at = [&](const juce::Rectangle<int> _r, const float _x, const float _y, const float _w,
+			const float _h)
+		{
+			const auto near = [&](const int _a, const float _b)
+			{
+				return std::abs(static_cast<float>(_a) - _b * s) <= 2;
+			};
+			return near(_r.getX(), _x) && near(_r.getY(), _y) && near(_r.getWidth(), _w) && near(_r.getHeight(), _h);
+		};
+		// Row 3 from colX(1) - 8, 3 above its line, to the grid's end; Track 5's pad on the steps' columns at 760, 68
+		// high
+		const float padW = (1568.0f - 15 * 8) / 16;
+		check(at(page.rowArea(2), 140, 197, 1444, 32) && at(page.padArea(4), 16 + 4 * (padW + 8), 760, padW, 68),
+			"Library: row 3 and Track 5's pad where the mockup has them");
+
+		// Kits: SAVE NEW fills the first empty Slot; RENAME in place; EXPORT, then IMPORT into the next empty Slot;
+		// SAVE HERE over another Slot's Kit asks again; the pattern's Kit; DELETE asks again
+		for(int i = 0; i < Processor::KitSlots; ++i)
+			processor.clearKit(i);
+		click(editor, page.treeArea(0).getCentre());
+		editor.tick();
+		check(page.count() == 0, "KITS lists no Kit in an empty Bank");
+		click(editor, page.buttonArea(B::SaveNew).getCentre());
+		editor.tick();
+		check(!processor.kitSlot(0).empty() && page.count() == 1 && page.item() == 0, "SAVE NEW fills slot 01, chosen");
+		click(editor, page.buttonArea(B::Rename).getCentre());
+		editor.renameField().setText("Dusty", false);
+		editor.renameField().onReturnKey();
+		editor.tick();
+		check(processor.kitSlot(0).name == "Dusty", "RENAME names it " + processor.kitSlot(0).name);
+		const auto kitFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
+			.getChildFile("edDrumsLibraryKit.edkit");
+		kitFile.deleteFile();
+		Editor::chooseFileForTests = [kitFile](const juce::String&) { return kitFile; };
+		click(editor, page.buttonArea(B::Export).getCentre());
+		click(editor, page.buttonArea(B::ImportKit).getCentre());
+		editor.tick();
+		check(kitFile.existsAsFile() && processor.kitSlot(1).name == "Dusty" && page.item() == 1,
+			"EXPORT writes it, IMPORT reads it into slot 02");
+		click(editor, page.buttonArea(B::SaveHere).getCentre());
+		editor.tick();
+		const bool asks = processor.currentKit() != 1;
+		click(editor, page.buttonArea(B::SaveHere).getCentre());
+		editor.tick();
+		check(asks && processor.currentKit() == 1, "SAVE HERE over slot 02 asks again, then saves");
+		click(editor, page.buttonArea(B::PatternKit).getCentre());
+		editor.tick();
+		const bool bound = processor.patternKit(processor.currentPattern()) == 1;
+		click(editor, page.buttonArea(B::PatternKit).getCentre());
+		editor.tick();
+		check(bound && processor.patternKit(processor.currentPattern()) == -1,
+			"the pattern loads slot 02 at its start, a second click keeps the Kit");
+		// A Kit loaded by a pad: the first click frames all 16, the second loads
+		auto* freq = processor.parameter("t02_flt_freq");
+		const float saved = freq->getValue();
+		click(editor, page.rowArea(0).getCentre());
+		freq->setValueNotifyingHost(saved < 0.5f ? 0.9f : 0.1f);
+		editor.tick();
+		click(editor, page.padArea(4).getCentre());
+		editor.tick();
+		const bool framed = freq->getValue() != saved;
+		snapshot(editor, _folder.getChildFile("library-kit-confirm.png"));
+		click(editor, page.padArea(4).getCentre());
+		editor.tick();
+		check(framed && freq->getValue() == saved && processor.currentKit() == 0,
+			"a pad frames the 16 Tracks, a second click loads slot 01");
+		click(editor, page.rowArea(1).getCentre());
+		click(editor, page.buttonArea(B::Delete).getCentre());
+		editor.tick();
+		const bool kept = !processor.kitSlot(1).empty();
+		click(editor, page.buttonArea(B::Delete).getCentre());
+		editor.tick();
+		check(kept && processor.kitSlot(1).empty() && page.count() == 1, "DELETE asks again, then empties slot 02");
+
+		// The Pattern list's EXPORT and IMPORT
+		const auto patternFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
+			.getChildFile("edDrumsLibraryPattern.edpattern");
+		patternFile.deleteFile();
+		Editor::chooseFileForTests = [patternFile](const juce::String&) { return patternFile; };
+		check(processor.exportPattern(0, patternFile) && processor.importPattern(3, patternFile),
+			"a pattern exported, imported in A04");
+		Editor::chooseFileForTests = nullptr;
+		kitFile.deleteFile();
+		patternFile.deleteFile();
+
+		// SEARCH, a type filter and a sort on the machines
+		click(editor, page.treeArea(3).getCentre());
+		editor.tick();
+		const int all = page.count();
+		editor.searchField().setText("kick", false);
+		editor.searchField().onTextChange();
+		const int kicks = page.count();
+		click(editor, page.machineSourceArea(2).getCentre());
+		const int sampled = page.count();
+		click(editor, page.machineSourceArea(0).getCentre());
+		editor.searchField().setText({}, false);
+		editor.searchField().onTextChange();
+		click(editor, page.segmentArea(1 + static_cast<int>(names::Type::Snare)).getCentre());
+		const int snares = page.count();
+		click(editor, page.sortArea(0).getCentre());
+		click(editor, page.sortArea(0).getCentre());
+		const auto order = page.order();
+		const auto* choice = dynamic_cast<const juce::AudioParameterChoice*>(processor.parameter("t01_machine"));
+		const bool down = order.size() >= 2 && choice
+			&& choice->choices[order.front()].compareNatural(choice->choices[order.back()]) >= 0;
+		check(kicks > 0 && kicks < all && sampled > 0 && sampled < kicks && snares > 0 && snares < all && down,
+			"SEARCH \"kick\" leaves " + juce::String(kicks) + " of " + juce::String(all) + ", samples "
+			+ juce::String(sampled) + "; SNARE " + juce::String(snares) + ", NAME sorted the other way");
+		click(editor, page.segmentArea(0).getCentre());
+		click(editor, page.sortArea(0).getCentre());
+		snapshot(editor, _folder.getChildFile("library-machines.png"));
+
+		// A file dropped on Track 9's pad: its sample there, Track 9 selected
+		const auto wav = juce::File::getSpecialLocation(juce::File::tempDirectory)
+			.getChildFile("edDrumsLibraryDrop.wav");
+		juce::WavAudioFormat format;
+		writeSound(format, wav, 44100, 4410);
+		const auto pad = page.padArea(8).getCentre();
+		editor.filesDropped({wav.getFullPathName()}, pad.x, pad.y);
+		editor.tick();
+		check(processor.sampleName(8) == wav.getFileName(), "a file dropped on Track 9's pad loads "
+			+ processor.sampleName(8));
+		wav.deleteFile();
+
+		// Nothing new, nothing repainted
+		editor.tick();
+		editor.tick();
+		check(editor.repainted() == 0, "Library: a frame with nothing new repaints nothing ("
+			+ juce::String(editor.repainted()) + ")");
 	}
 
 	// Ticket 24: Master's GR, on an editor of its own: loud Hits through the master on, its reduction below 0 dB and
@@ -2510,6 +2655,7 @@ namespace
 		patternRows(_folder);
 		patternList(_folder);
 		mixPage(_folder);
+		libraryPage(_folder);
 
 		using S = Processor::Section;
 		trackCoverage(editor, processor, 0, "Track page, Track 1");
@@ -2925,13 +3071,14 @@ namespace
 			click(editor, editor.browsePage().treeArea(4).getCentre());
 			check(editor.browsePage().count() == 3 + factoryCount,
 				"SAMPLES, BY TYPE lists them all, FACTORY's included");
-			drag(editor, editor.browsePage().rowArea(0).getCentre(), editor.stepKeyArea(5).getCentre()
+			drag(editor, editor.browsePage().rowArea(0).getCentre(), editor.browsePage().padArea(5).getCentre()
 				- editor.browsePage().rowArea(0).getCentre());
-			check(processor.sampleName(5).isNotEmpty(), "a drag onto Track 6 loads " + processor.sampleName(5));
+			check(processor.sampleName(5).isNotEmpty(), "a drag onto Track 6's pad loads " + processor.sampleName(5));
+			editor.showTrack(0);
 			click(editor, editor.browsePage().treeArea(2).getCentre());
 			editor.tick();
 			click(editor, editor.browsePage().rowArea(0).getCentre());	// opened, auditioned: its sound drawn
-			check(processor.auditioned() != nullptr && editor.browsePage().detail(),
+			check(processor.auditioned() != nullptr && editor.browsePage().chosen(),
 				"a click opens the sample and plays it, LISTEN WHILE CHOOSING on");
 			{
 				const auto nameOf = [&](const int _row)
@@ -2942,19 +3089,17 @@ namespace
 				};
 				const auto heard = [&] { return processor.auditioned() ? juce::String::fromUTF8(
 					processor.auditioned()->name.c_str()) : juce::String(); };
-				click(editor, editor.browsePage().backArea().getCentre());
 				editor.tick();
 				const auto opened = heard();
 				click(editor, editor.browsePage().playArea(1).getCentre());
 				const auto played = heard();
-				check(!editor.browsePage().detail() && nameOf(1) >= 0 && played.isNotEmpty() && played != opened,
+				check(nameOf(1) >= 0 && played.isNotEmpty() && played != opened,
 					"the play triangle plays row 2 (" + played + "), the list stays");
 				click(editor, editor.browsePage().listenArea().getCentre());
 				editor.tick();
 				click(editor, editor.browsePage().rowArea(0).getCentre());
-				check(!editor.browsePage().listenWhileChoosing() && editor.browsePage().detail() && heard() == played,
+				check(!editor.browsePage().listenWhileChoosing() && editor.browsePage().chosen() && heard() == played,
 					"LISTEN WHILE CHOOSING off: a row opened plays nothing");
-				click(editor, editor.browsePage().backArea().getCentre());
 				editor.tick();
 				click(editor, editor.browsePage().listenArea().getCentre());
 				editor.tick();
@@ -2984,12 +3129,11 @@ namespace
 				"RENAME names the first row's sample, no file renamed");
 			// LOAD ON TRACK, at the card's foot; then ON TRACK 1, a state
 			snapshot(editor, _folder.getChildFile("browse-sample-load.png"));
-			click(editor, editor.browsePage().buttonArea(B::Load).getCentre());
-			check(processor.sampleName(0) == "hh closed.wav", "LOAD ON TRACK loads " + processor.sampleName(0));
+			click(editor, editor.browsePage().padArea(0).getCentre());
+			check(processor.sampleName(0) == "hh closed.wav", "Track 1's pad loads " + processor.sampleName(0));
 			snapshot(editor, _folder.getChildFile("browse-samples.png"));
 			click(editor, editor.browsePage().buttonArea(B::Type).getCentre());
 			snapshot(editor, _folder.getChildFile("browse-type-selector.png"));
-			click(editor, editor.browsePage().backArea().getCentre());	// beside the list: it closes, nothing else
 
 			// A Rytm sound (ticket 21 of the v2 map) dropped on the SAMPLE LAYER block: its SAMPLE page as the
 			// layer's values, its end the Rytm's, Browse chosen for its sample, which a double-click loads on the layer
@@ -3089,7 +3233,7 @@ namespace
 				check(first.isNotEmpty() && second.isNotEmpty() && first != second,
 					"the pointer over a row auditions it: " + first + ", then " + second);
 				click(editor, editor.browsePage().rowArea(0).getCentre());
-				click(editor, editor.browsePage().buttonArea(B::Load).getCentre());
+				click(editor, editor.browsePage().padArea(0).getCentre());
 				editor.tick();
 				const auto* locked = sampleLock(2);
 				const auto* chosen = locked ? library.find(SampleLibrary::fingerprintText(locked->sample)) : nullptr;
@@ -3173,39 +3317,6 @@ namespace
 				}
 				check(editor.seqPage().lockLanes() == lanes - 1, "their X take both lanes off");
 
-				// A Browse row dropped on step 10's strip: the Sampler's sample on Track 1, the layer's on Track 2,
-				// which another machine plays
-				const float mm = static_cast<float>(editor.getWidth()) / ui::UnitWidth;
-				const auto strip = [&](const int _step)
-				{
-					return juce::Point<int>(editor.stepKeyArea(_step).getCentreX(),
-						juce::roundToInt((ui::StripY + ui::StripH / 2) * mm));
-				};
-				editor.showPage(Editor::Page::Browse);
-				editor.tick();
-				drag(editor, editor.browsePage().rowArea(0).getCentre(),
-					strip(9) - editor.browsePage().rowArea(0).getCentre());
-				editor.tick();
-				check(sampleLock(9) && editor.page() == Editor::Page::Browse,
-					"a row dropped on step 10's strip locks the Sampler's sample there");
-				editor.showTrack(1);
-				auto* machine2 = processor.parameter("t02_machine");
-				check(!(processor.machines()[static_cast<size_t>(juce::roundToInt(machine2->convertFrom0to1(
-					machine2->getValue())))] == Sampler), "Track 2 is no Sampler");
-				editor.showPage(Editor::Page::Browse);
-				editor.tick();
-				drag(editor, editor.browsePage().rowArea(1).getCentre(),
-					strip(9) - editor.browsePage().rowArea(1).getCentre());
-				editor.tick();
-				const auto& dropped = processor.sequencer().pattern(processor.currentPattern());
-				check(lockAt(dropped, 1, 9, SampleLayerLock) && !lockAt(dropped, 1, 9, SampleLock),
-					"on Track 2, it locks the layer's");
-				processor.editSequencer([](Sequencer& _s)
-				{
-					auto& p = _s.editPattern(_s.currentPattern());
-					p.removeLock(0, 9, SampleLock);
-					p.removeLock(1, 9, SampleLayerLock);
-				});
 				editor.showTrack(0);
 				editor.showPage(Editor::Page::Browse);
 				editor.tick();
@@ -3216,10 +3327,7 @@ namespace
 			editor.tick();
 			check(editor.browsePage().count() == 3, "the source's segment lists its 3 samples");
 			click(editor, editor.browsePage().segmentArea(segmentOf(samples.getFileName())).getCentre());
-			editor.tick();
-			check(editor.browsePage().detail() && editor.browsePage().item() < 0,
-				"the source chosen again opens its card");
-			click(editor, editor.browsePage().buttonArea(B::Rename).getCentre());
+			check(editor.renameField().isVisible(), "the source chosen again renames it in place");
 			editor.renameField().setText("Drums 2024", false);
 			editor.renameField().onReturnKey();
 			editor.tick();
@@ -3231,7 +3339,6 @@ namespace
 			const auto& factory = processor.factorySamples();
 			if(!factory.empty())
 			{
-				click(editor, editor.browsePage().backArea().getCentre());
 				editor.tick();
 				click(editor, editor.browsePage().segmentArea(2).getCentre());
 				editor.tick();
@@ -3241,7 +3348,6 @@ namespace
 				snapshot(editor, _folder.getChildFile("browse-factory-source.png"));
 				click(editor, editor.browsePage().rowArea(0).getCentre());
 				check(processor.auditioned() && processor.auditioned()->factory > 0, "a click auditions the factory sample");
-				click(editor, editor.browsePage().backArea().getCentre());
 				editor.tick();
 				doubleClick(editor, editor.browsePage().rowArea(0).getCentre());
 				editor.tick();
@@ -3258,7 +3364,6 @@ namespace
 			juce::String error;
 			check(processor.loadSample(7, temp.getChildFile("edDrumsEditorElsewhere.wav"), error), "a sample on Track 8");
 			editor.tick();
-			click(editor, editor.browsePage().backArea().getCentre());
 			editor.tick();
 			const int setSegment = editor.browsePage().segments() - 1;
 			click(editor, editor.browsePage().segmentArea(setSegment).getCentre());
@@ -3280,11 +3385,10 @@ namespace
 			check(packSource >= 0 && library.sources()[static_cast<size_t>(packSource)].kind
 				== SampleLibrary::Kind::Imported, "the pack is an IMPORTED source");
 			const auto copy = packSource >= 0 ? library.sources()[static_cast<size_t>(packSource)].folder : juce::File();
-			for(int k = 0; k < 2; ++k)
-			{
-				click(editor, editor.browsePage().segmentArea(packSource + 1).getCentre());
-				editor.tick();
-			}
+			click(editor, editor.browsePage().segmentArea(packSource + 1).getCentre());
+			editor.tick();
+			click(editor, editor.browsePage().rowArea(0).getCentre());
+			editor.tick();
 			click(editor, editor.browsePage().buttonArea(B::Remove).getCentre());
 			editor.tick();
 			check(library.sources().size() == 3 && copy.isDirectory(), "a first click on REMOVE SOURCE keeps the pack");
@@ -3294,21 +3398,19 @@ namespace
 			check(library.sources().size() == 2 && !copy.exists() && pack.getChildFile("clap 909.wav").existsAsFile(),
 				"the second click erases the pack's copy, the pack stays");
 			// The linked folder: one click, its files stay
-			for(int k = 0; k < 2; ++k)
-			{
-				click(editor, editor.browsePage().segmentArea(segmentOf("Drums 2024")).getCentre());
-				editor.tick();
-			}
+			click(editor, editor.browsePage().segmentArea(segmentOf("Drums 2024")).getCentre());
+			editor.tick();
+			click(editor, editor.browsePage().rowArea(0).getCentre());
+			editor.tick();
 			click(editor, editor.browsePage().buttonArea(B::Remove).getCentre());
 			settle();
 			check(library.sources().size() == 1 && samples.getChildFile("kick_01.wav").existsAsFile(),
 				"REMOVE SOURCE on the linked folder: it leaves, its files on the disk");
 			snapshot(editor, _folder.getChildFile("browse-locker.png"));
-			// FOR TRACK n in the header: the Tracks in its place, one chosen the Track shown, where loads go
-			click(editor, editor.browsePage().targetArea().getCentre());
-			snapshot(editor, _folder.getChildFile("browse-target-selector.png"));
-			click(editor, editor.selectorItemArea(2).getCentre());
-			check(editor.track() == 2, "FOR TRACK: Track 3 chosen shows it, " + juce::String(editor.track() + 1));
+			// A pad, nothing chosen: its Track selected
+			click(editor, editor.browsePage().padArea(2).getCentre());
+			check(!editor.browsePage().chosen() && editor.track() == 2, "a pad, nothing chosen, selects Track 3: "
+				+ juce::String(editor.track() + 1));
 			editor.showTrack(0);
 		}
 
@@ -3337,24 +3439,26 @@ namespace
 			editor.tick();
 			check(editor.browsePage().count() >= 2, "KITS lists " + juce::String(editor.browsePage().count())
 				+ " Kits");
+			const int first = editor.browsePage().order()[0];
 			doubleClick(editor, editor.browsePage().rowArea(0).getCentre());
-			check(processor.currentKit() == 2, "a double-click on KITS' first row loads Slot 3");
+			check(processor.currentKit() == first, "a double-click on KITS' first row loads its Slot, "
+				+ juce::String(processor.currentKit() + 1));
 			click(editor, editor.browsePage().treeArea(1).getCentre());
 			editor.tick();
 			check(editor.browsePage().count() == 1 && editor.searchField().isVisible(),
 				"TRACK SOUNDS lists the sound saved");
 			click(editor, editor.browsePage().rowArea(0).getCentre());
-			check(processor.auditioned() != nullptr && editor.browsePage().detail(),
+			check(processor.auditioned() != nullptr && editor.browsePage().chosen(),
 				"a click opens the Track sound and plays it");
 			snapshot(editor, _folder.getChildFile("browse-sounds.png"));
-			click(editor, editor.browsePage().backArea().getCentre());
 			editor.tick();
 			doubleClick(editor, editor.browsePage().rowArea(0).getCentre());
 			check(juce::roundToInt(level->convertFrom0to1(level->getValue())) == 33, "a double-click loads it on Track 1");
-			drag(editor, editor.browsePage().rowArea(0).getCentre(), editor.stepKeyArea(3).getCentre()
+			drag(editor, editor.browsePage().rowArea(0).getCentre(), editor.browsePage().padArea(3).getCentre()
 				- editor.browsePage().rowArea(0).getCentre());
 			auto* level4 = processor.parameter("t04_level");
 			check(juce::roundToInt(level4->convertFrom0to1(level4->getValue())) == 33, "a drag loads it on Track 4");
+			editor.showTrack(0);
 		}
 
 		// Ticket 24: MACHINES' gestures, Master's M, S and THR, FX's cells and SYNC, the Menu's TEMPO
@@ -4031,7 +4135,7 @@ namespace
 				if(t.containsIgnoreCase("ELEKTRON") || t.containsIgnoreCase("MACHINEDRUM") || words.contains("UW"))
 					branded.addIfNotAlreadyThere(t);
 			}
-			check(branded.isEmpty() && drawn.contains("Locker") && drawn.contains("add folder")
+			check(branded.isEmpty() && drawn.contains("locker") && drawn.contains("add folder")
 				&& drawn.contains("import pack"), "Browse and the Menu: " + juce::String(drawn.size())
 				+ " texts drawn, none names a brand" + (branded.isEmpty() ? juce::String() : ": " + branded.joinIntoString(" | ")));
 			check(menu.contains("window") && menu.contains("audio") && !menu.contains("ELEKTRON CONTENT", true)
@@ -4098,7 +4202,10 @@ namespace
 				int analog = -1;
 				for(int c = 1; c < 16 && analog < 0; ++c)
 				{
-					click(editor, editor.browsePage().machineFamilyArea(c).getCentre());
+					click(editor, editor.browsePage().familyArea().getCentre());
+					editor.tick();
+					click(editor, editor.selectorItemArea(c).getCentre());
+					editor.tick();
 					const auto f = editor.browsePage().machinesListed();
 					if(!f.empty() && juce::String(names::family(list[static_cast<size_t>(f[0])])) == "ANALOG")
 						analog = static_cast<int>(f.size());
@@ -4131,10 +4238,9 @@ namespace
 				check(up && sorted(-1), "TYPE sorts the machines by type, a second click the other way");
 				const int first = editor.browsePage().order()[0];
 				click(editor, editor.browsePage().rowArea(0).getCentre());
-				check(editor.browsePage().detail() && editor.browsePage().item() == first,
-					"a row opens its machine's detail");
+				check(editor.browsePage().chosen() && editor.browsePage().item() == first,
+					"a row chooses its machine, the band shows it");
 				snapshot(editor, _folder.getChildFile("browse-machine-detail.png"));
-				click(editor, editor.browsePage().backArea().getCentre());
 				editor.tick();
 
 				// Ticket 08 of the redesign: each machine's Hit rendered apart, the rows shown first, drawn on its row;
@@ -4197,11 +4303,10 @@ namespace
 					++row;
 				click(editor, editor.browsePage().playArea(row).getCentre());
 				const auto* sound = processor.machinePreview(order[static_cast<size_t>(row)]);
-				check(!editor.browsePage().detail() && sound && processor.auditioned()
+				check(sound && processor.auditioned()
 					&& processor.auditioned()->pcm.size() == sound->pcm.size(), "a machine's play plays its Hit");
 				click(editor, editor.browsePage().rowArea(row).getCentre());
 				snapshot(editor, _folder.getChildFile("browse-machine-sound.png"));
-				click(editor, editor.browsePage().backArea().getCentre());
 				editor.tick();
 			}
 			machine->setValueNotifyingHost(was);
@@ -4267,7 +4372,8 @@ namespace
 			const auto before = whole();
 			juce::MouseWheelDetails wheel{};
 			wheel.deltaY = -1.0f;
-			editor.mouseWheelMove(mouse(editor, {900, 500}, {900, 500}), wheel);
+			editor.mouseWheelMove(mouse(editor, editor.browsePage().rowsArea().getCentre(),
+				editor.browsePage().rowsArea().getCentre()), wheel);
 			editor.tick();
 			const auto after = whole();
 			const auto rows = editor.browsePage().rowsArea();
@@ -4289,7 +4395,8 @@ namespace
 				+ juce::String(inside) + " pixels) and nothing outside them (" + juce::String(outside)
 				+ "); the rows drawn alone as the whole window draws them (" + juce::String(differs) + " differ)");
 			wheel.deltaY = 1.0f;
-			editor.mouseWheelMove(mouse(editor, {900, 500}, {900, 500}), wheel);
+			editor.mouseWheelMove(mouse(editor, editor.browsePage().rowsArea().getCentre(),
+				editor.browsePage().rowsArea().getCentre()), wheel);
 		}
 		editor.showPage(Editor::Page::Track);
 		editor.setSize(Editor::SmallWidth, Editor::SmallHeight);

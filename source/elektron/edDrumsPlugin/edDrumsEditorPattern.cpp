@@ -772,6 +772,30 @@ namespace elektron::drums
 					add("paste " + patternName(m_clipFrom), [this, index] { pastePattern(index); });
 				add("duplicate", [this, index] { duplicatePattern(index); });
 				add("add to chain", [this, index] { addToChain(index); });
+				add("import...", [this, index]
+				{
+					m_host.chooseFile("Import into pattern " + patternName(index), "*.edpattern", false,
+						[this, index](const juce::File& _f)
+						{
+							if(processor().importPattern(index, _f))
+								m_host.toast("Imported " + _f.getFileNameWithoutExtension() + " in "
+									+ patternName(index));
+							else
+								m_host.toast(_f.getFileName() + " is not a pattern", true);
+						});
+				});
+				add("export...", [this, index]
+				{
+					m_host.chooseFile("Export pattern " + patternName(index), "*.edpattern", true,
+						[this, index](const juce::File& _f)
+						{
+							const auto file = _f.withFileExtension(".edpattern");
+							if(processor().exportPattern(index, file))
+								m_host.toast("Exported to " + file.getFileName());
+							else
+								m_host.toast(file.getFileName() + " could not be written", true);
+						});
+				});
 				m_host.select(r.getX(), r.getBottom(), items, [](int) { return false; },
 					[acts](const int _i) { acts[static_cast<size_t>(_i)](); });
 			};

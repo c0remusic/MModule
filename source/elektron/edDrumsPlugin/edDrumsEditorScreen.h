@@ -155,6 +155,16 @@ namespace elektron::drums::screen
 		static const ConditionList list;
 		return list;
 	}
+	// The 16 Tracks' pads (the v25 mockup's trackPad()), on the steps' columns: 68 high from 760, in the pages' mm.
+	// The Track page's and the Library's
+	juce::Rectangle<float> padBox(int _track);
+	// The pad under _page (the pages' mm), -1 none
+	int padAt(juce::Point<float> _page);
+	// What Track _track holds, as its pad says it: its sample, else its machine's family
+	juce::String holdsOf(const PageHost& _host, int _track);
+	// Track _track's pad: a frame (in ink where _aimed); its colour on top, full for the Track selected; its number
+	// and its light, lit while its voice sounds; its machine; what it holds (_holds in ink in its place where given)
+	void drawPad(ui::Painter& _p, const PageHost& _host, int _track, bool _aimed, const juce::String& _holds = {});
 	// A send effect's values in their order (0 delay, 1 reverb, 2 chorus, 3 phaser): its type's shown, the others
 	// hidden (FX and Mix)
 	std::vector<ui::SoundItem> effectValues(const PageHost& _host, int _effect);

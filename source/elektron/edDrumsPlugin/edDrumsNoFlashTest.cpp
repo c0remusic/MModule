@@ -357,8 +357,8 @@ int main()
 				for(const auto& t : drawn)
 					if(t.containsIgnoreCase("ELEKTRON") || t.containsIgnoreCase("MACHINEDRUM") || t.containsIgnoreCase("FLASH IMAGE"))
 						branded.addIfNotAlreadyThere(t);
-				require(said && drawn.contains("Locker") && branded.isEmpty(), std::string("the editor without the image: ")
-					+ (said ? "" : "the Track's silence not said; ") + (drawn.contains("Locker") ? "" : "no Locker; ")
+				require(said && drawn.contains("locker") && branded.isEmpty(), std::string("the editor without the image: ")
+					+ (said ? "" : "the Track's silence not said; ") + (drawn.contains("locker") ? "" : "no Locker; ")
 					+ branded.joinIntoString(" | ").toStdString());
 			}
 			juce::MemoryBlock saved;

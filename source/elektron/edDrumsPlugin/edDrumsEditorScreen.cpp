@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "edDrumsEditorScreen.h"
+#include "edDrumsNames.h"
 
 // The screen: what the pages share (a cell, a block, the top bar, the name field, the list), and the Menu panel and
 // the selector over them; Sound, Seq, Master, FX, Kits and Browse each draw from a file of their own.
@@ -369,6 +370,55 @@ namespace elektron::drums
 			_p.rect(_c.x + w * value - 0.25f, _c.y + 11.3f, 0.5f, 2, off ? colour::dim : h.c[4]);
 	}
 
+	juce::Rectangle<float> screen::padBox(const int _track)
+	{
+		constexpr float PadY = 760, PadH = 68, PadW = (1568.0f - 15 * 8) / 16;
+		return {v25(16 + static_cast<float>(_track) * (PadW + 8)) - PageDX, v25(PadY) - PageDY, v25(PadW), v25(PadH)};
+	}
+
+	int screen::padAt(const juce::Point<float> _page)
+	{
+		for(int k = 0; k < 16; ++k)
+			if(padBox(k).contains(_page))
+				return k;
+		return -1;
+	}
+
+	juce::String screen::holdsOf(const PageHost& _host, const int _track)
+	{
+		const auto& machine = _host.trackMachine(_track);
+		if(machine == Sampler)
+			return _host.drumsProcessor().sampleName(_track);
+		const char* family = names::family(machine);
+		return family ? juce::String(family).toLowerCase() : juce::String();
+	}
+
+	void screen::drawPad(Painter& _p, const PageHost& _host, const int _track, const bool _aimed,
+		const juce::String& _holds)
+	{
+		const auto b = padBox(_track);
+		if(_p.misses(b))
+			return;
+		const juce::Colour off{0xff2A2A28}, dim{0xff767672};
+		const bool selected = _track == _host.track();
+		if(_aimed)
+			_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), look::ink, v25(3), v25(2));
+		else
+			_p.frame(b.getX(), b.getY(), b.getWidth(), b.getHeight(), off, v25(3), v25(1));
+		_p.rect(b.getX(), b.getY(), b.getWidth(), v25(3),
+			trackHue(_host.drumsProcessor().trackColour(_track)).c[0].withAlpha(selected || _aimed ? 1.0f : 0.45f));
+		_p.textV25(b.getX() + v25(8), b.getY() + v25(22), juce::String(_track + 1), 14,
+			selected ? look::ink : look::mid, 600);
+		_p.rect(b.getRight() - v25(15), b.getY() + v25(12), v25(7), v25(7), _host.sounding(_track) ? look::ink : off,
+			v25(3.5f));
+		const float w = b.getWidth() - v25(14);
+		_p.textV25(b.getX() + v25(8), b.getY() + v25(42), fit(sentence(_host.machineName(_track)), 12, w), 12,
+			selected ? look::ink : look::mid);
+		const auto holds = _holds.isNotEmpty() ? _holds : holdsOf(_host, _track);
+		_p.textV25(b.getX() + v25(8), b.getY() + v25(60), fit(holds, 12, w, _holds.isNotEmpty() ? 600 : 500), 12,
+			_holds.isNotEmpty() ? look::ink : dim, _holds.isNotEmpty() ? 600 : 500);
+	}
+
 	int Editor::addSoundCell(const SoundItem& _item, const Look _look, const juce::Rectangle<float> _r,
 		const juce::Colour _accent, const int _px)
 	{
@@ -393,9 +443,10 @@ namespace elektron::drums
 
 	bool Editor::redesigned() const
 	{
-		// The pages moved to the redesign (.scratch/lockstep-redesign), drawn on a black screen
+		// The pages moved to the redesign (.scratch/lockstep-redesign), drawn on a black screen; the Library, as the
+		// v25 pages, on the window's black, which leaves the bar's words over it (ticket 07 of .scratch/lockstep-v25)
 		return m_page == Page::Master || m_page == Page::Track || m_page == Page::Seq || m_page == Page::Fx
-			|| m_page == Page::Kits || m_page == Page::Browse;
+			|| m_page == Page::Kits;
 	}
 
 	void Editor::drawPage(Painter& _p)

@@ -254,7 +254,7 @@ namespace elektron::drums
 		int pickingStep() const override { return m_pickStep; }
 		bool pickingLayer() const override { return m_pickLayer; }
 		void putSample(const SampleLibrary::Entry& _entry) override;
-		int dropTrack() const override { return trackAt(unitOf(m_press.last)); }
+		int dropTrack() const override;
 		void dropSample(int _track, const SampleLibrary::Entry& _entry) override;
 		void assign(int _lfo) override { m_assign = _lfo; }
 		// The top bar, the column at the right and the Tracks under the screen, in the unit's frame
