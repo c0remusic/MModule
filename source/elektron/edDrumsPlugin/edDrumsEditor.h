@@ -7,9 +7,6 @@
 #include <vector>
 
 #include "edDrumsEditorBrowse.h"
-#include "edDrumsEditorFx.h"
-#include "edDrumsEditorKits.h"
-#include "edDrumsEditorMaster.h"
 #include "edDrumsEditorSeq.h"
 #include "edDrumsEditorMix.h"
 #include "edDrumsEditorPattern.h"
@@ -40,7 +37,7 @@ namespace elektron::drums
 	class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, PageHost
 	{
 	public:
-		enum class Page { Track, Seq, Master, Fx, Kits, Browse, Pattern, Mix };
+		enum class Page { Track, Seq, Browse, Pattern, Mix };
 		// Concept B's unit at 3 px/mm, and at 2 for the smaller window
 		static constexpr int Width = 1920, Height = 1008, SmallWidth = 1280, SmallHeight = 672;
 
@@ -56,9 +53,6 @@ namespace elektron::drums
 		// shows and its areas
 		void showSeqTab(int _tab);
 		const SeqPage& seqPage() const { return m_seq; }
-		// Master's two views (the v17 grammar): its strips' rows, or the compressor and drive's detail
-		void showMasterDetail(bool _detail);
-		const MasterPage& masterPage() const { return m_master; }
 		// Machine 1-24's page 0-2, eight a page, the voice focus' first pages: this opens it there; a page the
 		// Track's machine does not use opens nothing
 		void showMachinePage(int _page);
@@ -69,11 +63,12 @@ namespace elektron::drums
 		const TrackPage& trackPage() const { return m_trackPage; }
 		const PatternPage& patternPage() const { return m_pattern; }
 		const MixPage& mixPage() const { return m_mix; }
-		// FX's views (ticket 05 of .scratch/lockstep-redesign): -1 the four send effects' rows, else effect _effect's
-		// detail (0 delay, 1 reverb, 2 chorus, 3 phaser) at its page of eight
-		void showFx(int _effect, int _page = 0);
-		// The page itself: what it shows and its areas
-		const FxPage& fxPage() const { return m_fx; }
+		// For tests: the Mix page's focus (MixPage::show)
+		void showMixFocus(int _focus)
+		{
+			m_mix.show(_focus);
+			pageChanged();
+		}
 		// The LFO whose ASSIGN (TrackPage::assignArea) is armed, -1 for none: the next click on a cell that LFO can aim
 		// at sets its TARGET and disarms; a click on a cell it cannot aim at says so and stays armed; any other click
 		// disarms
@@ -103,10 +98,6 @@ namespace elektron::drums
 		juce::Rectangle<int> barArea(Bar _item) const;
 		// The column at the screen's right: the old page _i (0 or 1) under the word shown, in pixels
 		juce::Rectangle<int> sidePageArea(int _i) const { return toPxUnit(sidePageBox(_i)); }
-		// Kits' views (ticket 06 of .scratch/lockstep-redesign): -1 the Slots' rows at their page, else Slot _slot's
-		// detail; the page itself, what it shows and its areas
-		void showKits(int _slot);
-		const KitsPage& kitsPage() const { return m_kits; }
 		// For tests: where set, a Kit's or a pattern's IMPORT and EXPORT take the file it gives for the chooser's title,
 		// no dialog opened; an empty File cancels
 		static inline std::function<juce::File(const juce::String&)> chooseFileForTests;
@@ -259,8 +250,8 @@ namespace elektron::drums
 		void assign(int _lfo) override { m_assign = _lfo; }
 		// The top bar, the column at the right and the Tracks under the screen, in the unit's frame
 		void buildHardware();
-		// The bar's words: the old page word _word (0-3) opens, the one that stands for the page shown; the old pages
-		// under that word (Master and FX, Browse and Kits) with their place in the column, each word's area in mm
+		// The bar's words: the page word _word (0-3) opens, the one that stands for the page shown; the old page under
+		// pattern (Seq, until it goes) with its place, each word's area in mm
 		Page pageOfWord(int _word) const;
 		int wordOfPage() const;
 		std::vector<std::pair<Page, int>> sidePages() const;
@@ -329,7 +320,6 @@ namespace elektron::drums
 		// _track's Machine 9, the Sampler's GRAIN (edDrumsVintage.h); and what its page follows, the grain, MODE and GRID
 		int trackGrain(int _track) const override;
 		vintage::SamplerPage samplerPage(int _track) const override;
-		float valueOf(const juce::String& _id) const override;
 		void setNormalised(juce::RangedAudioParameter& _p, float _value) override;
 		void cellSet(const ui::Cell& _cell, float _normalised);
 		// Ticket 29: a gesture on the master's compressor or drive turns Master on, which they need to be heard
@@ -410,7 +400,6 @@ namespace elektron::drums
 		bool m_menu = false;
 		int m_assign = -1;
 		TrackPage m_trackPage{*this};
-		FxPage m_fx{*this};
 		juce::String m_focus = "f";
 		int m_stepPage = 0;
 		bool m_follow = false;
@@ -423,18 +412,15 @@ namespace elektron::drums
 		uint32_t m_importsSeen = 0;			// the Processor's imports this editor told
 		juce::TextEditor m_search, m_rename;
 		std::function<void(const juce::String&)> m_renameDone;
-		KitsPage m_kits{*this};
 		BrowsePage m_browse{*this};
 		juce::String m_toast;
 		double m_toastUntil = 0;
 		bool m_toastError = false;
-		MasterPage m_master{*this};
 		SeqPage m_seq{*this};
-		// The eight in Page's order: the one shown is m_pages[m_page]
+		// The five in Page's order: the one shown is m_pages[m_page]
 		PatternPage m_pattern{*this};
 		MixPage m_mix{*this};
-		const std::array<ScreenPage*, 8> m_pages{&m_trackPage, &m_seq, &m_master, &m_fx, &m_kits, &m_browse,
-			&m_pattern, &m_mix};
+		const std::array<ScreenPage*, 5> m_pages{&m_trackPage, &m_seq, &m_browse, &m_pattern, &m_mix};
 		Selector m_selector;
 		ui::Press m_press;
 		juce::String m_key;

@@ -9,7 +9,7 @@
 // libraryDetail()): the libraries (Kits, Track sounds, the Locker, Machines, samples by type) in the first column with
 // the filters of the one shown, its entries as rows on the grid, a column a field; under them the entry chosen, its
 // name renamed in place, its fields, its sound drawn, what it does; under it the 16 Tracks' pads, where an entry goes.
-// It took over the Browse page and the Kits page's words; the class keeps Browse's name until ticket 08
+// It took over the Browse page and the Kits page's words; the class keeps Browse's name until Seq goes (ticket 08)
 namespace elektron::drums
 {
 	struct Sample;

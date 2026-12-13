@@ -679,9 +679,9 @@ namespace
 			"Seq: ROUND KICK's lock lines read "
 			"tune, decay, sweep");
 
-		// FX: each delay and reverb, each chorus and phaser type, each rate synced and free, on the rows and each
-		// effect's detail at each of its pages
-		_editor.showPage(Editor::Page::Fx);
+		// Mix: each delay and reverb, each chorus and phaser type, each rate synced and free, on the rows and in
+		// each tile's focus
+		_editor.showPage(Editor::Page::Mix);
 		for(const char* id : {"delay_source", "reverb_source", "chorus_type", "phaser_mode", "delay_sync", "chorus_sync",
 			"phaser_sync"})
 		{
@@ -690,19 +690,18 @@ namespace
 			for(const float v : {0.0f, 0.5f, 1.0f})
 			{
 				p->setValueNotifyingHost(v);
-				for(int e = -1; e < 4; ++e)
-					for(int page = 0; page < (e < 0 ? 1 : _editor.fxPage().pageCount(e)); ++page)
-					{
-						_editor.showFx(e, page);
-						_editor.tick();
-						fits();
-						draw();
-					}
+				for(int e = -1; e <= MixPage::MasterFocus; ++e)
+				{
+					_editor.showMixFocus(e);
+					_editor.tick();
+					fits();
+					draw();
+				}
 			}
 			p->setValueNotifyingHost(was);
 		}
-		_editor.showFx(-1);
-		for(const auto page : {Editor::Page::Master, Editor::Page::Kits, Editor::Page::Track})
+		_editor.showMixFocus(MixPage::NoFocus);
+		for(const auto page : {Editor::Page::Pattern, Editor::Page::Browse, Editor::Page::Track})
 		{
 			_editor.showPage(page);
 			_editor.tick();
@@ -1677,70 +1676,42 @@ namespace
 			_editor.tick();
 		}
 		{
-			_editor.showPage(Editor::Page::Master);
+			// Ticket 29: the master off, a compressor value dragged turns it on, a gesture of its own; Main's level
+			// does not
+			_editor.showPage(Editor::Page::Mix);
+			_editor.showMixFocus(MixPage::MasterFocus);
 			_editor.tick();
-			const auto& seq = _processor.sequencer();
-			// Track 3's row in the v17 grammar (ticket 12, mockup v17-master.html in its pixels): 27 px a row from 46,
-			// M at 568 and S at 588 after the meter, 6 mm boxes 4 px under the row's top
-			const float ms = ui::sy(46 + 2 * 27 + 4) + 3, mX = ui::sx(568) + 3, sX = ui::sx(588) + 3;
-			click(_editor, px(mX, ms));
-			_editor.tick();
-			check(seq.mute(2) && _editor.repainted() > 0, "Master: a click on Track 3's M mutes it, drawn");
-			click(_editor, px(mX, ms));
-			check(!seq.mute(2), "Master: a second click unmutes it");
-			click(_editor, px(sX, ms));
-			check(seq.solo(2), "Master: a click on Track 3's S solos it");
-			click(_editor, px(sX, ms));
-			check(!seq.solo(2), "Master: a second click takes the solo off");
-			_editor.tick();
-
 			Gestures gestures;
 			auto* on = _processor.parameter("master_on");
 			const float onWas = on->getValue();
 			on->setValueNotifyingHost(0);
+			_editor.tick();
 			_processor.addListener(&gestures);
 			auto* thr = _processor.parameter("master_threshold");
 			const float was = thr->getValue();
 			thr->setValueNotifyingHost(0.5f);
 			const float before = thr->getValue();
-			// The curve: the compressor panel's 80 x 80 mm, 20 px in and 50 px under its top
-			drag(_editor, px(ui::sx(710) + 40, ui::sy(96) + 40), px(25, 0) - px(0, 0));
-			// Ticket 29: Master off, the drag turns it on, a gesture of its own
-			check(thr->getValue() - before > 0.15f && on->getValue() > 0.5f && gestures.begun == 2 && gestures.ended == 2,
-				"Master: THR dragged 25 mm right on the curve raises the threshold from "
-					+ juce::String(before, 3) + " to "
-				+ juce::String(thr->getValue(), 3) + " in one gesture, and turns Master on in another");
+			drag(_editor, _editor.cellArea("master_threshold").getCentre(), {60, 0});
+			check(thr->getValue() - before > 0.1f && on->getValue() > 0.5f && gestures.begun == 2 && gestures.ended == 2,
+				"Mix: THR dragged right raises the threshold from " + juce::String(before, 3) + " to "
+				+ juce::String(thr->getValue(), 3) + " in one gesture, and turns the master on in another");
 			_processor.removeListener(&gestures);
-			// The redesign's words: off then on in the compressor's title, a click on a word chooses it
-			{
-				on->setValueNotifyingHost(0);
-				const auto area = (_editor.cellArea("master_on").toFloat() / 3.0f).translated(-ui::PageDX, -ui::PageDY);
-				const float onX = area.getX() + ui::Painter::textWidth("off", ui::Px{16}, 600) + ui::WordGap + 1;
-				click(_editor, px(onX, area.getCentreY()));
-				const bool chosen = on->getValue() > 0.5f;
-				click(_editor, px(area.getX() + 1, area.getCentreY()));
-				check(chosen && on->getValue() < 0.5f,
-					"Master: a click on the word On turns the compressor on, on Off off");
-			}
-			// A compressor's cell dragged turns it on too; Main's volume does not
-			on->setValueNotifyingHost(0);
-			drag(_editor, _editor.cellArea("master_ratio").getCentre(), {30, 0});
-			const bool byRatio = on->getValue() > 0.5f;
 			on->setValueNotifyingHost(0);
 			auto* volume = _processor.parameter("master_volume");
 			const float volumeWas = volume->getValue();
-			drag(_editor, _editor.cellArea("master_volume").getCentre(), {-30, 0});
-			check(byRatio && on->getValue() < 0.5f && volume->getValue() != volumeWas,
-				"Master: RATIO dragged turns Master on, MAIN's fader does not");
+			drag(_editor, _editor.barArea(Editor::Bar::Main).getCentre(), {-30, 0});
+			check(on->getValue() < 0.5f && volume->getValue() != volumeWas, "Mix: Main's level dragged leaves the "
+				"master off");
 			volume->setValueNotifyingHost(volumeWas);
 			on->setValueNotifyingHost(onWas);
 			thr->setValueNotifyingHost(was);
+			_editor.showMixFocus(MixPage::NoFocus);
 		}
 		{
 			// Ticket 31: a knob dragged up raises it as far as dragged right, down lowers it; Shift a tenth as far; a
 			// drag up that strays sideways moves it as far as a straight one
-			_editor.showPage(Editor::Page::Fx);
-			_editor.showFx(2);
+			_editor.showPage(Editor::Page::Mix);
+			_editor.showMixFocus(2);
 			_editor.tick();
 			auto* depth = _processor.parameter("chorus_depth");
 			const float was = depth->getValue();
@@ -1762,17 +1733,7 @@ namespace
 			depth->setValueNotifyingHost(was);
 		}
 		{
-			_editor.showPage(Editor::Page::Fx);
-			_editor.tick();
-			// The rows: a click on the chorus's row opens its detail, its thumbnails another's, "all effects" the rows
-			click(_editor, _editor.fxPage().rowArea(2).getTopLeft() + juce::Point<int>(20, 20));
-			const bool opened = _editor.fxPage().shown() == 2;
-			click(_editor, _editor.fxPage().thumbArea(1).getCentre());
-			const bool other = _editor.fxPage().shown() == 1;
-			click(_editor, _editor.fxPage().backArea().getCentre());
-			check(opened && other && _editor.fxPage().shown() == -1, "FX: a row opens its effect, a thumbnail another, "
-				"all effects the rows");
-			_editor.showFx(2);
+			_editor.showMixFocus(2);
 			_editor.tick();
 			Gestures gestures;
 			_processor.addListener(&gestures);
@@ -1781,20 +1742,19 @@ namespace
 			const int sign = before < 0.5f ? 1 : -1;
 			drag(_editor, _editor.cellArea("chorus_depth").getCentre(), {sign * 60, 0});
 			check((depth->getValue() - before) * static_cast<float>(sign) > 0.2f && gestures.begun == 1
-				&& gestures.ended == 1, "FX: a drag on the chorus's DEPTH moves it in one gesture");
+				&& gestures.ended == 1, "Mix: a drag on the chorus's DEPTH moves it in one gesture");
 			_processor.removeListener(&gestures);
 			depth->setValueNotifyingHost(before);
 			// The chorus's types in words: a click on BUCKET BRIGADE chooses it and shows its X-OVER
 			auto* chorusType = _processor.parameter("chorus_type");
 			const float typeWas = chorusType->getValue();
-			click(_editor, _editor.fxPage().typeArea(3).getCentre());
+			click(_editor, _editor.mixPage().sourceArea(3).getCentre());
 			_editor.tick();
 			check(plain("chorus_type") == 3 && !_editor.cellArea("chorus_xover").isEmpty(),
-				"FX: BUCKET BRIGADE clicked in the chorus's types shows X-OVER");
+				"Mix: BUCKET BRIGADE clicked in the chorus's types shows X-OVER");
 			chorusType->setValueNotifyingHost(typeWas);
-			// The delay's SYNC, after its eight: TIME a note length or the source's own, RATE after the eight, as it
-			// says
-			_editor.showFx(0, 1);
+			// The delay's SYNC: TIME a note length or the source's own, RATE, as it says
+			_editor.showMixFocus(0);
 			_editor.tick();
 			const int sync = plain("delay_sync");
 			click(_editor, _editor.cellArea("delay_sync").getCentre());
@@ -1802,20 +1762,15 @@ namespace
 			const bool synced = plain("delay_sync") != 0;
 			const bool echo = plain("delay_source") == 0;
 			const bool rate = !_editor.cellArea("delay_free").isEmpty();
-			_editor.showFx(0, 0);
-			_editor.tick();
 			check(plain("delay_sync") != sync && _editor.cellArea("delay_note").isEmpty() != synced && rate != synced
 				&& _editor.cellArea(echo ? "echo_time" : "delay_time").isEmpty() == synced
 				&& _editor.cellArea(echo ? "delay_time" : "echo_time").isEmpty(),
-				"FX: SYNC toggles, DURATION or RATE and the source's own TIME shown as it says");
+				"Mix: SYNC toggles, DURATION or RATE and the source's own TIME shown as it says");
 			// With SYNC off, the source's TIME dragged in one gesture, in note lengths as the engine plays it
 			const auto timeId = echo ? "echo_time" : "delay_time";
 			if(synced)
 			{
-				_editor.showFx(0, 1);
-				_editor.tick();
 				click(_editor, _editor.cellArea("delay_sync").getCentre());
-				_editor.showFx(0, 0);
 				_editor.tick();
 			}
 			auto* time = _processor.parameter(timeId);
@@ -1825,18 +1780,16 @@ namespace
 			const int timeSign = timeWas < 0.5f ? 1 : -1;
 			drag(_editor, _editor.cellArea(timeId).getCentre(), {timeSign * 60, 0});
 			check(plain("delay_sync") == 0 && (time->getValue() - timeWas) * static_cast<float>(timeSign) > 0.2f
-				&& timeGestures.begun == 1 && timeGestures.ended == 1, juce::String("FX: ") + timeId
+				&& timeGestures.begun == 1 && timeGestures.ended == 1, juce::String("Mix: ") + timeId
 				+ " dragged in one gesture, reads " + time->getCurrentValueAsText());
 			_processor.removeListener(&timeGestures);
 			time->setValueNotifyingHost(timeWas);
 			if(plain("delay_sync") != sync)
 			{
-				_editor.showFx(0, 1);
-				_editor.tick();
 				click(_editor, _editor.cellArea("delay_sync").getCentre());
 				_editor.tick();
 			}
-			_editor.showFx(-1);
+			_editor.showMixFocus(MixPage::NoFocus);
 		}
 		{
 			// The bar's TEMPO, HOST off (ticket 01 of .scratch/lockstep-v25)
@@ -1892,17 +1845,16 @@ namespace
 				}
 			editor.showFocus(0);
 		}
-		editor.showPage(Editor::Page::Fx);
-		// Each effect's detail at each of its pages
+		editor.showPage(Editor::Page::Mix);
+		// Each tile's focus
 		const auto fxViews = [&]
 		{
-			for(int e = 0; e < 4; ++e)
-				for(int page = 0; page < editor.fxPage().pageCount(e); ++page)
-				{
-					editor.showFx(e, page);
-					collect(true);
-				}
-			editor.showFx(-1);
+			for(int e = 0; e <= MixPage::MasterFocus; ++e)
+			{
+				editor.showMixFocus(e);
+				collect(true);
+			}
+			editor.showMixFocus(MixPage::NoFocus);
 		};
 		const char* toggles[]{"delay_source", "reverb_source", "delay_sync", "chorus_sync", "phaser_sync"};
 		for(int s = 0; s < 32; ++s)
@@ -1930,8 +1882,6 @@ namespace
 		phaserMode->setValueNotifyingHost(phaserMode->convertTo0to1(2.0f));
 		fxViews();
 		phaserMode->setValueNotifyingHost(0.0f);
-		editor.showPage(Editor::Page::Master);
-		collect(true);
 		editor.showPage(Editor::Page::Seq);
 		editor.showSeqTab(0);
 		collect(true);
@@ -2236,44 +2186,6 @@ namespace
 			+ juce::String(editor.repainted()) + ")");
 	}
 
-	// Ticket 24: Master's GR, on an editor of its own: loud Hits through the master on, its reduction below 0 dB and
-	// its bar repainted while it reduces (the redesign has no trace: the ticks come 5 blocks after the last Hit)
-	void masterReduction()
-	{
-		Processor processor;
-		Editor editor(processor);
-		editor.showPage(Editor::Page::Master);
-		const auto set = [&](const char* _id, const float _plain)
-		{
-			auto* p = processor.parameter(_id);
-			p->setValueNotifyingHost(p->convertTo0to1(_plain));
-		};
-		set("master_on", 1);
-		set("master_threshold", 0);
-		set("master_ratio", 127);
-		editor.tick();
-		processor.setRateAndBufferSizeDetails(44100, 256);
-		processor.prepareToPlay(44100, 256);
-		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
-		float least = 0;
-		for(int i = 0; i < 186; ++i)
-		{
-			juce::MidiBuffer midi;
-			if(i % 20 == 0)
-				for(int t = 0; t < 4; ++t)
-					midi.addEvent(juce::MidiMessage::noteOn(1, 36 + t, static_cast<juce::uint8>(127)), 0);
-			processor.processBlock(buffer, midi);
-			least = std::min(least, processor.masterReduction());
-		}
-		// The GR bar's own area, the right pane's last 38 mm beside the curve
-		const float now = processor.masterReduction();
-		editor.tick();
-		check(least < -0.5f && now < -0.5f && editor.repaintedAt({ui::sx(980) + 3, ui::sy(96) + 10}),
-			"Master: GR reads "
-			+ juce::String(least, 1) + " dB at its deepest, "
-				+ juce::String(now, 1) + " at the tick, the bar repainted");
-	}
-
 	// Ticket 01 of .scratch/lockstep-v25: the window without plates, the v25 mockup's top bar. Black where the plates
 	// had the deck; the bar's words where the mockup has them; the four pages open the old pages, the column the others
 	// under mix and library, the menu its panel; HOST on plays and shows the host's tempo, fixed; off, the sequencer's
@@ -2327,19 +2239,8 @@ namespace
 			};
 			press(Editor::Bar::Mix);
 			const bool mixes = editor.page() == Editor::Page::Mix;
-			click(editor, editor.sidePageArea(1).getCentre());
-			editor.tick();
-			const bool master = mixes && editor.page() == Editor::Page::Master;
-			click(editor, editor.sidePageArea(2).getCentre());
-			editor.tick();
-			const bool fx = editor.page() == Editor::Page::Fx;
-			press(Editor::Bar::Mix);
-			const bool staysFx = editor.page() == Editor::Page::Fx;
 			press(Editor::Bar::Library);
 			const bool browse = editor.page() == Editor::Page::Browse;
-			click(editor, editor.sidePageArea(1).getCentre());
-			editor.tick();
-			const bool kits = editor.page() == Editor::Page::Kits;
 			press(Editor::Bar::Pattern);
 			const bool rows = editor.page() == Editor::Page::Pattern;
 			click(editor, editor.sidePageArea(1).getCentre());
@@ -2350,12 +2251,10 @@ namespace
 			press(Editor::Bar::Menu);
 			const bool menu = !editor.cellArea("oversampling").isEmpty();
 			press(Editor::Bar::Menu);
-			check(master && fx && staysFx && browse && kits && seq && sound && menu && editor.cellArea("oversampling")
-				.isEmpty(), "mix opens Mix, Master and FX beside it; library Browse, Kits beside it; pattern Pattern, Seq beside "
-				"it; track Track;"
-				" the menu its panel, again shut (" + juce::String(int(master)) + juce::String(int(fx))
-				+ juce::String(int(staysFx)) + juce::String(int(browse)) + juce::String(int(kits))
-				+ juce::String(int(seq)) + juce::String(int(sound)) + juce::String(int(menu)) + ")");
+			check(mixes && browse && seq && sound && menu && editor.cellArea("oversampling").isEmpty(),
+				"mix opens Mix; library the Library; pattern Pattern, Seq beside it; track Track; the menu its panel, "
+				"again shut (" + juce::String(int(mixes)) + juce::String(int(browse)) + juce::String(int(seq))
+				+ juce::String(int(sound)) + juce::String(int(menu)) + ")");
 		}
 		{
 			auto* tempo = processor.parameter("tempo");
@@ -2507,8 +2406,8 @@ namespace
 		// Seq twice: its tracks (the tab it opens on) and a Track's steps
 		struct View { P page; int seqTab; const char* name; };
 		for(const auto& [page, seqTab, name] : {View{P::Track, 1, "Track"}, View{P::Seq, 1, "Seq tracks"},
-			View{P::Seq, 0, "Seq steps"}, View{P::Master, 1, "Master"}, View{P::Fx, 1, "FX"}, View{P::Kits, 1, "Kits"},
-			View{P::Browse, 1, "Browse"}})
+			View{P::Seq, 0, "Seq steps"}, View{P::Pattern, 1, "Pattern"}, View{P::Mix, 1, "Mix"},
+			View{P::Browse, 1, "Library"}})
 		{
 			editor.showPage(page);
 			editor.showSeqTab(seqTab);
@@ -2664,34 +2563,6 @@ namespace
 		editor.showTrack(0);
 		machinePages(editor, processor);
 		trackCoverage(editor, processor, 0, "Track page, Track 1 on OD DRUM");
-		editor.showPage(Editor::Page::Fx);
-		{
-			// Each effect's detail: its own parameters, hidden ones too, each exactly once; every effect parameter
-			// is one effect's
-			juce::StringArray owned[4];
-			juce::StringArray orphans;
-			for(const auto& id : processor.ids(S::Effects))
-			{
-				const int e = id.startsWith("delay_") || id.startsWith("echo_") ? 0
-					: id.startsWith("reverb_") || id.startsWith("gate_") ? 1 : id.startsWith("chorus_") ? 2
-					: id.startsWith("phaser_") ? 3 : -1;
-				if(e < 0)
-					orphans.add(id);
-				else
-					owned[e].add(id);
-			}
-			check(orphans.isEmpty(), "FX: every effect parameter is an effect's" + (orphans.isEmpty() ? juce::String()
-				: ": " + orphans.joinIntoString(" ")));
-			for(int e = 0; e < 4; ++e)
-			{
-				editor.showFx(e);
-				editor.tick();
-				coverage(editor, owned[e], "FX, effect " + juce::String(e + 1));
-			}
-			editor.showFx(-1);
-		}
-		editor.showPage(Editor::Page::Master);
-		coverage(editor, processor.ids(S::Master), "Master");
 		editor.showPage(Editor::Page::Track);
 
 		// A drag to the right on FREQ: its value rises, inside one gesture
@@ -2924,83 +2795,8 @@ namespace
 			click(editor, {10, 10});	// outside: leaves the lock edit
 		}
 
-		// Kits (ticket 06 of .scratch/lockstep-redesign): a Kit saved in Slot 3, the sound changed; Slot 3's row opens
-		// it, LOAD asks again over the edits, a second click gives the Kit back; "all Kits", then empty Slot 6's SAVE
-		// HERE fills it
-		{
-			using K = KitsPage;
-			const auto word = [&](const int _action) { return editor.kitsPage().actionArea(_action).getCentre(); };
-			auto* freq = processor.parameter("t02_flt_freq");
-			freq->setValueNotifyingHost(0.25f);
-			const float saved = freq->getValue();
-			check(processor.saveKit(2), "a Kit saved in Slot 3");
-			freq->setValueNotifyingHost(0.75f);
-			editor.showPage(Editor::Page::Kits);
-			editor.tick();
-			click(editor, editor.kitsPage().slotArea(2).getCentre());
-			check(editor.kitsPage().selected() == 2 && editor.kitsPage().shown() == 2,
-				"a click on Slot 3's row opens it");
-			click(editor, word(K::KitLoad));
-			check(freq->getValue() != saved && processor.kitDiffers(), "LOAD over a Kit edited asks again");
-			editor.tick();
-			click(editor, word(K::KitLoad));
-			check(freq->getValue() == saved && processor.currentKit() == 2 && !processor.kitDiffers(),
-				"LOAD's second click gives Slot 3's Kit back");
-			click(editor, editor.kitsPage().backArea().getCentre());
-			check(editor.kitsPage().shown() == -1, "all Kits: the rows");
-			processor.clearKit(5);
-			editor.tick();
-			click(editor, editor.kitsPage().slotArea(5).getCentre());
-			check(editor.kitsPage().shown() == 5 && editor.kitsPage().actionArea(K::KitLoad).isEmpty()
-				&& editor.kitsPage().actionArea(K::KitDelete).isEmpty()
-				&& !editor.kitsPage().actionArea(K::KitImport).isEmpty(),
-				"an empty Slot offers SAVE HERE and IMPORT, no LOAD, no DELETE");
-			snapshot(editor, _folder.getChildFile("kits-empty.png"));
-			click(editor, word(K::KitSave));
-			check(!processor.kitSlot(5).empty() && processor.currentKit() == 5, "SAVE HERE fills Slot 6");
-			processor.renameKit(5, "Dusty");
-			editor.tick();
-			click(editor, word(K::KitDelete));
-			check(!processor.kitSlot(5).empty(), "a first click on DELETE keeps the Kit");
-
-			// RENAME in place over the Kit's name; EXPORT, then IMPORT into empty Slot 10 (the chooser given by the
-			// test); SAVE over another Slot's Kit asks again; a second click on DELETE empties the Slot
-			editor.tick();
-			click(editor, word(K::KitRename));
-			check(editor.renameField().isVisible() && editor.renameField().getText() == "Dusty",
-				"RENAME opens its field on the Kit's name");
-			editor.renameField().setText("Dusty Room", false);
-			editor.renameField().onReturnKey();
-			check(!editor.renameField().isVisible() && processor.kitSlot(5).name == "Dusty Room",
-				"RENAME names Slot 6 " + processor.kitSlot(5).name);
-			const auto kitFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
-				.getChildFile("edDrumsEditorKit.edkit");
-			kitFile.deleteFile();
-			Editor::chooseFileForTests = [kitFile](const juce::String&) { return kitFile; };
-			editor.tick();
-			click(editor, word(K::KitExport));
-			check(kitFile.existsAsFile(), "EXPORT writes Slot 6 to " + kitFile.getFileName());
-			click(editor, editor.kitsPage().backArea().getCentre());
-			processor.clearKit(9);
-			editor.tick();
-			click(editor, editor.kitsPage().slotArea(9).getCentre());
-			click(editor, word(K::KitImport));
-			check(processor.kitSlot(9).name == "Dusty Room", "IMPORT reads it into Slot 10: " + processor.kitSlot(9).name);
-			Editor::chooseFileForTests = nullptr;
-			editor.tick();
-			click(editor, word(K::KitSave));
-			check(processor.currentKit() == 5, "SAVE over Slot 10's Kit asks again");
-			editor.tick();
-			click(editor, word(K::KitDelete));
-			check(!processor.kitSlot(9).empty(), "DELETE on Slot 10 asks again");
-			editor.tick();
-			snapshot(editor, _folder.getChildFile("kits-delete.png"));
-			click(editor, word(K::KitDelete));
-			check(processor.kitSlot(9).empty(), "the second click empties Slot 10");
-			kitFile.deleteFile();
-			editor.showKits(2);
-			freq->setValueNotifyingHost(0.5f);
-		}
+		// A Kit in Slot 3, which the pattern's Kit below loads (Kits' gestures are libraryPage's)
+		check(processor.saveKit(2), "a Kit saved in Slot 3");
 
 		// Browse, the LOCKER (ticket 20, stockage-proposition.md): a folder of three sounds and a text file dropped on
 		// Browse joins it linked; SEARCH filters; a double-click loads a sample on the Track shown, a drag onto Track 6
@@ -3414,26 +3210,29 @@ namespace
 			editor.showTrack(0);
 		}
 
-		// Ticket 19: Kits' LOAD AT ITS START gives the pattern playing the Slot selected; Browse's KITS lists the Bank, a
+		// Ticket 19: the Library's LOAD AT A01 gives the pattern playing the Kit chosen; KITS lists the Bank, a
 		// double-click loads; TRACK SOUNDS lists the Library, a double-click loads on the Track shown, a drag onto Track 4
 		{
-			editor.showPage(Editor::Page::Kits);
+			editor.showPage(Editor::Page::Browse);
+			click(editor, editor.browsePage().treeArea(0).getCentre());
 			editor.tick();
-			click(editor, editor.kitsPage().slotArea(2).getCentre());
-			click(editor, editor.kitsPage().actionArea(KitsPage::KitPatternLoad).getCentre());
-			check(processor.patternKit(processor.currentPattern()) == 2, "LOAD AT ITS START: pattern's Kit Slot 3");
-			snapshot(editor, _folder.getChildFile("kits-pattern.png"));
-			click(editor, editor.kitsPage().actionArea(KitsPage::KitPatternKeep).getCentre());
-			check(processor.patternKit(processor.currentPattern()) == -1, "KEEP THE KIT");
+			const auto slots = editor.browsePage().order();
+			const int row = static_cast<int>(std::find(slots.begin(), slots.end(), 2) - slots.begin());
+			click(editor, editor.browsePage().rowArea(row).getCentre());
+			editor.tick();
+			click(editor, editor.browsePage().buttonArea(BrowsePage::Button::PatternKit).getCentre());
+			editor.tick();
+			check(processor.patternKit(processor.currentPattern()) == 2, "LOAD AT A01: pattern's Kit Slot 3");
+			snapshot(editor, _folder.getChildFile("library-pattern-kit.png"));
+			click(editor, editor.browsePage().buttonArea(BrowsePage::Button::PatternKit).getCentre());
+			editor.tick();
+			check(processor.patternKit(processor.currentPattern()) == -1, "a second click keeps the Kit");
 
 			auto* level = processor.parameter("t01_level");
 			level->setValueNotifyingHost(level->convertTo0to1(33));
 			check(processor.saveTrackSound(0, "Low kick").existsAsFile(), "a Track sound saved");
 			level->setValueNotifyingHost(level->convertTo0to1(100));
 			editor.tick();
-			click(editor, editor.kitsPage().actionArea(KitsPage::KitSoundLoad).getCentre());
-			snapshot(editor, _folder.getChildFile("kits-sound-selector.png"));
-			click(editor, editor.kitsPage().backArea().getCentre());	// beside the list: it closes, nothing else
 			editor.showPage(Editor::Page::Browse);
 			click(editor, editor.browsePage().treeArea(0).getCentre());
 			editor.tick();
@@ -4039,17 +3838,10 @@ namespace
 			editor.showSeqTab(0);
 		}
 		stepGestures(editor, processor);
-		editor.showPage(Editor::Page::Master);
-		snapshot(editor, _folder.getChildFile("master.png"));
-		// Ticket 12: the compressor and drive's detail, opened by a click on the compressor's title, closed by its
-		// back link
-		click(editor, (juce::Point<float>(ui::sx(740) + ui::PageDX, ui::sy(64) + ui::PageDY) * 3.0f).toInt());
-		check(editor.masterPage().detail(), "Master: a click on the compressor's title opens the detail");
-		snapshot(editor, _folder.getChildFile("master-detail.png"));
-		click(editor, (juce::Point<float>(ui::sx(290) + ui::PageDX, ui::sy(26) + ui::PageDY) * 3.0f).toInt());
-		check(!editor.masterPage().detail(), "Master: its back link closes it");
+		editor.showPage(Editor::Page::Mix);
+		editor.showMixFocus(MixPage::MasterFocus);
 		{
-			// Ticket 32: the Master at its widest values, every label at its longest
+			// Ticket 32: the master at its widest values, every label at its longest
 			std::vector<std::pair<juce::String, float>> kept;
 			const auto put = [&](const juce::String& _id, const float _value)
 			{
@@ -4064,10 +3856,10 @@ namespace
 				put(id, 1);
 			for(int t = 0; t < 16; ++t)
 				put(juce::String::formatted("t%02d_output", t + 1), 1);
-			snapshot(editor, _folder.getChildFile("master-widest.png"));
+			snapshot(editor, _folder.getChildFile("mix-master-widest.png"));
 			// Ticket 03: DRIVE on ANALOG ≈, at 127: its model on MASTER's title line, its gain in dB
 			put("master_drive_model", 1);
-			snapshot(editor, _folder.getChildFile("master-analog.png"));
+			snapshot(editor, _folder.getChildFile("mix-master-analog.png"));
 			auto* drive = processor.parameter("master_drive");
 			const auto text = drive->getText(drive->getValue(), 32);
 			check(text == "+30.0 dB" && processor.parameter("master_drive_model")->getCurrentValueAsText()
@@ -4075,29 +3867,7 @@ namespace
 			for(const auto& [id, value] : kept)
 				processor.parameter(id)->setValueNotifyingHost(value);
 		}
-		editor.showPage(Editor::Page::Fx);
-		snapshot(editor, _folder.getChildFile("fx.png"));
-		for(int e = 0; e < 4; ++e)
-		{
-			editor.showFx(e);
-			const char* names[]{"delay", "reverb", "chorus", "phaser"};
-			snapshot(editor, _folder.getChildFile(juce::String("fx-") + names[e] + ".png"));
-		}
-		{
-			// Bucket Brigade's X-Over
-			auto* chorusType = processor.parameter("chorus_type");
-			chorusType->setValueNotifyingHost(chorusType->convertTo0to1(3.0f));
-			editor.showFx(2);
-			snapshot(editor, _folder.getChildFile("fx-bucket-brigade.png"));
-			chorusType->setValueNotifyingHost(0.0f);
-			editor.tick();
-		}
-		editor.showFx(-1);
-		editor.showPage(Editor::Page::Kits);
-		snapshot(editor, _folder.getChildFile("kits.png"));
-		editor.showKits(2);
-		snapshot(editor, _folder.getChildFile("kits-slot.png"));
-		editor.showKits(-1);
+		editor.showMixFocus(MixPage::NoFocus);
 		editor.showPage(Editor::Page::Browse);
 		snapshot(editor, _folder.getChildFile("browse.png"));
 		// Ticket 27's names: nothing drawn on Browse's five lists, the LOCKER's segments and the Menu names a brand, and
@@ -4313,8 +4083,8 @@ namespace
 			target->setValueNotifyingHost(targetWas);
 		}
 		// A frame with nothing new repaints nothing, on every page; the CPU's readout is what processBlock measured
-		for(const auto page : {Editor::Page::Track, Editor::Page::Seq, Editor::Page::Master, Editor::Page::Fx,
-			Editor::Page::Kits, Editor::Page::Browse, Editor::Page::Pattern})
+		for(const auto page : {Editor::Page::Track, Editor::Page::Seq, Editor::Page::Browse, Editor::Page::Pattern,
+			Editor::Page::Mix})
 		{
 			editor.showPage(page);
 			editor.tick();
@@ -4434,7 +4204,6 @@ int main(const int _argc, char** _argv)
 		: juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("edDrumsEditor");
 	run(folder);
 	reachable();
-	masterReduction();
 	topBar();
 	paintsByFrame();
 	resizing();

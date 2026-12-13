@@ -65,8 +65,8 @@ namespace elektron::drums
 			return juce::jlimit(0, 120, juce::roundToInt((20 * std::log10(_peak) + 60) / 60 * 120));
 		}
 
-		// The column at the screen's right, where the plates had the deck: the old pages under the word shown (mix:
-		// Master and FX; library: Browse and Kits), and the step pages with FOLLOW over the Tracks
+		// The column at the screen's right, where the plates had the deck: the old page under the word shown (pattern:
+		// Seq), and the step pages with FOLLOW over the Tracks
 		constexpr float SideX = 488, SubBase = 36, SubGap = 12;
 		constexpr float StepPagesBase = StepTop + 13, StepPageGap = v25(16);
 		// The four step pages on a line, FOLLOW (4) after them
@@ -146,13 +146,6 @@ namespace elektron::drums
 
 	void Editor::showPage(const Page _page)
 	{
-		// Master and FX open on their rows, as the mockups do
-		if(_page != m_page)
-		{
-			m_master.show(false);
-			m_fx.show(-1);
-			m_kits.close();
-		}
 		m_page = _page;
 		m_menu = false;
 		m_selector.open = false;
@@ -198,12 +191,6 @@ namespace elektron::drums
 		repaint();
 	}
 
-	void Editor::showMasterDetail(const bool _detail)
-	{
-		m_master.show(_detail);
-		pageChanged();
-	}
-
 	void Editor::showMachinePage(const int _page)
 	{
 		if(_page < 0 || _page >= m_trackPage.machinePages())
@@ -218,22 +205,10 @@ namespace elektron::drums
 		pageChanged();
 	}
 
-	void Editor::showFx(const int _effect, const int _page)
-	{
-		m_fx.show(_effect, _page);
-		pageChanged();
-	}
-
 	void Editor::pageChanged()
 	{
 		layout();
 		repaint();
-	}
-
-	void Editor::showKits(const int _slot)
-	{
-		m_kits.show(_slot);
-		pageChanged();
 	}
 
 	void Editor::showBrowseLibrary(const int _tree)
@@ -392,7 +367,7 @@ namespace elektron::drums
 			buildSelector();
 		m_search.setVisible(m_page == Page::Browse && !m_menu);
 		if(m_rename.isVisible()
-			&& (m_menu || !(m_page == Page::Kits || m_page == Page::Browse)))
+			&& (m_menu || m_page != Page::Browse))
 			endRename(false);
 		for(auto& r : m_regions)
 			r.last = r.state();
@@ -581,8 +556,8 @@ namespace elektron::drums
 		{
 		case 0: return Page::Track;
 		case 1: return m_page == Page::Seq ? Page::Seq : Page::Pattern;
-		case 2: return m_page == Page::Fx || m_page == Page::Master ? m_page : Page::Mix;
-		default: return m_page == Page::Kits ? Page::Kits : Page::Browse;
+		case 2: return Page::Mix;
+		default: return Page::Browse;
 		}
 	}
 
@@ -593,10 +568,7 @@ namespace elektron::drums
 		case Page::Track: return 0;
 		case Page::Seq:
 		case Page::Pattern: return 1;
-		case Page::Master:
-		case Page::Fx:
 		case Page::Mix: return 2;
-		case Page::Kits:
 		case Page::Browse: break;
 		}
 		return 3;
@@ -813,8 +785,6 @@ namespace elektron::drums
 		switch(wordOfPage())
 		{
 		case 1: return {{Page::Pattern, 0}, {Page::Seq, 1}};
-		case 2: return {{Page::Mix, 0}, {Page::Master, 1}, {Page::Fx, 2}};
-		case 3: return {{Page::Browse, 0}, {Page::Kits, 1}};
 		default: return {};
 		}
 	}
@@ -825,19 +795,13 @@ namespace elektron::drums
 		// the bar
 		if(m_page == Page::Pattern)
 			return {v25(1468 + 60 * static_cast<float>(_i)), v25(812)};
-		// On the Mix page, at the right of its head until Master and FX go (ticket 08)
-		if(m_page == Page::Mix)
-			return {v25(1368 + 72 * static_cast<float>(_i)), v25(77)};
-		// On the Library, on its head line after SEARCH until Kits goes (ticket 08)
-		if(m_page == Page::Browse)
-			return {v25(440 + 72 * static_cast<float>(_i)), v25(77)};
 		return {SideX, SubBase + static_cast<float>(_i) * SubGap};
 	}
 
 	juce::Rectangle<float> Editor::sidePageBox(const int _i) const
 	{
 		const auto at = sidePagePlace(_i);
-		return wordHitV25(at.x, at.y, Painter::widthV25("master", WordPx, 600), WordPx);
+		return wordHitV25(at.x, at.y, Painter::widthV25("rows", WordPx, 600), WordPx);
 	}
 
 	bool Editor::hostTempo() const
@@ -893,9 +857,7 @@ namespace elektron::drums
 		for(const auto& [page, i] : sidePages())
 		{
 			const bool on = page == m_page;
-			const auto name = juce::String(page == Page::Master ? "master" : page == Page::Fx ? "fx"
-				: page == Page::Browse ? "browse" : page == Page::Pattern ? "rows" : page == Page::Seq ? "seq"
-				: page == Page::Mix ? "mix" : "kits");
+			const auto name = juce::String(page == Page::Pattern ? "rows" : "seq");
 			const auto at = sidePagePlace(i);
 			_p.textV25(at.x, at.y, name, WordPx, on ? look::ink : look::mid, on ? 600 : 500);
 			if(on)
@@ -1613,12 +1575,6 @@ namespace elektron::drums
 		return machines[static_cast<size_t>(juce::jlimit(0, static_cast<int>(machines.size()) - 1, choice))];
 	}
 
-	float Editor::valueOf(const juce::String& _id) const
-	{
-		const auto* p = m_processor.parameter(_id);
-		return p ? p->getValue() : 0;
-	}
-
 	juce::String Editor::machineName(const int _track) const
 	{
 		const auto* p = dynamic_cast<const juce::AudioParameterChoice*>(trackParameter("machine", _track));
@@ -2072,7 +2028,7 @@ namespace elektron::drums
 			return;
 		const auto text = m_rename.getText().trim();
 		m_rename.setVisible(false);
-		resized();		// the field back where Browse's RENAME opens it (Kits' moves it over the Kit's name)
+		resized();		// the field back in its place
 		if(_keep && text.isNotEmpty())
 			done(text);
 		repaint();

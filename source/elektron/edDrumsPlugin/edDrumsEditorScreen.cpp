@@ -443,10 +443,9 @@ namespace elektron::drums
 
 	bool Editor::redesigned() const
 	{
-		// The pages moved to the redesign (.scratch/lockstep-redesign), drawn on a black screen; the Library, as the
-		// v25 pages, on the window's black, which leaves the bar's words over it (ticket 07 of .scratch/lockstep-v25)
-		return m_page == Page::Master || m_page == Page::Track || m_page == Page::Seq || m_page == Page::Fx
-			|| m_page == Page::Kits;
+		// The pages moved to the redesign (.scratch/lockstep-redesign), drawn on a black screen; the v25 pages draw on
+		// the window's black, which leaves the bar's words over it (tickets 07 and 08 of .scratch/lockstep-v25)
+		return m_page == Page::Track || m_page == Page::Seq;
 	}
 
 	void Editor::drawPage(Painter& _p)
@@ -779,5 +778,122 @@ namespace elektron::drums
 			if(on)
 				_p.rect(tx, baseline + 1, Painter::textWidth(text, Px{14}, 600), 0.6f, look::ink);
 		}
+	}
+	std::vector<SoundItem> screen::effectValues(const PageHost& _host, const int _effect)
+	{
+		std::vector<SoundItem> items;
+		const auto add = [&](const char* _id, const juce::String& _name, const Icon _icon, const bool _visible)
+			-> SoundItem&
+		{
+			SoundItem i;
+			i.parameter = _host.drumsProcessor().parameter(_id);
+			i.name = _name;
+			i.icon = _icon;
+			i.section = "fx";
+			i.visible = _visible;
+			items.push_back(i);
+			return items.back();
+		};
+		const juce::StringArray sync{"hz", "sync"};
+		switch(_effect)
+		{
+		case 0:
+		{
+			// TIME a note length with SYNC on, else the source's own TIME, and RATE after the eight (TIME plays while
+			// RATE is off)
+			const bool echo = _host.choiceOf("delay_source") == 0, synced = _host.choiceOf("delay_sync") != 0;
+			add("delay_note", "time", Icon::Tune, synced);
+			add("echo_time", "time", Icon::Tune, echo && !synced);
+			add("delay_time", "time", Icon::Tune, !echo && !synced);
+			add("echo_fb", "feedback", Icon::Echo, echo);
+			add("echo_mod", "mod depth", Icon::Depth, echo);
+			add("echo_mfrq", "mod rate", Icon::Tune, echo);
+			add("echo_fltf", "hpf", Icon::HighPass, echo);
+			add("echo_fltw", "bandwidth", Icon::Width, echo);
+			add("echo_mono", "mono", Icon::Choice, echo);
+			add("echo_lev", "level", Icon::Level, echo);
+			add("delay_fdbk", "feedback", Icon::Echo, !echo);
+			add("delay_cross", "ping-pong", Icon::Pan, !echo);
+			add("delay_width", "width", Icon::Width, !echo);
+			add("delay_hp", "hpf", Icon::HighPass, !echo);
+			add("delay_lp", "lpf", Icon::Cutoff, !echo);
+			add("delay_rev", "to reverb", Icon::Verb, !echo);
+			add("delay_vol", "level", Icon::Level, !echo);
+			add("delay_free", "rate", Icon::Tune, !synced);
+			add("delay_sync", "sync", Icon::Choice, true).labels = sync;
+			break;
+		}
+		case 1:
+		{
+			const int source = _host.choiceOf("reverb_source");
+			const bool gate = source == 0, lush = source == 1, dense = source == 2;
+			add("gate_pred", "pre-delay", Icon::Delay, gate);
+			add("gate_dec", "decay", Icon::Decay, gate);
+			add("gate_damp", "damping", Icon::Cutoff, gate);
+			add("gate_dvol", "dry level", Icon::Level, gate);
+			add("gate_hp", "hpf", Icon::HighPass, gate);
+			add("gate_lp", "lpf", Icon::Cutoff, gate);
+			add("gate_gate", "gate", Icon::Hold, gate);
+			add("gate_lev", "level", Icon::Level, gate);
+			add("reverb_pre", "pre-delay", Icon::Delay, lush);
+			add("reverb_dec", "decay", Icon::Decay, lush);
+			add("reverb_freq", "shelf freq", Icon::Cutoff, lush);
+			add("reverb_gain", "shelf gain", Icon::Band, lush);
+			add("reverb_hp", "hpf", Icon::HighPass, lush);
+			add("reverb_lp", "lpf", Icon::Cutoff, lush);
+			add("reverb_dt2_pre", "pre-delay", Icon::Delay, dense);
+			add("reverb_dt2_dec", "decay", Icon::Decay, dense);
+			add("reverb_dt2_freq", "shelf freq", Icon::Cutoff, dense);
+			add("reverb_dt2_gain", "shelf gain", Icon::Band, dense);
+			add("reverb_dt2_hpf", "hpf", Icon::HighPass, dense);
+			add("reverb_dt2_lpf", "lpf", Icon::Cutoff, dense);
+			add("reverb_dt2_vol", "level", Icon::Level, dense);
+			break;
+		}
+		case 2:
+		{
+			// Wide has its own seven and no sync; X-OVER is Bucket Brigade's
+			const int type = _host.choiceOf("chorus_type");
+			const bool wide = type == 5, synced = _host.choiceOf("chorus_sync") != 0;
+			add("chorus_depth", "depth", Icon::Depth, !wide);
+			add("chorus_rate", "rate", Icon::Tune, !wide && !synced);
+			add("chorus_speed", "rate", Icon::Tune, !wide && synced);
+			add("chorus_delay", "delay", Icon::Delay, !wide);
+			add("chorus_fdbk", "feedback", Icon::Echo, !wide);
+			add("chorus_level", "level", Icon::Level, !wide);
+			add("chorus_xover", "x-over", Icon::HighPass, type == 3);
+			add("chorus_shape", "wave", Icon::Shape, !wide);
+			add("chorus_sync", "sync", Icon::Choice, !wide).labels = sync;
+			add("chorus_dt2_depth", "depth", Icon::Depth, wide);
+			add("chorus_dt2_speed", "speed", Icon::Tune, wide);
+			add("chorus_dt2_hpf", "hpf", Icon::HighPass, wide);
+			add("chorus_dt2_width", "width", Icon::Width, wide);
+			add("chorus_dt2_vol", "level", Icon::Level, wide);
+			add("chorus_dt2_del", "to delay", Icon::Echo, wide);
+			add("chorus_dt2_rev", "to reverb", Icon::Verb, wide);
+			break;
+		}
+		default:
+		{
+			// The 90s rack's own five on it alone
+			const bool rack = _host.choiceOf("phaser_mode") == 2, synced = _host.choiceOf("phaser_sync") != 0;
+			add("phaser_stages", "stages", Icon::Bit, true);
+			add("phaser_rate", "rate", Icon::Tune, !synced);
+			add("phaser_speed", "rate", Icon::Tune, synced);
+			add("phaser_depth", "depth", Icon::Depth, true);
+			add("phaser_freq", "freq", Icon::Cutoff, true);
+			add("phaser_spread", "spread", Icon::Width, true);
+			add("phaser_fdbk", "feedback", Icon::Echo, true);
+			add("phaser_level", "level", Icon::Level, true);
+			add("phaser_sync", "sync", Icon::Choice, true).labels = sync;
+			add("phaser_dp4_phase", "wet phase", Icon::Choice, rack);
+			add("phaser_dp4_left", "delay l", Icon::Delay, rack);
+			add("phaser_dp4_right", "delay r", Icon::Delay, rack);
+			add("phaser_dp4_fdbk", "delay fdbk", Icon::Echo, rack);
+			add("phaser_dp4_sh", "s&h rate", Icon::Tune, rack);
+			break;
+		}
+		}
+		return items;
 	}
 }

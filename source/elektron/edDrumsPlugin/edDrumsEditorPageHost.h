@@ -74,9 +74,8 @@ namespace elektron::drums
 		virtual ~PageHost() = default;
 
 		virtual Processor& drumsProcessor() const = 0;
-		// A parameter's choice by its ID, and its value from 0 to 1
+		// A parameter's choice by its ID
 		virtual int choiceOf(const juce::String& _id) const = 0;
-		virtual float valueOf(const juce::String& _id) const = 0;
 
 		// While a page builds: a click's area, a value's cell (its index), a region repainted when _state changes
 		virtual void addHit(ui::Hit _hit) = 0;

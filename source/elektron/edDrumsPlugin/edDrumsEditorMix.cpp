@@ -119,7 +119,7 @@ namespace elektron::drums
 			const int n = juce::countNumberOfBits(_bits);
 			return "clear " + juce::String(n) + " " + _what + (n > 1 ? "s" : "");
 		}
-		// A meter's fill for a peak: -60 to +6 dB over the whole (MasterPage's)
+		// A meter's fill for a peak: -60 to +6 dB over the whole (the old Master page's)
 		float meterOf(const float _peak)
 		{
 			if(_peak < 0.001f)

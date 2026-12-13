@@ -2,8 +2,7 @@
 # sources in the plug-in, its face, and its test
 set(ED_DRUMS_EDITOR_SOURCES
 	edDrumsEditor.cpp edDrumsEditor.h edDrumsEditorPages.cpp edDrumsEditorPages.h edDrumsEditorScreen.cpp
-	edDrumsEditorScreen.h edDrumsEditorPageHost.h edDrumsEditorFx.h edDrumsEditorFx.cpp
-	edDrumsEditorKits.h edDrumsEditorKits.cpp edDrumsEditorMaster.h edDrumsEditorMaster.cpp
+	edDrumsEditorScreen.h edDrumsEditorPageHost.h
 	edDrumsEditorBrowse.h edDrumsEditorBrowse.cpp
 	edDrumsEditorSeq.h edDrumsEditorSeq.cpp edDrumsEditorTrack.h edDrumsEditorTrack.cpp
 	edDrumsEditorPattern.h edDrumsEditorPattern.cpp edDrumsEditorMix.h edDrumsEditorMix.cpp)

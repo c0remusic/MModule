@@ -62,7 +62,7 @@ namespace elektron::drums
 
 		PageHost& m_host;
 		int m_focus = NoFocus;
-		// The meters, read 60 times a second (MasterPage's): each strip's fill (16 Tracks, 4 returns), the gain
+		// The meters, read 60 times a second (as the old Master page read them): each strip's fill (16 Tracks, 4 returns), the gain
 		// reduction held at its deepest a second
 		std::array<float, 20> m_meter{};
 		float m_held = 0;

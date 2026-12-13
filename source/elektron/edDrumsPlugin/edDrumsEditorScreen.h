@@ -13,14 +13,6 @@
 // geometry and colours in the mockups' pixels. The editor's alone; nothing outside it includes this
 namespace elektron::drums::screen
 {
-	// The foot's baseline, where a detail's words and its pages' dots sit
-	inline constexpr float FootBase = 692 - 18;
-	// Page _page of _pages' dot at the foot's right
-	inline juce::Rectangle<float> pageDot(const int _page, const int _pages)
-	{
-		return {ui::sx(1382 - static_cast<float>(_pages - _page) * 22 + 4), ui::sy(FootBase - 14), 18.0f / 3,
-			18.0f / 3};
-	}
 	// A word in sentence case: the host's names are in capitals, the redesign writes none
 	inline juce::String sentence(const juce::String& _s)
 	{
@@ -45,15 +37,6 @@ namespace elektron::drums::screen
 		c.hue = &_hue;
 		c.section = _section;
 		return c;
-	}
-	// What a region of parameters shows: their values, mixed
-	inline uint64_t hashOf(const std::vector<juce::RangedAudioParameter*>& _ps)
-	{
-		uint64_t h = 0;
-		for(const auto* p : _ps)
-			if(p)
-				h = ui::mixFloat(h, p->getValue());
-		return h;
 	}
 	// A parameter's choice, its plain value rounded
 	inline int choiceOf(const juce::RangedAudioParameter& _p)
@@ -189,6 +172,4 @@ namespace elektron::drums::screen
 		default: return ui::look::violet;
 		}
 	}
-	// The four returns' colours, Delay, Reverb, Chorus, Phaser: each file its own, as ui::look's
-	static const juce::Colour ReturnColours[]{ui::look::blue, ui::look::green, ui::look::ink, ui::look::orange};
 }

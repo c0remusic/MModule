@@ -124,7 +124,7 @@ namespace
 
 	const char* pageName(const Editor::Page _page)
 	{
-		static const char* const Names[]{"Sound", "Seq", "Master", "FX", "Kits", "Browse"};
+		static const char* const Names[]{"Track", "Seq", "Library", "Pattern", "Mix"};
 		return Names[static_cast<int>(_page)];
 	}
 
@@ -332,14 +332,14 @@ namespace
 		}
 
 		using P = Editor::Page;
-		for(const auto page : {P::Sound, P::Seq, P::Master, P::Fx, P::Kits, P::Browse})
+		for(const auto page : {P::Track, P::Seq, P::Browse, P::Pattern, P::Mix})
 		{
 			editor->showPage(page);
 			editor->tick();
 			frames(*host, *editor, 4, (juce::String(pageName(page)) + " at rest").toRawUTF8());
 		}
 		host->transport.playing = true;
-		for(const auto page : {P::Sound, P::Seq, P::Master, P::Fx, P::Kits, P::Browse})
+		for(const auto page : {P::Track, P::Seq, P::Browse, P::Pattern, P::Mix})
 		{
 			editor->showPage(page);
 			if(page == P::Seq)
@@ -357,11 +357,11 @@ namespace
 		for(const auto& engine : {juce::String("Software Renderer"), juce::String("Direct2D")})
 		{
 			host->transport.playing = false;
-			editor->showPage(P::Sound);
+			editor->showPage(P::Track);
 			editor->tick();
-			windowFrames(*host, *editor, 4, engine, "the loop alone (Sound stopped)");
+			windowFrames(*host, *editor, 4, engine, "the loop alone (Track stopped)");
 			host->transport.playing = true;
-			for(const auto page : {P::Sound, P::Master, P::Browse})
+			for(const auto page : {P::Track, P::Mix, P::Browse})
 			{
 				editor->showPage(page);
 				editor->tick();
@@ -400,7 +400,7 @@ namespace
 				"%d layouts in %d steps\n", sum / steps / 1000, laid / steps / 1000, worst / 1000,
 				editor->layouts() - layouts, steps);
 		}
-		editor->showPage(P::Sound);
+		editor->showPage(P::Track);
 		editor.reset();
 
 		blocks(*host, "stopped, no editor");
