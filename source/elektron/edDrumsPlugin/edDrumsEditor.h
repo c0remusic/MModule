@@ -11,6 +11,7 @@
 #include "edDrumsEditorKits.h"
 #include "edDrumsEditorMaster.h"
 #include "edDrumsEditorSeq.h"
+#include "edDrumsEditorMix.h"
 #include "edDrumsEditorPattern.h"
 #include "edDrumsEditorTrack.h"
 #include "edDrumsEditorPages.h"
@@ -39,7 +40,7 @@ namespace elektron::drums
 	class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, PageHost
 	{
 	public:
-		enum class Page { Track, Seq, Master, Fx, Kits, Browse, Pattern };
+		enum class Page { Track, Seq, Master, Fx, Kits, Browse, Pattern, Mix };
 		// Concept B's unit at 3 px/mm, and at 2 for the smaller window
 		static constexpr int Width = 1920, Height = 1008, SmallWidth = 1280, SmallHeight = 672;
 
@@ -67,6 +68,7 @@ namespace elektron::drums
 		void showTiles() override;
 		const TrackPage& trackPage() const { return m_trackPage; }
 		const PatternPage& patternPage() const { return m_pattern; }
+		const MixPage& mixPage() const { return m_mix; }
 		// FX's views (ticket 05 of .scratch/lockstep-redesign): -1 the four send effects' rows, else effect _effect's
 		// detail (0 delay, 1 reverb, 2 chorus, 3 phaser) at its page of eight
 		void showFx(int _effect, int _page = 0);
@@ -428,10 +430,11 @@ namespace elektron::drums
 		bool m_toastError = false;
 		MasterPage m_master{*this};
 		SeqPage m_seq{*this};
-		// The seven in Page's order: the one shown is m_pages[m_page]
+		// The eight in Page's order: the one shown is m_pages[m_page]
 		PatternPage m_pattern{*this};
-		const std::array<ScreenPage*, 7> m_pages{&m_trackPage, &m_seq, &m_master, &m_fx, &m_kits, &m_browse,
-			&m_pattern};
+		MixPage m_mix{*this};
+		const std::array<ScreenPage*, 8> m_pages{&m_trackPage, &m_seq, &m_master, &m_fx, &m_kits, &m_browse,
+			&m_pattern, &m_mix};
 		Selector m_selector;
 		ui::Press m_press;
 		juce::String m_key;

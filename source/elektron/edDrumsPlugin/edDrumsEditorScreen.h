@@ -155,6 +155,9 @@ namespace elektron::drums::screen
 		static const ConditionList list;
 		return list;
 	}
+	// A send effect's values in their order (0 delay, 1 reverb, 2 chorus, 3 phaser): its type's shown, the others
+	// hidden (FX and Mix)
+	std::vector<ui::SoundItem> effectValues(const PageHost& _host, int _effect);
 	// The sections whose values _track's step _step of _p locks, a bit each (1 << section), as _host places them
 	uint32_t lockedSections(const Pattern& _p, int _track, int _step, const PageHost& _host);
 	// _text cut to _w mm at _px (the v25 mockup's pixels)

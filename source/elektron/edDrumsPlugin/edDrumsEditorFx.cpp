@@ -101,12 +101,17 @@ namespace elektron::drums
 
 	std::vector<SoundItem> FxPage::valuesOf(const int _effect) const
 	{
+		return effectValues(m_host, _effect);
+	}
+
+	std::vector<SoundItem> screen::effectValues(const PageHost& _host, const int _effect)
+	{
 		std::vector<SoundItem> items;
 		const auto add = [&](const char* _id, const juce::String& _name, const Icon _icon, const bool _visible)
 			-> SoundItem&
 		{
 			SoundItem i;
-			i.parameter = m_host.drumsProcessor().parameter(_id);
+			i.parameter = _host.drumsProcessor().parameter(_id);
 			i.name = _name;
 			i.icon = _icon;
 			i.section = "fx";
@@ -121,7 +126,7 @@ namespace elektron::drums
 		{
 			// TIME a note length with SYNC on, else the source's own TIME, and RATE after the eight (TIME plays while
 			// RATE is off)
-			const bool echo = m_host.choiceOf("delay_source") == 0, synced = m_host.choiceOf("delay_sync") != 0;
+			const bool echo = _host.choiceOf("delay_source") == 0, synced = _host.choiceOf("delay_sync") != 0;
 			add("delay_note", "time", Icon::Tune, synced);
 			add("echo_time", "time", Icon::Tune, echo && !synced);
 			add("delay_time", "time", Icon::Tune, !echo && !synced);
@@ -145,7 +150,7 @@ namespace elektron::drums
 		}
 		case 1:
 		{
-			const int source = m_host.choiceOf("reverb_source");
+			const int source = _host.choiceOf("reverb_source");
 			const bool gate = source == 0, lush = source == 1, dense = source == 2;
 			add("gate_pred", "pre-delay", Icon::Delay, gate);
 			add("gate_dec", "decay", Icon::Decay, gate);
@@ -173,8 +178,8 @@ namespace elektron::drums
 		case 2:
 		{
 			// Wide has its own seven and no sync; X-OVER is Bucket Brigade's
-			const int type = m_host.choiceOf("chorus_type");
-			const bool wide = type == 5, synced = m_host.choiceOf("chorus_sync") != 0;
+			const int type = _host.choiceOf("chorus_type");
+			const bool wide = type == 5, synced = _host.choiceOf("chorus_sync") != 0;
 			add("chorus_depth", "depth", Icon::Depth, !wide);
 			add("chorus_rate", "rate", Icon::Tune, !wide && !synced);
 			add("chorus_speed", "rate", Icon::Tune, !wide && synced);
@@ -196,7 +201,7 @@ namespace elektron::drums
 		default:
 		{
 			// The 90s rack's own five on it alone
-			const bool rack = m_host.choiceOf("phaser_mode") == 2, synced = m_host.choiceOf("phaser_sync") != 0;
+			const bool rack = _host.choiceOf("phaser_mode") == 2, synced = _host.choiceOf("phaser_sync") != 0;
 			add("phaser_stages", "stages", Icon::Bit, true);
 			add("phaser_rate", "rate", Icon::Tune, !synced);
 			add("phaser_speed", "rate", Icon::Tune, synced);

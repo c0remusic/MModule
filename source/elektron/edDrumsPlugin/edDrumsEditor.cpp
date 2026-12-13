@@ -419,7 +419,8 @@ namespace elektron::drums
 			repaint(toPx(cell.area().expanded(0.5f)));
 		};
 		hit.cursor = c.look == Cell::Look::Fader || c.look == Cell::Look::Encoder || c.look == Cell::Look::Thin
-			|| c.look == Cell::Look::Row || (c.look == Cell::Look::Value && !c.isList())
+			|| c.look == Cell::Look::Row || c.look == Cell::Look::Tick || c.look == Cell::Look::Line
+			|| (c.look == Cell::Look::Value && !c.isList())
 			? juce::MouseCursor::UpDownResizeCursor
 			: c.isList() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::LeftRightResizeCursor;
 		return hit;
@@ -574,7 +575,7 @@ namespace elektron::drums
 		{
 		case 0: return Page::Track;
 		case 1: return m_page == Page::Seq ? Page::Seq : Page::Pattern;
-		case 2: return m_page == Page::Fx ? Page::Fx : Page::Master;
+		case 2: return m_page == Page::Fx || m_page == Page::Master ? m_page : Page::Mix;
 		default: return m_page == Page::Kits ? Page::Kits : Page::Browse;
 		}
 	}
@@ -587,7 +588,8 @@ namespace elektron::drums
 		case Page::Seq:
 		case Page::Pattern: return 1;
 		case Page::Master:
-		case Page::Fx: return 2;
+		case Page::Fx:
+		case Page::Mix: return 2;
 		case Page::Kits:
 		case Page::Browse: break;
 		}
@@ -697,9 +699,9 @@ namespace elektron::drums
 			hit.click = [this, page = page] { showPage(page); };
 			addHit(std::move(hit));
 		}
-		// The Track and Pattern pages take the window under the bar whole (tickets 02 and 04 of
+		// The Track, Pattern and Mix pages take the window under the bar whole (tickets 02, 04 and 06 of
 		// .scratch/lockstep-v25)
-		if(m_page == Page::Track || m_page == Page::Pattern)
+		if(m_page == Page::Track || m_page == Page::Pattern || m_page == Page::Mix)
 		{
 			m_buildingUnit = false;
 			return;
@@ -805,7 +807,7 @@ namespace elektron::drums
 		switch(wordOfPage())
 		{
 		case 1: return {{Page::Pattern, 0}, {Page::Seq, 1}};
-		case 2: return {{Page::Master, 0}, {Page::Fx, 1}};
+		case 2: return {{Page::Mix, 0}, {Page::Master, 1}, {Page::Fx, 2}};
 		case 3: return {{Page::Browse, 0}, {Page::Kits, 1}};
 		default: return {};
 		}
@@ -817,6 +819,9 @@ namespace elektron::drums
 		// the bar
 		if(m_page == Page::Pattern)
 			return {v25(1468 + 60 * static_cast<float>(_i)), v25(812)};
+		// On the Mix page, at the right of its head until Master and FX go (ticket 08)
+		if(m_page == Page::Mix)
+			return {v25(1368 + 72 * static_cast<float>(_i)), v25(77)};
 		return {SideX, SubBase + static_cast<float>(_i) * SubGap};
 	}
 
@@ -881,14 +886,14 @@ namespace elektron::drums
 			const bool on = page == m_page;
 			const auto name = juce::String(page == Page::Master ? "master" : page == Page::Fx ? "fx"
 				: page == Page::Browse ? "browse" : page == Page::Pattern ? "rows" : page == Page::Seq ? "seq"
-				: "kits");
+				: page == Page::Mix ? "mix" : "kits");
 			const auto at = sidePagePlace(i);
 			_p.textV25(at.x, at.y, name, WordPx, on ? look::ink : look::mid, on ? 600 : 500);
 			if(on)
 				_p.rect(at.x, at.y + v25(3), Painter::widthV25(name, WordPx, 600), v25(1), look::ink);
 		}
-		// The Track and Pattern pages draw their own under the bar (buildHardware)
-		if(m_page == Page::Track || m_page == Page::Pattern)
+		// The Track, Pattern and Mix pages draw their own under the bar (buildHardware)
+		if(m_page == Page::Track || m_page == Page::Pattern || m_page == Page::Mix)
 			return;
 		const int pages = (trackLength(m_track) + 15) / 16;
 		for(int pg = 0; pg < 5; ++pg)
@@ -1238,6 +1243,8 @@ namespace elektron::drums
 			}
 			else if(m_page == Page::Pattern && m_pattern.list() != PatternPage::List::Shut)
 				m_pattern.shutList();
+			else if(m_page == Page::Mix && m_mix.focus() != MixPage::NoFocus)
+				m_mix.show(MixPage::NoFocus);
 			else if(m_assign >= 0)
 				m_assign = -1;
 			else if(!m_chosen.empty())
@@ -1274,9 +1281,9 @@ namespace elektron::drums
 				repaint();
 				return;
 			}
-		// On the Track page a value under the pointer steps, a list by a word, a number by a 127th of its range, a
-		// notch one host gesture or a Lock of the steps in edit
-		if(m_page == Page::Track && _wheel.deltaY != 0 && m_press.hit < 0)
+		// On the Track and Mix pages a value under the pointer steps, a list by a word, a number by a 127th of its
+		// range, a notch one host gesture or a Lock of the steps in edit
+		if((m_page == Page::Track || m_page == Page::Mix) && _wheel.deltaY != 0 && m_press.hit < 0)
 		{
 			const auto page = toMm(_e.position) - juce::Point<float>(PageDX, PageDY);
 			for(auto it = m_hits.rbegin(); it != m_hits.rend(); ++it)
@@ -1375,7 +1382,9 @@ namespace elektron::drums
 		}
 		// The cell's width for the whole range (40 mm for a small one, 60 for an encoder, the v25 mockup's 240 px for a
 		// tile's value), ten times that with Shift
-		const float width = _cell.look == Cell::Look::Small ? 40 : _cell.look == Cell::Look::Value ? v25(240)
+		const bool v25Value = _cell.look == Cell::Look::Value || _cell.look == Cell::Look::Tick
+			|| _cell.look == Cell::Look::Line;
+		const float width = _cell.look == Cell::Look::Small ? 40 : v25Value ? v25(240)
 			: _cell.look == Cell::Look::Encoder || _cell.look == Cell::Look::Thin || _cell.look == Cell::Look::Row ? 60
 			: std::max(_cell.w - 4, 20.0f);
 		const auto [low, high] = cellRange(_cell);

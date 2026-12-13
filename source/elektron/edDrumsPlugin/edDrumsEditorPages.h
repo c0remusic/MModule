@@ -215,8 +215,11 @@ namespace elektron::drums::ui
 		// a tile's value, its name at 14 over its number at 26 and its gauge in the accent; a list on a tile's
 		// choices line, its name then its word, at px; a tile's kind, its word alone in the accent at px. Value's box
 		// starts 6 px left of its text, Choice's and Kind's at their text, their text in the middle of their height
+		// Tick and Line, the v25 Mix page's (ticket 06): a level's tick across a meter of the box's width less 72 px,
+		// its number after it at 15 px; a value on a row, its number at px over its gauge, 6 px in from the box's left.
+		// Both dragged up and down as a tile's value
 		enum class Look { Cell, Plain, Field, Title, Button, Segments, Fader, Small, Encoder, Words, Level, Thin, Row,
-			Name, Value, Choice, Kind };
+			Name, Value, Choice, Kind, Tick, Line };
 		// Pitch: a note name, the value plus shift (ticket 39: PITCH shows NOTE plus TUNE's distance from its reference)
 		enum class Format { Plain, Pan, Pattern, Chokes, Pitch };
 		int shift = 0;
@@ -239,6 +242,7 @@ namespace elektron::drums::ui
 		bool visible = true;
 		bool off = false;			// greyed: no engine behind it
 		bool reversed = false;		// Segments: the second label first
+		bool dim = false;			// Tick and Line: in grey (a Track that does not sound, a send at 0)
 		juce::String section;		// the block: its focus, its off state, a lock line's subtitle
 
 		bool isList() const;

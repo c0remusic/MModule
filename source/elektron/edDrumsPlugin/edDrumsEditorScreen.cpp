@@ -296,6 +296,32 @@ namespace elektron::drums
 				: _c.accent);
 			return;
 		}
+		case Look::Tick:
+		{
+			// A Mix row's level (v25 mixRows): its tick across the meter the page draws, its number after it
+			const float x = _c.x + v25(6), w = _c.w - v25(72);
+			_p.rect(x + value * w - v25(1), _c.y + v25(4), v25(2), v25(18), _c.dim ? juce::Colour(0xff5A5A58)
+				: locked ? colour::lock : look::ink);
+			_p.textV25(x + w + v25(12), _c.y + v25(18), text, 15, _c.dim ? look::mid : look::ink, 600);
+			return;
+		}
+		case Look::Line:
+		{
+			// A value on a Mix row (v25 mixValue's row): its number at px, its gauge 5 px under it, from the middle
+			// for a value either side of zero
+			const float x = _c.x + v25(6), base = _c.y + v25(18), w = _c.w - v25(24);
+			if(!_c.parameter)
+				return;
+			const bool bipolar = _c.format == Format::Pan || _c.parameter->getNormalisableRange().start < 0;
+			// Grey where its Track does not sound, or at nothing (a send at 0)
+			_p.textV25(x, base, text, static_cast<float>(_c.px), locked ? colour::lock : _c.dim || (!bipolar
+				&& value <= 0) ? look::mid : look::ink, 600);
+			const float from = bipolar ? 0.5f : 0.0f, a = std::min(from, value), b = std::max(from, value);
+			_p.rect(x, base + v25(5), w, v25(2), juce::Colour(0xff1E1E1D));
+			_p.rect(x + a * w, base + v25(5), std::max(v25(2), (b - a) * w), v25(2), locked ? colour::lock
+				: _c.accent);
+			return;
+		}
 		case Look::Choice:
 		case Look::Kind:
 		{
@@ -354,6 +380,7 @@ namespace elektron::drums
 		c.px = _px;
 		c.visible = _item.visible;
 		c.off = _item.off;
+		c.dim = _item.dim;
 		c.labels = _item.labels;
 		c.format = _item.format;
 		c.shift = _item.shift;

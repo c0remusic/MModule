@@ -24,6 +24,7 @@ namespace elektron::drums
 			Icon icon = Icon::Level;
 			juce::String section;		// the cell's section: what greys it
 			bool visible = true, off = false;
+			bool dim = false;			// Tick and Line: in grey
 			juce::StringArray labels;
 			Cell::Format format = Cell::Format::Plain;
 			int shift = 0;

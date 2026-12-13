@@ -29,6 +29,6 @@ retirées ; chaque paramètre garde un contrôle ; garde-fou vert sans test saut
 - [03 Page Track : rangée de pas](issues/03-track-pas.md) — fait (rangée de pas, choix au bouton droit, DOUBLE)
 - [04 Page Pattern : rangées des Tracks](issues/04-pattern-rangees.md) — fait (rangées, STEP, pas choisis partagés)
 - [05 Page Pattern : liste et chaîne](issues/05-pattern-liste-chaine.md) — fait (liste, copier-coller, chaîne)
-- [06 Page Mix](issues/06-mix.md) — après 01
+- [06 Page Mix](issues/06-mix.md) — fait (rangées, tuiles, focus)
 - [07 Page Library](issues/07-library.md) — après 02
 - [08 Retrait des anciennes pages](issues/08-retrait.md) — après 02 à 07

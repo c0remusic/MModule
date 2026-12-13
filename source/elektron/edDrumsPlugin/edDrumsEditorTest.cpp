@@ -1956,6 +1956,141 @@ namespace
 			+ " relays)" + (missing.isEmpty() ? juce::String() : ", none for " + missing.joinIntoString(" ")));
 	}
 
+	// Ticket 06 of .scratch/lockstep-v25: the Mix page. The Tracks' rows where the mockup has them; M and S written to
+	// the sequencer, the head clearing them; out, pan and a send written to their parameters; each send effect's and
+	// the master's values on the page through their tiles' focus, each exactly once; the meters and the gain reduction
+	// repainted while the engine plays, a frame with nothing new repainting nothing
+	void mixPage(const juce::File& _folder)
+	{
+		Processor processor;
+		Editor editor(processor);
+		click(editor, editor.barArea(Editor::Bar::Mix).getCentre());
+		editor.tick();
+		check(editor.page() == Editor::Page::Mix, "mix opens the Mix page");
+		const auto& page = editor.mixPage();
+		const auto& seq = processor.sequencer();
+		const float s = static_cast<float>(editor.getWidth()) / 1600;
+		const auto at = [&](const juce::Rectangle<int> _r, const float _x, const float _y, const float _w,
+			const float _h)
+		{
+			const auto near = [&](const int _a, const float _b) { return std::abs(static_cast<float>(_a) - _b * s) <= 2; };
+			return near(_r.getX(), _x) && near(_r.getY(), _y) && near(_r.getWidth(), _w) && near(_r.getHeight(), _h);
+		};
+		// mixRows(): Track 3's number box from 22, its meter from colX(1) - 6, M at colX(11) - 5, S 40 after it
+		const float y3 = 136 + 2 * 32;
+		check(at(page.numberArea(2), 22, y3, 24, 26) && at(page.meterArea(2), 142, y3, 4 * 116 + 3 * 16 - 56 + 72, 26)
+			&& at(page.muteSoloArea(2, 0), 1463, y3, 32, 26) && at(page.muteSoloArea(2, 1), 1503, y3, 32, 26),
+			"Mix: Track 3's number, meter, M and S where the mockup has them");
+		check(at(editor.cellArea("t03_pan"), 670, y3, 128, 26) && at(editor.cellArea("t03_send_phaser"), 1198, y3, 128,
+			26), "Mix: Track 3's pan and phaser send on their columns");
+
+		// M and S
+		click(editor, page.muteSoloArea(2, 0).getCentre());
+		editor.tick();
+		const bool muted = seq.mute(2);
+		click(editor, page.muteSoloArea(4, 1).getCentre());
+		editor.tick();
+		const bool soloed = seq.solo(4) && !seq.solo(2);
+		snapshot(editor, _folder.getChildFile("mix-rows.png"));
+		click(editor, page.clearArea(0).getCentre());
+		editor.tick();
+		const bool unmuted = !seq.mute(2);
+		click(editor, page.clearArea(1).getCentre());
+		editor.tick();
+		check(muted && soloed && unmuted && !seq.solo(4), "Mix: M mutes Track 3, S solos Track 5, the head clears "
+			"each");
+
+		// Out by the wheel, pan by a drag, a send by the wheel
+		auto* out = processor.parameter("t03_output");
+		auto* pan = processor.parameter("t03_pan");
+		auto* send = processor.parameter("t03_send_reverb");
+		const float panWas = pan->getValue(), sendWas = send->getValue();
+		juce::MouseWheelDetails up{};
+		up.deltaY = 1.0f;
+		const auto wheelAt = [&](const juce::Rectangle<int> _r)
+		{
+			editor.mouseWheelMove(mouse(editor, _r.getCentre(), _r.getCentre()), up);
+		};
+		wheelAt(editor.cellArea("t03_output"));
+		wheelAt(editor.cellArea("t03_send_reverb"));
+		drag(editor, editor.cellArea("t03_pan").getCentre(), {0, panWas < 0.5f ? -40 : 40});
+		check(juce::roundToInt(out->convertFrom0to1(out->getValue())) == 1 && send->getValue() > sendWas
+			&& std::abs(pan->getValue() - panWas) > 0.05f, "Mix: out steps to OUT 1, the reverb send rises, pan "
+			"moves");
+		out->setValueNotifyingHost(0);
+		editor.tick();
+
+		// Each send effect's values and the master's in their tile's focus, each exactly once
+		using S = Processor::Section;
+		juce::StringArray owned[4];
+		for(const auto& id : processor.ids(S::Effects))
+			owned[id.startsWith("delay_") || id.startsWith("echo_") ? 0 : id.startsWith("reverb_")
+				|| id.startsWith("gate_") ? 1 : id.startsWith("chorus_") ? 2 : 3].add(id);
+		for(int e = 0; e < 4; ++e)
+		{
+			click(editor, page.titleArea(e).getCentre());
+			editor.tick();
+			check(page.focus() == e, "Mix: " + juce::String(e + 1) + "'s tile opens its focus");
+			coverage(editor, owned[e], "Mix, send effect " + juce::String(e + 1));
+			if(e == 1)
+				snapshot(editor, _folder.getChildFile("mix-focus.png"));
+			// Its first source but one chosen by a click
+			auto* type = processor.parameter(e == 0 ? "delay_source" : e == 1 ? "reverb_source" : e == 2
+				? "chorus_type" : "phaser_mode");
+			const float typeWas = type->getValue();
+			click(editor, page.sourceArea(1).getCentre());
+			check(type->getValue() != typeWas, "Mix: a click on the focus' second source chooses it");
+			type->setValueNotifyingHost(typeWas);
+			click(editor, page.titleArea(e).getCentre());
+			editor.tick();
+		}
+		click(editor, page.titleArea(4).getCentre());
+		editor.tick();
+		juce::StringArray master = processor.ids(S::Master);
+		master.add("oversampling");
+		coverage(editor, master, "Mix, master");
+		click(editor, page.titleArea(4).getCentre());
+		editor.tick();
+		check(page.focus() == -1, "Mix: the focus' name shuts it");
+
+		// Nothing new, nothing repainted
+		editor.tick();
+		editor.tick();
+		check(editor.repainted() == 0, "Mix: a frame with nothing new repaints nothing (" + juce::String(
+			editor.repainted()) + ")");
+
+		// Loud Hits through the master: the meters and the gain reduction repainted
+		const auto set = [&](const char* _id, const float _plain)
+		{
+			auto* p = processor.parameter(_id);
+			p->setValueNotifyingHost(p->convertTo0to1(_plain));
+		};
+		set("master_on", 1);
+		set("master_threshold", 0);
+		set("master_ratio", 127);
+		editor.tick();
+		processor.setRateAndBufferSizeDetails(44100, 256);
+		processor.prepareToPlay(44100, 256);
+		juce::AudioBuffer<float> buffer(processor.getTotalNumOutputChannels(), 256);
+		for(int i = 0; i < 40; ++i)
+		{
+			juce::MidiBuffer midi;
+			if(i % 20 == 0)
+				for(int t = 0; t < 4; ++t)
+					midi.addEvent(juce::MidiMessage::noteOn(1, 36 + t, static_cast<juce::uint8>(127)), 0);
+			processor.processBlock(buffer, midi);
+		}
+		juce::Thread::sleep(20);
+		editor.tick();
+		const auto meter = page.meterArea(0);
+		const auto reduction = juce::Rectangle<int>(juce::roundToInt(1072 * s), juce::roundToInt(796 * s),
+			juce::roundToInt(200 * s), juce::roundToInt(12 * s));
+		check(editor.repaintedPixels().intersects(meter) && editor.repaintedPixels().intersects(reduction)
+			&& processor.masterReduction() < -0.5f, "Mix: Track 1's meter and the gain reduction repainted while "
+			"the master reduces (" + juce::String(processor.masterReduction(), 1) + " dB)");
+		snapshot(editor, _folder.getChildFile("mix-meters.png"));
+	}
+
 	// Ticket 24: Master's GR, on an editor of its own: loud Hits through the master on, its reduction below 0 dB and
 	// its bar repainted while it reduces (the redesign has no trace: the ticks come 5 blocks after the last Hit)
 	void masterReduction()
@@ -2046,8 +2181,11 @@ namespace
 				editor.tick();
 			};
 			press(Editor::Bar::Mix);
-			const bool master = editor.page() == Editor::Page::Master;
+			const bool mixes = editor.page() == Editor::Page::Mix;
 			click(editor, editor.sidePageArea(1).getCentre());
+			editor.tick();
+			const bool master = mixes && editor.page() == Editor::Page::Master;
+			click(editor, editor.sidePageArea(2).getCentre());
 			editor.tick();
 			const bool fx = editor.page() == Editor::Page::Fx;
 			press(Editor::Bar::Mix);
@@ -2068,7 +2206,7 @@ namespace
 			const bool menu = !editor.cellArea("oversampling").isEmpty();
 			press(Editor::Bar::Menu);
 			check(master && fx && staysFx && browse && kits && seq && sound && menu && editor.cellArea("oversampling")
-				.isEmpty(), "mix opens Master, FX beside it; library Browse, Kits beside it; pattern Pattern, Seq beside "
+				.isEmpty(), "mix opens Mix, Master and FX beside it; library Browse, Kits beside it; pattern Pattern, Seq beside "
 				"it; track Track;"
 				" the menu its panel, again shut (" + juce::String(int(master)) + juce::String(int(fx))
 				+ juce::String(int(staysFx)) + juce::String(int(browse)) + juce::String(int(kits))
@@ -2371,6 +2509,7 @@ namespace
 		trackSteps(_folder);
 		patternRows(_folder);
 		patternList(_folder);
+		mixPage(_folder);
 
 		using S = Processor::Section;
 		trackCoverage(editor, processor, 0, "Track page, Track 1");
