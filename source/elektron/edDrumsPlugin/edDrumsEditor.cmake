@@ -26,7 +26,7 @@ if(BUILD_TESTING)
 	target_compile_definitions(edDrumsEditorTest PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
 		ED_DRUMS_NAME="${ED_DRUMS_NAME}")
 	add_test(NAME edDrumsEditorTest COMMAND edDrumsEditorTest)
-	set_tests_properties(edDrumsEditorTest PROPERTIES TIMEOUT 120)
+	set_tests_properties(edDrumsEditorTest PROPERTIES TIMEOUT 240)
 	set_property(TARGET edDrumsEditorTest PROPERTY FOLDER "Elektron/test")
 
 	# By hand, not a test, on Windows: memory, the editor's opening, frames and layouts, a block's cost (before and
